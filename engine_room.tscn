@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://ddrnx70mmur0a"]
+
+[ext_resource type="Script" uid="uid://dp2rl0bgk5ns7" path="res://engine_room.gd" id="1"]
+
+[node name="PulseChamber" type="Node2D"]
+script = ExtResource("1")

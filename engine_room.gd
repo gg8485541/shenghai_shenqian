@@ -1,0 +1,784 @@
+extends "res://arena.gd"
+const Circuit=preload("res://circuit.gd")
+const EMBER=Color("ff9742")
+const ROSE=Color("ff5074")
+const LIME=Color("c4ec84")
+const ENEMY=Vector2(1060,659)
+const HERO=Vector2(403,659)
+var diver=preload("res://diver.gd").new()
+const ORDER=[5,0,4,2,1,3]
+const TYPES=["主臂","副臂","躯干","头部","背部","下肢"]
+const HELP=[
+	"贯穿两排，铺 3 层火。钻破甲壳会驱动蜂巢追击。",
+	"命中叠 3 层血。5 层追加贯穿，8 层耗尽并收割。",
+	"挡下一击并反锯，使一件未就绪器官提前 1.5 秒。",
+	"拽来后排并挂易伤，主臂提前 1.2 秒。击杀回血。",
+	"先引爆再铺火。引爆成功，其他灼烧件提前 2 秒。",
+	"流血死亡储卵。放出 2 只血虱，每枚卵再加 1 只。",
+	"标记 4 秒，破韧 +50%，受击 +25%。破甲重置复眼。",
+	"追踪微弹 6 枚，每层火追加 1 枚，上限 14 枚。",
+	"震地铺火，主臂提前 1.5 秒。同步时改为直接破甲。",
+	"落地扑向后排，叠 3 层流血并使副臂立即就绪。"
+]
+var parts=Circuit.FIRE.duplicate()
+var pairs=true
+var wired=true
+var tags_on=true
+var offset_ticks=50
+var slow=false
+var feed=[]
+var trails=[]
+var bolts=[]
+var banner=""
+var beats=[]
+var training=0
+var practice_session=false
+var replay_pos=0
+var camera=Vector2.ZERO
+var accent=EMBER
+var last_target=0
+var ended=-1.0
+var custom=false
+var playback=null
+var replay_end=0
+var saved_time=0.0
+var saved_pause=false
+var saved_ended=-1.0
+var focus_history=[]
+var release_history={}
+var lab_applied=false
+var loadout={}
+var lab_parts=[]
+var dive_saved=false
+var dive_lines=[]
+
+func replay():
+	if playback!=null:
+		finish_replay()
+		return
+	if d.clock<30:return
+	playback=d
+	saved_time=time
+	saved_pause=paused
+	saved_ended=ended
+	replay_end=d.clock
+	d=Circuit.new(parts,wired,pairs,offset_ticks,training,tags_on,playback.effects)
+	time=0.0
+	ended=-1
+	paused=false
+	bank=0
+	delay=0
+	clear_effects()
+	while d.clock<replay_end-300:
+		step_model()
+	d.pulse.connect(receive)
+
+func clear_effects():
+	sound.stop_all()
+	events.clear()
+	trails.clear()
+	feed.clear()
+	beats.clear()
+	nums.clear()
+	sparks.clear()
+	bolts.clear()
+	shake=0
+
+func finish_replay():
+	if playback==null:return
+	d=playback
+	playback=null
+	paused=saved_pause
+	time=saved_time
+	ended=saved_ended
+	bank=0
+	delay=0
+	clear_effects()
+
+func step_model():
+	if playback==null:
+		focus_history.append([d.focus,d.manual_focus])
+	else:
+		d.focus=focus_history[d.clock][0]
+		d.manual_focus=focus_history[d.clock][1]
+		if release_history.has(d.clock):d.discharge()
+	d.tick()
+
+
+func _ready():
+	setup_stage()
+	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	practice_session=get_tree().get_meta("practice",false)
+	get_tree().remove_meta("practice")
+	if practice_session:training=1
+	for arg in OS.get_cmdline_user_args():
+		if arg=="--blood":
+			parts=Circuit.BROOD.duplicate()
+			offset_ticks=0
+		if arg=="--single":training=1
+		if arg=="--no-sync":pairs=false
+		if arg.begins_with("--shot="):
+			tick_capture=int(arg.get_slice("=",1))
+			sound.muted=true
+	sound.synth("link",.28,448,.01,1344,8)
+	sound.synth("spore",.16,193,.28,286,352)
+	apply_lab_loadout()
+	reset()
+
+func apply_lab_loadout():
+	var lab=Lab.new(Lab.SAVE,lab_persist())
+	lab.load_save()
+	use_loadout(lab)
+
+func use_loadout(lab):
+	if lab.data.organs.is_empty():return
+	var want=lab.circuit_parts()
+	for arg in OS.get_cmdline_user_args():
+		if arg=="--blood":return
+	loadout=lab.combat_effects()
+	lab_parts=want.duplicate()
+	parts=want
+	offset_ticks=50 if parts[0]==0 and pairs else 0
+	lab_applied=true
+
+func save_dive(won):
+	if dive_saved or practice_session:return
+	dive_saved=true
+	var lab=Lab.new(Lab.SAVE,lab_persist())
+	lab.load_save()
+	lab.record_dive_end(won)
+	dive_lines=lab.data.report.duplicate()
+
+func reset():
+	playback=null
+	dive_saved=false
+	focus_history.clear()
+	release_history.clear()
+	sound.stop_all()
+	d=Circuit.new(parts,wired,pairs,offset_ticks,training,tags_on,loadout if lab_applied else {})
+	d.pulse.connect(receive)
+	accent=EMBER if parts[2]==4 else ROSE
+	custom=parts!=Circuit.FIRE and parts!=Circuit.BROOD
+	events.clear()
+	sparks.clear()
+	feed.clear()
+	trails.clear()
+	bolts.clear()
+	nums.clear()
+	beats.clear()
+	shake=0
+	delay=0
+	bank=0
+	time=0
+	replay_pos=0
+	ended=-1
+	paused=false
+	queue_redraw()
+
+func preset(n):
+	lab_applied=false
+	parts=(Circuit.FIRE if n==0 else Circuit.BROOD).duplicate()
+	offset_ticks=50 if n==0 and pairs else 0
+	reset()
+
+func drone_pos():
+	if not d.active(1):return Vector2(1370,465)
+	var move=clampf((d.targets[1].drag-d.clock)/32.0,0,1)*smoothstep(0,.24,ago("drag"))
+	return Vector2(1370,498+17*sin(time*3)).lerp(Vector2(823,545),move)
+
+func point(i):
+	return drone_pos() if i==1 else ENEMY-Vector2(0,172)
+
+func callout(message,weight):
+	if ago("banner")>.64 or weight>=events.get("weight",0):
+		banner=message
+		events.weight=weight
+		events.banner=time
+
+func receive(kind,src,dst,value,label):
+	var col=accent
+	if kind=="damage":
+		var k="hit"+str(dst)
+		if ago(k)<.13 and events.has(k+"idx"):
+			var old=events[k+"idx"]
+			old[5]+=value
+			old[1]="−"+str(old[5])
+			old[4]=old[5]>=32
+			return
+		events[k]=time
+		var where=point(dst)
+		var index=nums.size()%3
+		var item=[where+Vector2(-90+78*index,-98-32*index),"−"+str(value),accent if src>=0 else G,time,value>=32,value]
+		nums.append(item)
+		events[k+"idx"]=item
+		burst(where,10,col,305,.2)
+		return
+	if kind=="cast":
+		events["slot"+str(src)]=time
+		events["type"+str(src)]=dst
+		var id=d.ids[src]
+		events["use"+str(id)]=time
+		if id==3 or id==9:events.drag=time
+		if id in [0,1]:
+			last_target=d.victim()
+			shake=maxf(shake,6)
+			delay=maxf(delay,.036)
+			sound.play("pierce" if id==0 else "claw",-9,1.34)
+		elif id in [8,9]:sound.play("wound",-8,.81)
+		elif id==3:sound.play("spore",-10,.79)
+		elif id==6:sound.play("pin",-14,1.43)
+		elif id==2:sound.play("attach",-15,1.5)
+		return
+	events[kind]=time
+	if kind=="growth":
+		feed.push_front([label,time,LIME])
+		if feed.size()>3:feed.pop_back()
+		callout(label,1)
+		burst(point(dst),9,LIME,240)
+		if "双生" in label:
+			events["twin"+str(src)]=time
+			events["echo_target"+str(src)]=dst
+		if "撕裂" in label:
+			events.rend=time
+			events.rend_target=dst
+		return
+	if kind in ["link","resonate","egg"]:
+		var wire_color=A if kind=="link" else (LIME if kind=="egg" else EMBER)
+		var index=trails.size()
+		var from_time=maxf(time,events.get("next",0))
+		from_time=minf(from_time,time+.39)
+		events.next=from_time+.105
+		trails.append([src,dst,from_time,wire_color,value])
+		beats.append([from_time,1.0+.14*(index%4),"link"])
+		feed.push_front([label,time,wire_color])
+		if feed.size()>3:feed.pop_back()
+	match kind:
+		"pair","blast","reap","ignite","moon":
+			var heavy=kind!="moon"
+			callout(label,3 if kind in ["pair","blast","reap"] else 2)
+			shake=maxf(shake,17 if heavy else 8)
+			delay=maxf(delay,.106 if heavy else .052)
+			sound.play("reverse" if kind in ["reap","moon"] else "pierce",-5,.82 if heavy else 1.21)
+			burst(point(0),55,col,663,.19)
+		"rocket","swarm":
+			var bug=kind=="swarm"
+			if bug:callout(label,2)
+			for j in value:
+				var start=time+j*(.053 if bug else .028)
+				bolts.append([d.clock*.01+start-time,bug,j,dst,.38+.035*(j%4)])
+				if j%2==0:beats.append([start,.96+.095*(j%5),"spore" if bug else "click"])
+			events[kind+"count"]=value
+		"land":
+			burst(point(dst),6,accent if src==2 else H,408,.25)
+			shake=maxf(shake,3.4)
+			sound.play("claw",-20,1.25+randf()*.51)
+		"guard":
+			callout("盾反  ·  锯盘回击",1)
+			burst(HERO-Vector2(-92,122),32,H,463)
+			sound.play("block",-7)
+		"wound":
+			shake=maxf(shake,8)
+			sound.play("wound",-6)
+			num(HERO-Vector2(0,205),"−"+str(value),R)
+		"kill":
+			burst(point(dst),32,ROSE,370)
+			sound.play("break",-10,1.48)
+		"crack":
+			sound.play("break",-7)
+			callout(label,1)
+		"repair":burst(point(0),9,LIME,180)
+
+func _process(delta):
+	mouse=get_global_mouse_position()
+	if not paused:
+		var dt=minf(delta,.066)*(.46 if playback!=null else (.36 if slow else 1.0))
+		time+=dt
+		shake=maxf(0,shake-85*dt)
+		for n in range(beats.size()-1,-1,-1):
+			var b=beats[n]
+			if time>=b[0]:
+				sound.play(b[2],-16,b[1])
+				beats.remove_at(n)
+		if ended<0:
+			if delay>0:delay-=dt
+			else:
+				bank+=dt
+				while bank>=.01 and delay<=0:
+					step_model()
+					bank-=.01
+					if playback!=null and d.clock>=replay_end:
+						finish_replay()
+						break
+					if d.over() or (training and d.clock>=6000):
+						ended=time
+						if not training:save_dive(d.hp>0)
+						sound.play("death",-5)
+						burst(point(0),82,accent,724)
+						break
+					if d.clock==tick_capture:break
+		while not sparks.is_empty() and time-sparks[0][2]>1.1:sparks.pop_front()
+		while not nums.is_empty() and time-nums[0][3]>1.2:nums.pop_front()
+		while not bolts.is_empty() and d.clock*.01-bolts[0][0]>1.2:bolts.pop_front()
+		while not trails.is_empty() and time-trails[0][2]>1.4:trails.pop_front()
+	queue_redraw()
+	if tick_capture>=0 and d.clock>=tick_capture:
+		var shot=tick_capture
+		tick_capture=-1
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("user://loop%d.png"%shot))
+		get_tree().quit()
+
+func run_action(code):
+	if playback!=null and code not in ["mute","shake","exit","home"]:
+		finish_replay()
+		return
+	match code:
+		"replay":replay()
+		"fire":preset(0)
+		"blood":preset(1)
+		"equipped":
+			if not lab_parts.is_empty():
+				lab_applied=true
+				parts=lab_parts.duplicate()
+				offset_ticks=50 if parts[0]==0 and pairs else 0
+				reset()
+		"restart":reset()
+		"sync":
+			pairs=not pairs
+			offset_ticks=50 if parts[0]==0 and pairs else 0
+			reset()
+		"tags":
+			tags_on=not tags_on
+			reset()
+		"wire":
+			wired=not wired
+			reset()
+		"delay":
+			offset_ticks=(offset_ticks+10)%60
+			reset()
+		"dummy":
+			training=1-training
+			reset()
+		"pause":
+			paused=not paused
+			replay_pos=0
+		"slow":slow=not slow
+		"target":
+			if not training:
+				if not d.manual_focus:
+					d.focus=1
+					d.manual_focus=true
+				elif d.focus==1:d.focus=0
+				else:d.manual_focus=false
+		"release":
+			if ended>=0:reset()
+			elif paused:paused=false
+			elif d.pressure>=33:
+				release_history[d.clock]=true
+				d.discharge()
+		"old":get_tree().change_scene_to_file("res://arena.tscn")
+		"lab":get_tree().change_scene_to_file("res://lab.tscn")
+		"mute":command("mute")
+		"shake":command("shake")
+		"older":replay_pos=mini(replay_pos+6,maxi(0,d.history.size()-1))
+		"newer":replay_pos=maxi(0,replay_pos-6)
+		"exit":get_tree().quit()
+		"home":command("home")
+		_:
+			if code.begins_with("swap"):
+				var s=int(code.substr(4))
+				if Circuit.FIRE[s]==Circuit.BROOD[s]:return
+				parts[s]=Circuit.BROOD[s] if parts[s]==Circuit.FIRE[s] else Circuit.FIRE[s]
+				offset_ticks=50 if parts[0]==0 and pairs else 0
+				reset()
+				paused=true
+
+func _input(event):
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_3:run_action("equipped")
+		var keys={KEY_1:"fire",KEY_2:"blood",KEY_R:"restart",KEY_B:"replay",KEY_TAB:"target",KEY_SPACE:"release",KEY_ESCAPE:"pause",KEY_P:"pause",KEY_C:"sync",KEY_L:"wire",KEY_G:"tags",KEY_M:"mute",KEY_F:"shake",KEY_F1:"old",KEY_F2:"lab",KEY_D:"dummy",KEY_S:"slow",KEY_O:"delay",KEY_Q:"exit"}
+		if event.keycode in keys:run_action(keys[event.keycode])
+	if event is InputEventJoypadButton and event.pressed:
+		var pad={JOY_BUTTON_A:"release",JOY_BUTTON_START:"pause",JOY_BUTTON_X:"restart",JOY_BUTTON_Y:"target",JOY_BUTTON_LEFT_SHOULDER:"fire",JOY_BUTTON_RIGHT_SHOULDER:"blood"}
+		if event.button_index in pad:run_action(pad[event.button_index])
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			var p=get_global_mouse_position()
+			for name_id in buttons:
+				if buttons[name_id].has_point(p):
+					run_action(name_id)
+					return
+			if not paused and not training and playback==null:
+				if p.distance_to(drone_pos())<118:
+					d.focus=1
+					d.manual_focus=true
+				elif p.distance_to(point(0))<200:
+					d.focus=0
+					d.manual_focus=true
+		elif paused:run_action("older" if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else "newer")
+func insect(pos,r,shade,flap):
+	draw_set_transform(pos,0,Vector2.ONE*r)
+	for side in [-1,1]:
+		for z in 3:
+			var root=Vector2(0,4+z*9)
+			var leg=Vector2(side*(25+flap*6),-17+z*23)
+			ln(root,leg,I,7)
+			ln(leg,leg+Vector2(11*side,21),G,3)
+	disc_body(shade)
+	draw_set_transform(U)
+
+func disc_body(shade):
+	disk(U,25,I)
+	ring(U,22,BR,4)
+	core(U,13,shade)
+	for s in [-1,1]:
+		shape([s*5,-22,s*22,-38,s*16,-8],IVORY)
+
+func cord(a,b,height,tint,width,energy):
+	var points=PackedVector2Array()
+	for j in 25:
+		var f=j/24.0
+		points.append(a.lerp(b,f)-Vector2(0,sin(f*PI)*height))
+	draw_polyline(points,I,width+5,true)
+	draw_polyline(points,tint,width,true)
+	if energy>=0:
+		var bead=points[clampi(int(energy*24),0,24)]
+		glow(bead,34,Color(tint,.76))
+		disk(bead,5,P)
+
+func draw_targets():
+	var loss=smoothstep(0,.91,time-ended) if ended>=0 and not training and d.hp>0 else 0
+	var bosspos=ENEMY+Vector2(80,454)*loss+camera
+	var high=d.targets[0]
+	var main=point(0)+camera
+	var lunge=flash("wound",.41)+flash("guard",.41)
+	bosspos.x-=lunge*108
+	main.x-=lunge*108
+	var rem=d.next_hit-d.clock
+	var warning=clampf(1-rem/115.0,0,1) if not training else 0
+	if d.active(1):
+		var q=drone_pos()
+		if d.targets[1].shell>0 and d.targets[1].drag<=d.clock and high.shell>0:
+			cord(q,main,156,Color("8da167"),4,(d.clock%400)/400.0)
+		insect(q,2.05,LIME,sin(time*13))
+		meter(q.x-68,q.y-106,136,8,d.targets[1].hp/55.0,LIME)
+		txt("修复母虫",q.x,q.y-116,20,P,1)
+		if d.focus==1:arc(q,91,-2.4,2.4,H,3)
+		if d.targets[1].blood:txt("血 "+str(d.targets[1].blood),q.x,q.y+99,20,ROSE,1)
+	glow(bosspos-Vector2(0,27),237,Color.BLACK,.19)
+	warden(bosspos,time,.7*flash("hit0",.14),warning,high.shell==0)
+	if high.shell>0:shield(bosspos+Vector2(-159,-144),.78,-.16,ceili(high.shell/20.0),flash("repair",.55))
+	else:core(bosspos+Vector2(-141,-242),22,R)
+	if high.marked>d.clock:
+		for j in 4:arc(main,85,1.571*j+.24,1.571*j+.98,A,4)
+		ring(main,72,Color(A,.48),1)
+	if high.burn>0:
+		for j in high.burn*3:
+			var f=fposmod(time*1.33+j*.178,1.0)
+			var pt=main+Vector2(177*sin(j*13.39),145-f*245)
+			glow(pt,56,Color(EMBER,.54*(1-f)),1.84)
+			ln(pt,pt-Vector2(5,27),Color(H,1-f),3)
+	if high.blood>0:
+		for j in high.blood:
+			var pt=main+Vector2(170*sin(j*3.75),-18+fposmod(j*37+time*180,180))
+			ln(pt,pt-Vector2(0,33),ROSE,4)
+			disk(pt,6,BLOOD)
+	if warning>0:
+		ln(Vector2(425,615),bosspos-Vector2(30,44),Color(R,warning*.7),3)
+		txt("重击   %.1f"%maxf(0,rem*.01),796,595,22,R,1)
+	if lunge>0:
+		ln(main,HERO-Vector2(0,125),Color(R,lunge),12*lunge)
+
+func draw_body():
+	var run=sin(PI*clampf(ago("use9")/.48,0,1))
+	var rush=sin(PI*clampf(ago("use1")/.33,0,1))
+	var stomp=sin(PI*clampf(ago("use8")/.39,0,1))
+	var hero=HERO+camera+Vector2(335*rush+252*run,-148*run-42*stomp)
+	var boom=flash("blast",.84)
+	var extra=flash("pair",.54)
+	var thrust=smoothstep(.05,.7,maxf(flash("use0",.53),boom))
+	var slash=maxf(flash("use1",.47),boom)
+	var blocking=parts[1]==2 and d.barrier!=null and d.clock<d.shield_end
+	var pose={
+		"combat":true, "stride":maxf(run,rush), "stomp":stomp, "hurt":flash("wound",.36),
+		"heat":1.0 if d.clock<d.until else d.pressure*.01,
+		"eggs":d.eggs, "rocket":flash("rocket",.55), "thrust":thrust,
+		"extension":450+extra*250+boom*365, "slash":slash,
+		"block":1.0 if blocking else flash("guard",.28),
+		"counter":flash("guard",.41), "grab":smoothstep(.1,.59,flash("use3",.56))
+	}
+	if d.clock<d.until:glow(hero-Vector2(0,139),276,Color(accent,.7))
+	var target=point(d.rear() if pose.grab>0 else d.victim())
+	diver.draw(self,parts,hero,.61,time,target,pose,d.effects)
+	var organ=diver.joints[0]
+	var mark=flash("use6",.55)
+	if mark>0:ln(diver.joints[3],point(d.victim()),Color(A,mark),3)
+	if parts[0]==0 and thrust>0:
+		for j in 6:
+			var vec=Vector2(114+j*103,sin(time*28+j)*79)
+			ln(organ+vec,organ+vec+Vector2(195*thrust,0),Color(H,thrust*.72),3)
+	elif parts[0]==1:
+		var power=maxf(slash,flash("moon",.48))
+		if power>0:
+			for j in 2:
+				var p=point(last_target)+Vector2(-178,11)
+				var angle=(1-power)*.76
+				arc(p,215+22*j,-1.25+angle,1.18-angle,Color(ROSE,power),22*power)
+				arc(p,220+22*j,-1.18+angle,1.1-angle,Color(P,power),5)
+	if ago("guard")<.4:diver.projectile(self,2,diver.joints[1].lerp(point(0),ago("guard")/.4),.19,time*16)
+	for s in 2:
+		var age=ago("twin"+str(s))
+		if age<.32:
+			var pt=point(events["echo_target"+str(s)])-Vector2(0,55)
+			var echo=organ.lerp(pt,.65+age)
+			if s==0:diver.projectile(self,0,echo,.18,PI-.1)
+			else:diver.projectile(self,2,echo,.14,time*18)
+	if ago("rend")<.32:
+		var pt=point(events.rend_target)
+		for j in 3:arc(pt+Vector2(j*16,0),45+ago("rend")*180,1.8,4.6,Color(H,flash("rend",.32)),6)
+
+func volleys():
+	for z in bolts:
+		var t=(d.clock*.01-z[0])/z[4]
+		if t<0 or t>1.19:continue
+		var goal=point(z[3] if d.active(z[3]) else 0)+Vector2(sin(z[2]*31.0)*68,cos(z[2]*21.0)*73)
+		var origin=diver.joints[2 if z[1] else 4]
+		var ctrl=Vector2(576+(z[2]%5)*75,125+(z[2]%4)*52)
+		if z[1]:ctrl.y=665
+		var p=origin.bezier_interpolate(ctrl,ctrl,goal,minf(1,t))
+		var tone=ROSE if z[1] else H
+		if t>=1:continue
+		var prev=p
+		for j in 7:
+			var q=origin.bezier_interpolate(ctrl,ctrl,goal,maxf(0,t-(j+1)*.021))
+			ln(prev,q,Color(tone,1-j/7.0),7-j*.8)
+			prev=q
+		if z[1]:insect(p,.48,ROSE,sin(time*25))
+		else:
+			glow(p,39,Color(EMBER,.8))
+			disk(p,6,P)
+	var det=flash("ignite",.65)
+	if det>0:
+		for j in 4:
+			var p=point(0)+Vector2(110*sin(j*5),105*cos(j*4))
+			glow(p,234,Color(EMBER,det*.87))
+			arc(p,185*(1-det)+8,time+j,time+j+4.71,Color(H,det),8*det)
+	var cleave=maxf(flash("blast",.72),flash("reap",.57))
+	if cleave>0:
+		for j in 3:
+			var p=point(0)
+			ring(p,(1-cleave)*312+j*14+1,Color(accent,cleave),6)
+			ln(p-Vector2(348,220-j*172),p+Vector2(348,220-j*172),Color(P,cleave*.56),cleave*12)
+	if ago("use8")<.38:
+		var p=Vector2(440+ago("use8")*1780,640)
+		ln(HERO,p,EMBER,9)
+		glow(p,112,Color(EMBER,.88))
+func socket_x(i):
+	return 329+ORDER.find(i)*187
+func emblem(id,p,c):
+	draw_set_transform(p)
+	match id:
+		0:shape([-16,-11,18,0,-16,11,-7,0],c)
+		1:
+			for s in [-1,1]:arc(Vector2(-12,s*9),21,-1,1,c,4)
+		2:shape([-14,-12,14,-12,12,6,0,17,-12,6],B,c,3)
+		3:
+			for j in 3:arc(Vector2(-11+j*7,-4),12,-.6,2.12,c,3)
+		4:
+			gear(U,16,9,c)
+			disk(U,5,c)
+		5:
+			for a in 3:disk(Vector2.from_angle(a*TAU/3-1.57)*9,7,c)
+		6:
+			shape([-18,0,0,-12,18,0,0,12],B,c,2)
+			disk(U,6,c)
+		7:
+			for j in 6:disk(Vector2.from_angle(j*TAU/6)*11,4,c)
+		8,9:
+			for j in [-1,1]:
+				ln(Vector2(-11,j*11),Vector2(10,0),c,4)
+				ln(Vector2(-2,j*13),Vector2(19,0),c,3)
+	draw_set_transform(U)
+
+func show_slots():
+	rect(0,696,1600,204,Color("091118"))
+	ln(Vector2(0,696),Vector2(1600,696),BR,2)
+	var hovered=-1
+	for j in 6:
+		if Rect2(socket_x(j)-88,733,176,144).has_point(mouse):hovered=j
+	for j in 6:
+		var x=socket_x(j)
+		var id=parts[j]
+		var pt=Vector2(x,734)
+		var f=clampf(1-float(d.cd[j])/Circuit.CD[id],0,1)
+		var active_f=flash("slot"+str(j),.44)
+		var c=accent if id in [0,1,4,5,8,9] else A
+		var bright=active_f>0 or hovered==j
+		cut(x-88,734,176,136,I.lerp(c,.07+active_f*.19),c if bright else M,11)
+		if bright:glow(pt+Vector2(0,73),124,Color(c,.31),.85)
+		emblem(id,pt+Vector2(-54,33),c)
+		txt(Circuit.SHORT[id],x-25,776,25,P)
+		txt(TYPES[j],x+74,775,17,MUTED,2)
+		meter(x-69,793,138,9,f,c)
+		var label="%.2f s"%(d.cd[j]*.01)
+		if d.due[j]>=0:label="等待共振"
+		if active_f>.22:label=["释放","重置","追击"][events["type"+str(j)]]
+		txt(label,x,844,23,c if bright else P,1)
+		disk(pt,6,G if j in [5,0] and pairs else M)
+	if d.pair() and pairs:
+		cord(Vector2(socket_x(5),733),Vector2(socket_x(0),733),21,G,2,1-flash("pair",.6) if ago("pair")<.6 else -1)
+	if wired or tags_on:
+		var paths=[[5,1 if parts[5]==9 else 0]] if wired else []
+		if wired and (parts[0]==0 or parts[2]==5):paths.append([0,4])
+		if wired and parts[1]==3:paths.append([1,0])
+		if tags_on and parts[2]==4:
+			for k in [4,0,5]:
+				if parts[k] in Circuit.BURN:paths.append([2,k])
+		for path in paths:
+			var gl=hovered==path[0]
+			cord(Vector2(socket_x(path[0]),728),Vector2(socket_x(path[1]),728),26,(EMBER if path[0]==2 else A) if gl else M,2,-1)
+	for j in trails:
+		var life_span=(time-j[2])/.56
+		if life_span<0 or life_span>1.25:continue
+		var from_p=Vector2(socket_x(j[0]),727)
+		var to_p=Vector2(socket_x(j[1]),727)
+		cord(from_p,to_p,abs(from_p.x-to_p.x)*.048+28,j[3],4,minf(1,life_span))
+		if life_span>.7:glow(to_p,96,Color(j[3],.65))
+	if has_method("reef_hud"):return
+	btn("fire",18,735,205,58,"1   灼烧锅炉",EMBER,not lab_applied and parts==Circuit.FIRE)
+	btn("blood",18,811,205,58,"2   流血母巢",ROSE,not lab_applied and parts==Circuit.BROOD)
+	btn("sync",1377,735,205,58,"C   共振 "+("开" if pairs else "关"),H,pairs)
+	btn("wire",1377,811,205,58,"L   管路 "+("开" if wired else "关"),A,wired)
+	if hovered>=0 and not paused and ended<0:
+		var id=parts[hovered]
+		cut(315,587,970,87,Color("090f17fa"),accent)
+		txt(Circuit.NAMES[id]+"   /   %.1f 秒"%(Circuit.CD[id]*.01),348,623,22,accent)
+		txt(HELP[id],348,656,21)
+		var effect=d.effect_text(hovered)
+		txt(effect if effect!="" else "暂停后点槽位换件",1253,623,18,LIME if effect!="" else MUTED,2)
+
+func heads_up():
+	rect(0,0,1600,134,Color("071018e3"))
+	txt("圣 骸 深 潜",38,51,31,H,0,true)
+	var build_name="混合组装" if custom else ("灼烧锅炉" if parts[2]==4 else "流血母巢")
+	txt("泄压肉渠  /  "+build_name,40,93,21,accent)
+	if not lab_parts.is_empty():btn("equipped",254,14,182,42,"3   工坊配装",LIME,lab_applied)
+	txt("铆 骨 司 闸 官" if not training else "单 靶 试 验",800,46,32,P,1,true)
+	meter(460,65,680,14,d.targets[0].hp/float(d.targets[0].maximum),R)
+	txt(str(d.targets[0].hp)+" / "+str(d.targets[0].maximum) if not training else "伤害  "+str(d.dealt),800,108,20,P,1)
+	meter(461,91,122,6,d.targets[0].shell/60.0,G)
+	txt("甲壳" if d.targets[0].shell>0 else "已破甲",596,104,16,G)
+	txt("%.2f s"%(d.clock*.01),1138,107,19,MUTED,2)
+	btn("lab",1136,22,134,46,"实验室 F2",H)
+	btn("pause",1282,22,137,46,"战报  Esc")
+	btn("restart",1431,22,131,46,"重试  R")
+	btn("slow",1282,78,137,42,"慢放  S",A if slow else MUTED,slow)
+	btn("mute",1431,78,131,42,"开声  M" if sound.muted else "静音  M",MUTED)
+	var status=d.targets[0]
+	var tags=[]
+	if status.burn>0:tags.append("灼烧 ×%d"%status.burn)
+	if status.blood>0:tags.append("流血 ×%d"%status.blood)
+	if status.marked>d.clock:tags.append("锁定")
+	if status.weak>d.clock:tags.append("易伤")
+	if tags.size()>0:txt("    ".join(tags),1060,196,21,H,1)
+	if not training:
+		btn("target",1260,153,302,46,"Tab   "+(("锁定后排" if d.focus else "锁定前排") if d.manual_focus else "自动选敌"),P)
+	btn("tags",1260,270,302,46,"G   标签广播 "+("开" if tags_on else "关"),EMBER if tags_on else MUTED,tags_on)
+	btn("replay",1260,212,302,46,"返回实时战斗   B" if playback!=null else "回看最近 3 秒   B",H if playback!=null else MUTED,playback!=null)
+	if d.clock-d.last_hit<166:
+		txt("%02d"%d.streak,120,242,66,accent,1)
+		txt("连 击",120,276,21,P,1)
+		txt("累计伤害   "+str(d.dealt),45,312,18,MUTED)
+	else:
+		txt("引擎运转",43,212,26,P)
+		txt("悬停器官查看效果",43,246,18,MUTED)
+	if playback!=null:
+		txt("慢 放   /   %.1f s"%((replay_end-d.clock)*.01),702,173,20,H,1)
+	if ago("banner")<1.03:
+		var x=700
+		glow(Vector2(x,242),295,Color(I,.84),.21)
+		txt(banner,x,250,33+int(6*flash("banner",.17)),H,1,true)
+	elif d.clock<340:
+		txt("共振预备   /   "+("地狱贯地钻" if parts[0]==0 else "跃月斩") if d.pair() and pairs else "独立冷却",707,231,24,H,1)
+	for j in feed.size():
+		var item=feed[j]
+		if time-item[1]<3.15:
+			var pos_y=329+37*j
+			rect(28,pos_y,274,33,Color("071018db"))
+			rect(28,pos_y,3,33,item[2])
+			txt(item[0],43,pos_y+25,19,item[2] if j==0 else P)
+	cut(28,525,243,139,Color("071018ee"),M)
+	txt("素体",47,559,21,A)
+	txt("%d / 100"%d.hp,250,559,20,P,2)
+	meter(47,570,203,10,d.hp/100.0,A)
+	var label="放压  Space" if d.pressure>=33 else "充压中"
+	if d.clock<d.until:label="暴走  %.1fs"%((d.until-d.clock)*.01)
+	elif d.until>0 and d.clock<d.until+250:label="泄压"
+	txt(label,47,612,19,H)
+	txt(str(d.pressure)+"%",250,612,19,H,2)
+	meter(47,628,203,9,d.pressure*.01,accent)
+	for j in [1,2]:rect(47+j*67,626,3,13,I)
+	buttons.release=Rect2(28,525,243,139)
+	if parts[2]==5:txt("储卵   "+str(d.eggs)+" / 4",48,503,20,LIME)
+	show_slots()
+
+
+func inspect():
+	buttons.clear()
+	rect(0,0,1600,900,Color("03080dda"))
+	cut(141,68,1318,759,Color("0c151cfb"),G,22)
+	txt("管 路 战 报" if ended<0 else ("试验完成" if training else ("闸 门 开 启" if d.hp>0 else "素 体 停 摆")),198,135,39,H,0,true)
+	txt("用时 %.2f 秒     伤害 %d     最高连击 %d     同步 %d 次"%[d.clock*.01,d.dealt,d.peak,d.combos],1400,130,23,P,2)
+	ln(Vector2(193,164),Vector2(1403,164),BR)
+	txt("器官  /  点击替换并重开",197,215,21,H)
+	txt("自然       重置       追击",798,215,20,MUTED,2)
+	txt("信号记录    /    最近优先",889,215,21,H)
+	for i in 6:
+		var y=237+i*56
+		if i in [3,4]:txt(Circuit.NAMES[parts[i]],223,y+30,21,MUTED)
+		else:btn("swap"+str(i),197,y,292,43,Circuit.NAMES[parts[i]]+"  ⇄",accent)
+		for j in 3:txt(d.stats[i][j],550+j*109,y+30,22,P,1)
+		if replay_pos+i<d.history.size():
+			var entry=d.history[replay_pos+i]
+			txt("%.2f s"%(entry[0]*.01),889,y+30,19,MUTED)
+			txt(entry[1],985,y+30,21,LIME if entry[4]=="growth" else A if entry[4]=="link" else (EMBER if entry[4]=="resonate" else P))
+	if d.history.is_empty():txt("出战后在此查看触发顺序",888,288,22,MUTED)
+	if lab_applied:
+		for s in 2:
+			var detail=d.effect_text(s)
+			if detail=="":detail="无额外效果" if d.effects.has(s) else "试战补位"
+			txt(TYPES[s]+"   "+detail,199,613+s*24,17,LIME)
+	else:txt("切换配装、靶场或起手时间会重开本场",199,614,19,MUTED)
+	for j in mini(dive_lines.size(),2):txt(dive_lines[j],197,560+j*26,18,H)
+	btn("replay",883,580,188,44,"回看 3 秒  B")
+	btn("newer",1080,580,155,44,"较新记录")
+	btn("older",1245,580,155,44,"较早记录")
+	btn("delay",198,656,267,52,"主臂延后 %.1f 秒  O"%(offset_ticks*.01))
+	btn("dummy",480,656,222,52,"回到实战" if training else "60 秒单靶  D")
+	btn("old",719,656,228,52,"阶段 A  /  F1")
+	btn("shake",964,656,200,52,"震屏  "+("开" if shake_on else "关"))
+	btn("home",1183,656,213,52,"主界面")
+	btn("fire",199,735,291,55,"1   灼烧锅炉",EMBER)
+	btn("blood",503,735,291,55,"2   流血母巢",ROSE)
+	btn("release",809,735,588,55,"再打一场   SPACE" if ended>=0 else "继续战斗   SPACE",A,true)
+
+func _draw():
+	buttons.clear()
+	camera=Vector2(sin(time*192),cos(time*136))*shake*.64 if shake_on else U
+	for i in 65:
+		var p=Vector2(fposmod(i*137+sin(time+i)*11,1600),682-fposmod(i*89+time*(15+i%41),558))
+		disk(p,1.6,Color(accent,.55))
+	draw_targets()
+	draw_body()
+	volleys()
+	for z in sparks:
+		var age=time-z[2]
+		if age>z[3]:continue
+		var pos=z[0]+z[1]*age+Vector2(0,625*age*age)
+		ln(pos,pos-z[1]*.036,Color(z[4],1-age/z[3]),z[5])
+	for n in nums:
+		var age=time-n[3]
+		if age<.66:txt(n[1],n[0].x,n[0].y-age*102,38 if n[4] else 24,Color(n[2],minf(1,(.66-age)*5)),1)
+	heads_up()
+	if paused or (ended>=0 and time-ended>1.18):inspect()
+
