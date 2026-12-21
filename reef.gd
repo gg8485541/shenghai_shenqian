@@ -1112,7 +1112,7 @@ func draw_result():
 	var lost=page=="lost"
 	txt("潜 钟   /   "+("战败撤离" if lost else "段尾整备"),166,254,42,R if lost else H,0,true)
 	txt("永久入库   ·   营养液 +%d    /    已胜 %d 段"%[trip.amount,trip.wins],168,315,24,A)
-	for i in mini(7,trip.log.size()-log_offset):txt(trip.log[i+log_offset],169,362+i*43,22,P)
+	for i in mini(7,trip.log.size()-log_offset):txt(trip.log[i+log_offset],169,362+i*43,19,P)
 	if log_offset>0:btn("prev",167,658,193,47,"较新收获",G)
 	if log_offset+7<trip.log.size():btn("next",393,658,193,47,"更早收获",G)
 	ln(Vector2(675,220),Vector2(675,708),M,2)

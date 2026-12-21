@@ -30,6 +30,40 @@ const ENEMY_TRAITS={
 	"tr_link_shield":["共生护膜",[0.12,0.18,0.24]],
 }
 const MAX_ENTITIES=6
+const ENCOUNTER_VERSION=2
+const ZONE_PARTS={
+	"reef":[1,2,9,3,0,2],
+	"bell":[2,0,7,4,8,6],
+	"furnace":[1,0,9,5,0,4],
+	"spire":[3,6,9,5,0,2],
+	"chamber":[0,2,6,7,0,2],
+	"endless":[1,3,5,7,0,2],
+}
+const ZONE_SOCKETS={
+	"reef":["arm_socket","back_socket","gland_head_socket","gland_head_socket","arm_socket","off_arm_socket"],
+	"bell":["arm_socket","arm_socket","back_socket","gland_head_socket","arm_socket","torso_socket"],
+	"furnace":["gland_head_socket","arm_socket","leg_socket","gland_head_socket","arm_socket","torso_socket"],
+	"spire":["arm_socket","arm_socket","gland_head_socket","back_socket","gland_head_socket","back_socket"],
+	"chamber":["back_socket","arm_socket","arm_socket","gland_head_socket","arm_socket","torso_socket"],
+	"endless":["back_socket","arm_socket","arm_socket","gland_head_socket","arm_socket","torso_socket"],
+}
+
+static func part_table_for(z:String)->Array:
+	return ZONE_PARTS.get(z,ZONE_PARTS["reef"])
+
+static func socket_for(z:String, sp:int)->String:
+	var tbl:Array=ZONE_SOCKETS.get(z,ZONE_SOCKETS["reef"])
+	return str(tbl[clampi(sp,0,tbl.size()-1)])
+
+# 规则版本 / run.seed / zone / depth / room / path / wave / uid / event_kind / node_id
+static func derive_seed(rule_ver:int, r_seed:int, z:String, depth:int, rm:String, path_key:String, wave:int, uid:String, event_kind:String, node_id:String="")->int:
+	var s="%d|%d|%s|%d|%s|%s|%d|%s|%s|%s"%[rule_ver,r_seed,z,depth,rm,path_key,wave,uid,event_kind,node_id]
+	var h:int=1469598103
+	var bytes=s.to_utf8_buffer()
+	for b in bytes:
+		h=(h^int(b))*16777619
+		h=h&0x7fffffff
+	return maxi(1,h)
 
 var zone="reef"
 var room=""
@@ -83,6 +117,11 @@ var tide_reversals=0
 var tide_break_armed=false
 # --- Phase D2：五层「造物主心室」反向嫁接三阶段首领 + 无尽深渊回响 ---
 var run_depth=1
+var run_seed=0
+var run_path=""
+var summon_serial=0
+var wave_records=[]
+var broken_limbs={}
 var echo_mode=""
 var boss_swap_kind="mech"
 var boss_swap_count=0
@@ -142,7 +181,7 @@ static func assign_enemy_traits(units:Array, rng:RandomNumberGenerator, max_tier
 				u.shell_dr=minf(0.45,float(u.get("shell_dr",0.0))+float(ENEMY_TRAITS[cand][1][tier-1]))
 		u["traits"]=tmap
 
-func _make_enemy(species:int, idx:int, is_summon:bool=false)->Dictionary:
+func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:String="wild")->Dictionary:
 	var life:int
 	var sh:int
 	if is_summon:
@@ -170,6 +209,41 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false)->Dictionary:
 	var scaled_life=roundi(life*depth_hp_mul)
 	var scaled_sh=roundi(sh*depth_sh_mul)
 	var u=unit(scaled_life)
+	var uid:String
+	if is_summon:
+		summon_serial+=1
+		uid="%d/%s/%d/%s/%d/s%02d"%[run_seed,zone,run_depth,room,wave_idx,summon_serial]
+	else:
+		uid="%d/%s/%d/%s/%d/%02d"%[run_seed,zone,run_depth,room,wave_idx,idx]
+	u.uid=uid
+	u.seat=idx
+	u.wave=wave_idx
+	u.faction_variant=faction_variant
+	u.killed=false
+	u.swallowed=false
+	u.reward_eligible=not is_summon
+	var is_boss_unit=(room=="H" and species==4 and not is_summon)
+	var limb_sp=side if is_boss_unit else species
+	var sock_id=socket_for(zone,limb_sp)
+	var drop_p=int(part_table_for(zone)[clampi(limb_sp,0,part_table_for(zone).size()-1)])
+	u.limbs=[{
+		"origin_uid":uid,
+		"origin_socket":sock_id,
+		"socket_id":sock_id,
+		"limb_part":"%s:%d"%[zone,limb_sp],
+		"drop_part":drop_p,
+		"species":limb_sp,
+		"host_species":species,
+		"is_boss":is_boss_unit,
+		"is_summon":is_summon,
+		"faction_variant":faction_variant,
+		"grafted":false,
+		"reward_eligible":not is_summon,
+		"broken":false,
+		"broken_tick":-1,
+		"wave":wave_idx,
+		"seat":idx,
+	}]
 	u.shell=scaled_sh
 	u.max_shell=scaled_sh
 	u.row=1 if species in [2,3] else 0
@@ -198,6 +272,76 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false)->Dictionary:
 	u.rate_acc=0
 	u.phase=1
 	return u
+
+func _snapshot_unit(u:Dictionary)->Dictionary:
+	var l_copy=[]
+	for l in u.get("limbs",[]):
+		var lc=l.duplicate(true)
+		var bkey="%s|%s"%[str(lc.get("origin_uid","")),str(lc.get("origin_socket",""))]
+		if broken_limbs.has(bkey):
+			lc["broken"]=true
+			lc["broken_tick"]=int(broken_limbs[bkey].get("broken_tick",-1))
+		l_copy.append(lc)
+	return {
+		"uid":str(u.get("uid","")),
+		"wave":int(u.get("wave",wave_idx)),
+		"seat":int(u.get("seat",0)),
+		"species":int(u.get("species",0)),
+		"faction_variant":str(u.get("faction_variant","wild")),
+		"is_boss":(room=="H" and int(u.get("species",0))==4 and not bool(u.get("summon",false))),
+		"summon":bool(u.get("summon",false)),
+		"reward_eligible":bool(u.get("reward_eligible",not bool(u.get("summon",false)))),
+		"swallowed":bool(u.get("swallowed",false)),
+		"killed":(not bool(u.get("swallowed",false))) and int(u.get("hp",1))<=0,
+		"limbs":l_copy,
+	}
+
+func _archive_wave(units:Array):
+	var seen={}
+	for r in wave_records:
+		seen[str(r.get("uid",""))]=true
+	for u in units:
+		var uid=str(u.get("uid",""))
+		if uid!="" and seen.has(uid):continue
+		wave_records.append(_snapshot_unit(u))
+		if uid!="":seen[uid]=true
+
+func all_wave_records()->Array:
+	var out=[]
+	var seen={}
+	for r in wave_records:
+		var uid=str(r.get("uid",""))
+		if uid!="" and seen.has(uid):continue
+		out.append(r.duplicate(true))
+		if uid!="":seen[uid]=true
+	for u in targets:
+		var uid=str(u.get("uid",""))
+		if uid!="" and seen.has(uid):continue
+		out.append(_snapshot_unit(u))
+		if uid!="":seen[uid]=true
+	return out
+
+func transfer_limb(src_idx:int, dst_idx:int, new_socket_id:String="shoulder_socket")->bool:
+	if src_idx<0 or src_idx>=targets.size() or dst_idx<0 or dst_idx>=targets.size() or src_idx==dst_idx:return false
+	var src=targets[src_idx]
+	var dst=targets[dst_idx]
+	var src_limbs:Array=src.get("limbs",[])
+	if src_limbs.is_empty():return false
+	var moved:Dictionary=src_limbs.pop_front().duplicate(true)
+	if bool(moved.get("broken",false)):return false
+	# 14 号规则：移植只改当前宿主和插槽，原始 uid / origin_socket / reward_eligible 保持不变；被吞噬不记击杀
+	moved["socket_id"]=new_socket_id if new_socket_id!="" else str(moved.get("socket_id",""))
+	moved["grafted"]=true
+	moved["host_species"]=int(dst.get("species",0))
+	var dst_limbs:Array=dst.get("limbs",[])
+	dst_limbs.append(moved)
+	dst["limbs"]=dst_limbs
+	src["limbs"]=src_limbs
+	src["swallowed"]=true
+	src["killed"]=false
+	src["hp"]=0
+	src["respawn"]=99999999
+	return true
 
 func _spawn_formation(run)->Array:
 	if zone in ["chamber","endless"]:
@@ -251,6 +395,11 @@ func enter(run):
 	zone=str(run.get("zone","reef"))
 	room=run.room
 	run_depth=maxi(1,int(run.get("depth",1)))
+	run_seed=int(run.get("seed",42))
+	run_path=str(run.get("path",""))
+	summon_serial=0
+	wave_records.clear()
+	broken_limbs.clear()
 	high=run_depth>1
 	locked_slots.clear()
 	grafted_active=false
@@ -349,7 +498,7 @@ func enter(run):
 		toughness.append(u.max_shell)
 	if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
 		var tr_rng=RandomNumberGenerator.new()
-		tr_rng.seed=int(run.get("seed",42))+room.unicode_at(0)*97+(2000 if high else 0)+run_depth*17
+		tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
 		var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
 		var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
 		assign_enemy_traits(targets,tr_rng,max_t,per_u)
@@ -370,6 +519,8 @@ func enter(run):
 
 func _advance_wave()->bool:
 	if pending_waves.is_empty():return false
+	# 14 号/10 号规则：换波覆盖 targets 前先归档本波实例与破拆记录
+	_archive_wave(targets)
 	var nxt:Array=pending_waves.pop_front()
 	wave_idx+=1
 	creatures=nxt.duplicate()
@@ -381,7 +532,7 @@ func _advance_wave()->bool:
 		toughness.append(u.max_shell)
 	if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
 		var tr_rng=RandomNumberGenerator.new()
-		tr_rng.seed=42+wave_idx*313+room.unicode_at(0)*97+(2000 if high else 0)+run_depth*17
+		tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
 		var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
 		var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
 		assign_enemy_traits(targets,tr_rng,max_t,per_u)
@@ -479,18 +630,7 @@ func hit(i,damage,src,ctx=null,force=0):
 		foe["thorns_cd"]=clock+50
 		take_player_damage(float(ENEMY_TRAITS["tr_thorns_shell"][1][thorns_t-1]),false,1.0,false)
 	super.hit(i,damage,src,ctx,force)
-	if foe.hp<=0:
-		foe.respawn=99999999
-		# 敌方特性：亡语孢爆
-		var ds_t=trait_tier(foe,"tr_death_spore")
-		if ds_t>0:
-			take_player_damage(float(ENEMY_TRAITS["tr_death_spore"][1][ds_t-1]),false,1.0,false)
-			note("death_spore",-1,i,ds_t,"亡语孢爆！")
-		# 敌方特性：同群嗜血
-		for oi in targets.size():
-			if oi!=i and active(oi):
-				var bf_t=trait_tier(targets[oi],"tr_blood_frenzy")
-				if bf_t>0:targets[oi].frenzy_mul=minf(1.8,float(targets[oi].get("frenzy_mul",1.0))+float(ENEMY_TRAITS["tr_blood_frenzy"][1][bf_t-1]))
+	# 14 号结算规则 2：同一击同时打空部位耐久和本体生命时，先登记有效拆件，再清理尸体
 	if before>0 and foe.shell==0:
 		_interrupt_enemy(i)
 		if zone in ["spire","chamber","endless"]:tide_break_armed=true
@@ -502,6 +642,14 @@ func hit(i,damage,src,ctx=null,force=0):
 			foe.trait_regen_cd=int(ENEMY_TRAITS["tr_limb_regen"][1][reg_t-1])
 		if stage_before==1:
 			var part=part_at(i)
+			var u_limbs:Array=foe.get("limbs",[])
+			for li in u_limbs.size():
+				var l:Dictionary=u_limbs[li]
+				var bkey="%s|%s"%[str(l.get("origin_uid","")),str(l.get("origin_socket",""))]
+				if not broken_limbs.has(bkey):
+					l["broken"]=true
+					l["broken_tick"]=clock
+					broken_limbs[bkey]=l.duplicate(true)
 			if part not in torn:
 				torn.append(part)
 			umb_tags["break"]=true
@@ -516,6 +664,20 @@ func hit(i,damage,src,ctx=null,force=0):
 			if zone in ["furnace","spire"] and room=="H" and i==0 and boss_regen_count<2 and not boss_bud_active and boss_regen_tick==0:
 				boss_regen_tick=1
 				announce("断口搏动 · 异化再生芽启动（灼烧焦封 / 孢蚀腐坏 / 麻痹抑长）")
+	if foe.hp<=0:
+		if not bool(foe.get("swallowed",false)):
+			foe.killed=true
+		foe.respawn=99999999
+		# 敌方特性：亡语孢爆
+		var ds_t=trait_tier(foe,"tr_death_spore")
+		if ds_t>0:
+			take_player_damage(float(ENEMY_TRAITS["tr_death_spore"][1][ds_t-1]),false,1.0,false)
+			note("death_spore",-1,i,ds_t,"亡语孢爆！")
+		# 敌方特性：同群嗜血
+		for oi in targets.size():
+			if oi!=i and active(oi):
+				var bf_t=trait_tier(targets[oi],"tr_blood_frenzy")
+				if bf_t>0:targets[oi].frenzy_mul=minf(1.8,float(targets[oi].get("frenzy_mul",1.0))+float(ENEMY_TRAITS["tr_blood_frenzy"][1][bf_t-1]))
 	if zone=="chamber" and room=="H" and i==0 and grafted_active and force>0 and active(0):
 		grafted_shell=maxi(0,grafted_shell-maxi(6,force))
 		if grafted_shell==0:

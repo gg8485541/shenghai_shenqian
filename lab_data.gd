@@ -106,7 +106,7 @@ static func fresh() -> Dictionary:
 		"spire_unlocked": false, "spire_wins": 0, "spire_deep_clear": false,
 		"chamber_unlocked": false, "chamber_wins": 0, "chamber_deep_clear": false,
 		"endless_unlocked": false, "endless_wins": 0, "endless_best": 0,
-		"hunt_contract": {},
+		"hunt_contract": {}, "contract_serial": 0,
 		"dive_zone": "reef",
 		"gallery": [], "next_uid": 1, "nutrition": 0, "organs": [], "samples": {},
 		"cultures": [], "culture_history": [], "culture_events": [], "culture_serial": 0, "culture_tutorial_used": false,
@@ -595,7 +595,10 @@ func sign_hunt_contract(part: int, faction := "bone_court", relic := "") -> bool
 		message = "营养液不足：追猎契约需要 %d" % CONTRACT_COST
 		return false
 	data.nutrition = int(data.nutrition) - CONTRACT_COST
+	var cserial := int(data.get("contract_serial", 0)) + 1
+	data["contract_serial"] = cserial
 	data["hunt_contract"] = {
+		"id": "ct_%d_%d" % [cserial, part],
 		"part": part,
 		"faction": faction,
 		"relic": relic,
