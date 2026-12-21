@@ -22,6 +22,16 @@ const BRASS=Color("cc883f")
 const LIGHT=Color("ffe0a1")
 const OrganDraw=preload("res://organ_draw.gd")
 const RibbonDraw=preload("res://ribbon_draw.gd")
+const GRAFT_REGIONS={
+	"seed_pustule_sac": Rect2(57,18,540,548),
+	"seed_black_carapace": Rect2(650,8,555,578),
+	"seed_ossmodula": Rect2(24,586,594,663),
+	"seed_chitin_limb": Rect2(712,588,534,665)
+}
+var grafts:Texture2D
+# 同一游戏进程内复用四张图集，换场时无需重新处理透明边缘或生成缩略层。
+static var cached_sheets=[]
+static var cached_grafts:Texture2D
 var sheets=[]
 var joints=[Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
 var canvas
@@ -31,14 +41,32 @@ var state={}
 var look=Vector2.ZERO
 
 func _init():
+	if not cached_sheets.is_empty():
+		sheets=cached_sheets
+		grafts=cached_grafts
+		return
+	var graft_image=Image.new()
+	if graft_image.load_png_from_buffer(FileAccess.get_file_as_bytes("res://art/lab/grafts.png"))==OK:
+		graft_image.fix_alpha_edges()
+		graft_image.generate_mipmaps()
+		grafts=ImageTexture.create_from_image(graft_image)
 	for file in ["rig/base","rig/organs","gate/parts"]:
 		var image=Image.new()
 		var err=image.load_png_from_buffer(FileAccess.get_file_as_bytes("res://art/"+file+".png"))
 		if err!=OK:
 			push_error("Missing diver art: "+file)
 			return
+		# 旧图集透明区域残留的低透明度底色会在缩小时显出矩形边界。
+		if file=="rig/base" and image.get_format()==Image.FORMAT_RGBA8:
+			var pixels=image.get_data()
+			for i in range(3,pixels.size(),4):
+				if pixels[i]<24:pixels[i]=0
+			image.set_data(image.get_width(),image.get_height(),false,Image.FORMAT_RGBA8,pixels)
+		image.fix_alpha_edges()
 		image.generate_mipmaps()
 		sheets.append(ImageTexture.create_from_image(image))
+	cached_sheets=sheets
+	cached_grafts=grafts
 
 func icon(host,id,p,size):
 	var data=PIECES[id]
@@ -94,36 +122,83 @@ func tendril(p,tip,index,radius,style=""):
 	RibbonDraw.draw_ribbon(canvas,root,path,radius,use_style,t,index,pressure)
 	at()
 
-func legs(id):
+func graft_icon(host,seed_id,p,size,tint=Color.WHITE):
+	if not grafts:return
+	var src:Rect2=GRAFT_REGIONS[seed_id]
+	var dim=src.size*(size/maxf(src.size.x,src.size.y))
+	host.draw_texture_rect_region(grafts,Rect2(p-dim*.5,dim),src,tint)
+
+func _graft(seed_id,p,size,angle=0.0,flip=false,tint=Color.WHITE):
+	at(p,angle,Vector2(-1 if flip else 1,1))
+	graft_icon(canvas,seed_id,Vector2.ZERO,size,tint)
+	at()
+
+func _draw_pustules(anchors:Array, count:int, mild:bool=false):
+	for idx in anchors.size():
+		var p:Vector2=anchors[idx].p
+		var phase=t*3.9+idx*1.45
+		var r=anchors[idx].r*(1.0+.065*sin(phase))
+		if idx>=count:
+			socket(p,r*.33)
+			continue
+		if mild:
+			socket(p,r*.86)
+			canvas.glow(p,r*1.6,Color("65e6e2",.8))
+			canvas.disk(p,r*.29,LIGHT)
+		else:
+			_graft("seed_pustule_sac",p,r*2.25,idx*.72+.04*sin(phase))
+			canvas.glow(p,r*.86,Color("ffd949",.24+.13*sin(phase)))
+
+func _shoulder_plates(waist,bulk_sc,len_sc,side):
+	var seeds=state.get("gene_seeds",{})
+	var joint=waist+Vector2(side*55*bulk_sc,-123*len_sc)
+	if seeds.get("frame")=="seed_ossmodula":
+		_graft("seed_ossmodula",joint+Vector2(side*11,-10),87*bulk_sc,side*.32,side>0)
+	if seeds.get("dermal")=="seed_black_carapace":
+		_graft("seed_black_carapace",joint+Vector2(side*6,3),86*bulk_sc,side*.12,side<0)
+
+func legs(id, len_sc=1.0, bulk_sc=1.0):
 	var limb=id if id in [8,9] else "boot"
-	var size=.376 if id==9 else (.39 if id==8 else .432)
+	var data=PIECES[limb]
+	var src:Rect2=data[1]
+	# 素材脚底到髋关节的实际向量，倾角随步幅变化，髋部始终接在腰带下。
+	var axis=Vector2(-33,-476) if id==9 else (Vector2(9,-485) if id==8 else Vector2(18,-445))
+	var width_scale=(.376 if id==9 else (.39 if id==8 else .432))*sqrt(bulk_sc)
+	var walk=float(state.get("walk",0.0))
+	var wp=float(state.get("walk_phase",0.0))
 	for side in [1,-1]:
-		var foot=Vector2(side*38,(-6 if side==1 else 0)+(10 if id==8 else 0))
-		var angle=-side*.06
-		if id==9:angle+=.11
-		if id==8:angle-=.02
+		var stride_x=sin(wp)*42.0*walk*side
+		var lift_y=maxf(0.0,cos(wp)*side)*18.0*walk
+		var foot=Vector2(side*38*bulk_sc+stride_x,(-6 if side==1 else 0)+(10 if id==8 else 0)-lift_y)
 		var spread=state.get("stride",0.)*23+state.get("thrust",0.)*30
 		var pivot=foot+Vector2(side*spread,0)
-		var hip=Vector2(24*side,-184)
-		canvas.ln(hip,pivot+Vector2(0,-139),DARK,39)
-		piece(limb,pivot,size,angle-side*spread*.005,Color("c0aaa0") if side==1 else Color.WHITE)
-		if id==8 and state.get("stomp",0.)>.1:canvas.glow(pivot-Vector2(0,56),63,Color(1,.61,.1,.58))
-	joints[5]=Vector2(38,-57)
-
-func chest(id,waist):
-	var mid=waist+Vector2(22,-84)
-	if str(state.get("body","diver"))=="embryo":
-		RibbonDraw.draw_forbidden(canvas,root,"pale_torso",waist+Vector2(6,-84),0.0,Vector2(.76,.76),Vector2(.5,.52))
+		var hip=Vector2((side*26+4)*bulk_sc,-190*len_sc-absf(sin(wp))*7*walk)
+		var stretch=(hip-pivot).length()/axis.length()
+		var scale_xy=Vector2(width_scale,stretch)
+		# 行走时顺着髋部到脚底的向量转动。
+		var angle=(axis*scale_xy).angle_to(hip-pivot)
+		at(pivot,angle,scale_xy)
+		canvas.draw_texture_rect_region(sheets[data[0]],Rect2(src.position-data[2],src.size),src,Color("bea999") if side==1 else Color.WHITE)
 		at()
-		# 黄铜腰环接驳带，衔接苍白人骸躯干与下肢
-		canvas.ln(waist+Vector2(-46,12),waist+Vector2(48,12),DARK,24)
-		canvas.ln(waist+Vector2(-44,12),waist+Vector2(46,12),BRASS,14)
-		canvas.ln(waist+Vector2(-42,10),waist+Vector2(44,10),LIGHT,3)
-		for rx in [-32,0,32]:canvas.disk(waist+Vector2(rx,12),4.5,DARK)
+		if state.get("gene_seeds",{}).get("frame")=="seed_chitin_limb":
+			_graft("seed_chitin_limb",hip.lerp(pivot,.25),108,angle-.33)
+		if id==8 and state.get("stomp",0.)>.1:canvas.glow(pivot-Vector2(0,56),63,Color(1,.61,.1,.58))
+	joints[5]=Vector2(38*bulk_sc,-57*len_sc)
+
+func chest(id,waist,len_sc=1.0,bulk_sc=1.0):
+	var mid=waist+Vector2(22*bulk_sc,-84*len_sc)
+	if str(state.get("body","diver"))=="embryo":
+		RibbonDraw.draw_forbidden(canvas,root,"pale_torso",waist+Vector2(6,-84*len_sc),0.0,Vector2(.76*bulk_sc,.76*len_sc),Vector2(.5,.52))
+		at()
+		canvas.ln(waist+Vector2(-46*bulk_sc,12),waist+Vector2(48*bulk_sc,12),DARK,24)
+		canvas.ln(waist+Vector2(-44*bulk_sc,12),waist+Vector2(46*bulk_sc,12),BRASS,14)
+		canvas.ln(waist+Vector2(-42*bulk_sc,10),waist+Vector2(44*bulk_sc,10),LIGHT,3)
+		for rx in [-32,0,32]:canvas.disk(waist+Vector2(rx*bulk_sc,12),4.5,DARK)
 	else:
-		piece("suit",waist,.427)
+		piece("suit",waist,.427*maxf(bulk_sc,lerpf(1.0,len_sc,.55)))
+	_shoulder_plates(waist,bulk_sc,len_sc,1)
 	if id==4:
-		piece(4,mid,.271)
+		piece(4,mid,.271*bulk_sc)
 		var heat=state.get("heat",0.)
 		canvas.glow(mid+Vector2(0,13),52,Color(1,.56,.06,.36+.14*sin(t*6)+.45*heat))
 		for j in [-1,1]:
@@ -133,7 +208,7 @@ func chest(id,waist):
 		for j in 3:
 			var base=mid+Vector2(26-j*16,18)
 			tendril(base,base+Vector2(43+sin(t+j)*25,50+j*9),j,7.)
-		piece(5,mid,.31)
+		piece(5,mid,.31*bulk_sc)
 		for j in 6:
 			var p=mid+Vector2((1 if j%2 else -1)*(24-3*(j/2)),(j/2)*21-15)
 			var amount=.38+.26*sin(4*t+j)
@@ -165,7 +240,9 @@ func side_arm(id,shoulder,fx):
 				var edge=center+Vector2.from_angle(a)*radius
 				if branch=="guard_saw":
 					at(edge,a)
-					canvas.shape([0,-7,14,-16,0,9],LIGHT,DARK,2)
+					canvas.shape([-8,-6,10,-12,1,6,-6,8],BRASS,DARK,1.25)
+					canvas.ln(Vector2(-6,-5),Vector2(8,-11),LIGHT,1.5)
+					canvas.rivet(Vector2(-3,0),2.4)
 					at()
 				else:canvas.glow(edge,19,color)
 		if guard>.01:canvas.ring(center,87+guard*32,Color(.4,1,.96,guard*.6),4)
@@ -180,6 +257,24 @@ func side_arm(id,shoulder,fx):
 		at()
 	joints[1]=wrist
 
+# 伸缩轴在局部空间随主臂变长。高光、管箍和铆钉保持原宽。
+func _drill_shaft(arm,tip,width):
+	var length=arm.distance_to(tip)
+	if length<1:return
+	at(arm,(tip-arm).angle())
+	var axis=Vector2.RIGHT*length
+	canvas.ln(Vector2.ZERO,axis,DARK,width+5)
+	for layer in [[1.0,"384045"],[.8,"626063"],[.57,"a28e71"],[.25,"dfc69b"]]:
+		var off=Vector2.UP*width*(1.0-layer[0])*.26
+		canvas.ln(off,axis+off,Color(layer[1]),width*layer[0])
+	for ratio in [.0,.46,.95]:
+		var point=axis*ratio
+		var half=Vector2.DOWN*width*.55
+		for band in [[22,DARK],[17,BRASS],[12,Color("80502d")],[6,LIGHT]]:
+			canvas.ln(point-half,point+half,band[1],minf(length,band[0]))
+		if length>45:canvas.rivet(point,6)
+	at()
+
 func weapon(id,shoulder,fx):
 	var reach=state.get("thrust",0.)
 	var slash=state.get("slash",0.)
@@ -190,7 +285,7 @@ func weapon(id,shoulder,fx):
 	var angle=lerpf(1.13 if not state.get("combat",false) else .28,-.065,reach)+.027*sin(t*speed)
 	if id==0:
 		var base=hand+Vector2.from_angle(angle)*reach*state.get("extension",0.)
-		if reach>.001:canvas.piston(hand,base,41+reach*18)
+		if reach>.001:_drill_shaft(hand,base,36+reach*14)
 		var size=(.32 if state.get("combat",false) else .296)+reach*.62
 		var app=fx.get("appearance",{})
 		if app is Dictionary and not app.is_empty():
@@ -207,7 +302,8 @@ func weapon(id,shoulder,fx):
 				for side in [-1,1]:
 					at(p,angle,Vector2(1,side)*size)
 					var y=77-j*15
-					canvas.shape([0,y,-54,y+41,-15,y-8,19,y-21],LIGHT,DARK,4)
+					canvas.shape([0,y,-44,y+26,-15,y-8,19,y-21],BRASS,DARK,2)
+					canvas.ln(Vector2(-39,y+23),Vector2(0,y-1),LIGHT,3)
 					at()
 			if branch=="pierce_burn_3":
 				canvas.glow(p,158*size,Color(1,.25,.015,.62+.23*sin(t*6+j)))
@@ -225,30 +321,47 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 	canvas=host
 	state=pose
 	t=seconds
+	var seeds=pose.get("gene_seeds",{})
+	var frame_seed=str(seeds.get("frame",""))
+	var dermal_seed=str(seeds.get("dermal",""))
+	var gland_seed=str(seeds.get("gland",""))
+	var len_sc=1.22 if frame_seed=="seed_ossmodula" else (1.15 if frame_seed=="seed_chitin_limb" else (0.86 if frame_seed=="seed_fetal_coil" else 1.0))
+	var bulk_sc=1.18 if frame_seed=="seed_ossmodula" else (0.86 if frame_seed=="seed_chitin_limb" else (1.06 if frame_seed=="seed_fetal_coil" else 1.0))
 	root=Transform2D(0,Vector2(-zoom if pose.get("mirror",false) else zoom,zoom),0,feet)
 	look=root.affine_inverse()*target
 	at()
-	canvas.glow(Vector2.ZERO,154,Color(0,.055,.05,.86),.115)
-	legs(parts[5])
-	var waist=Vector2(-pose.get("hurt",0.)*18,-186+sin(t*2.3)*3)
-	var neck=waist+Vector2(3,-163)
+	canvas.glow(Vector2.ZERO,154*bulk_sc,Color(0,.055,.05,.86),.115)
+	legs(parts[5],len_sc,bulk_sc)
+	var walk_bob=absf(sin(float(pose.get("walk_phase",0.0))))*7.0*float(pose.get("walk",0.0))
+	var waist=Vector2(-pose.get("hurt",0.)*18,-186*len_sc+sin(t*2.3)*3-walk_bob)
+	var neck=waist+Vector2(3,-163*len_sc)
 	if str(pose.get("lineage",""))=="sacred":
 		RibbonDraw.draw_sacred_halo(canvas,root,neck+Vector2(0,-48),t)
 		at()
 	if bool(pose.get("grafted",false)) or str(pose.get("lineage",""))=="spine":
-		RibbonDraw.draw_grafted_back(canvas,root,waist+Vector2(-26,-112),t)
+		RibbonDraw.draw_grafted_back(canvas,root,waist+Vector2(-26*bulk_sc,-112*len_sc),t)
 		at()
+	# 背脊表皮基因种子：腐殖脓球囊（沿背脊与肩胛外缘隆起的 4 颗搏动肉球，即使装备蜂巢也清晰外凸！）
+	if dermal_seed=="seed_pustule_sac":
+		var dorsal_anchors=[
+			{"p":waist+Vector2(-123*bulk_sc,-190*len_sc),"r":38.0*bulk_sc},
+			{"p":waist+Vector2(-144*bulk_sc,-126*len_sc),"r":44.0*bulk_sc},
+			{"p":waist+Vector2(-135*bulk_sc,-64*len_sc),"r":36.0*bulk_sc},
+			{"p":waist+Vector2(-72*bulk_sc,-218*len_sc),"r":28.0*bulk_sc},
+		]
+		var p_cnt=int(pose.get("pustules",4))
+		_draw_pustules(dorsal_anchors,p_cnt,bool(pose.get("mild_gore",false)))
 	if str(pose.get("body","diver"))!="embryo":
 		piece("scarf",neck,.417,.31+.072*sin(t*2))
-	var back=waist+Vector2(-87,-94)
+	var back=waist+Vector2(-87*bulk_sc,-94*len_sc)
 	if parts[4]==7:
 		var recoil=pose.get("rocket",0.)
 		piece(7,back,.365,-.15+recoil*.18)
 		if recoil>0:canvas.glow(back-Vector2(31,55),61,Color(1,.68,.13,recoil))
 	joints[4]=back
-	var shoulder=waist+Vector2(49,-123)
+	var shoulder=waist+Vector2(49*bulk_sc,-123*len_sc)
 	weapon(parts[0],shoulder,effects.get(0,{}))
-	chest(parts[2],waist)
+	chest(parts[2],waist,len_sc,bulk_sc)
 	# The collar and notched fastener stay attached across torso swaps (hidden for relic heads with own brass collar).
 	var head_kind=str(pose.get("head","helmet"))
 	if head_kind not in ["servo","twin"] and str(pose.get("body","diver"))!="embryo":
@@ -264,10 +377,61 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 			eye(neck+Vector2(-9,-62),7,.23)
 			eye(neck+Vector2(-3,-81),5,.15)
 	joints[3]=neck+Vector2(38,-52)
-	side_arm(parts[1],waist+Vector2(-45,-121),effects.get(1,{}))
-	var buckle=neck+Vector2(-31,16)
-	canvas.disk(buckle,13,DARK)
-	canvas.arc(buckle,10,.28,5.93,LIGHT,4)
+	side_arm(parts[1],waist+Vector2(-45*bulk_sc,-121*len_sc),effects.get(1,{}))
+	_shoulder_plates(waist,bulk_sc,len_sc,-1)
+	# Phase C2 & C3 新增：熔岩裂皮、泄压骨刺、圣瓷表皮、炉腺、肩嘴、多瞳视神经结、血蛭巢腺活体演出
+	if dermal_seed=="seed_magma_hide":
+		var glow_a=0.45+0.35*clampf(float(pose.get("pressure",40.0))/100.0,0.0,1.0)+0.15*sin(t*5.2)
+		for k in 3:
+			var p1=waist+Vector2((-26+k*22)*bulk_sc,(-128+k*24)*len_sc)
+			var p2=p1+Vector2(18*bulk_sc,34*len_sc)
+			canvas.ln(p1,p2,DARK,6.0)
+			canvas.ln(p1,p2,Color(1.0,0.34,0.06,glow_a),3.0)
+			canvas.glow(p1.lerp(p2,0.5),28*bulk_sc,Color(1.0,0.42,0.08,glow_a*0.55))
+	elif dermal_seed=="seed_vent_spines":
+		for k in 4:
+			var sp_base=waist+Vector2((-92-k*6)*bulk_sc,(-175+k*36)*len_sc)
+			var sp_tip=sp_base+Vector2(-42*bulk_sc,-24*len_sc)
+			canvas.ln(sp_base,sp_tip,DARK,10.0)
+			canvas.ln(sp_base,sp_tip,Color("d9caa6"),5.0)
+			canvas.disk(sp_base,6.5,BRASS)
+			canvas.glow(sp_tip,18,Color(1.0,0.62,0.22,0.35+0.2*sin(t*5.0+k)))
+	elif dermal_seed=="seed_sacred_porcelain":
+		for k in 3:
+			var pc=waist+Vector2((-28+k*26)*bulk_sc,(-118+k*22)*len_sc)
+			canvas.ln(pc,pc+Vector2(16*bulk_sc,28*len_sc),Color("f4f1e6"),7.0)
+			canvas.ln(pc,pc+Vector2(16*bulk_sc,28*len_sc),Color("e5c16c"),2.2)
+			canvas.glow(pc+Vector2(8,14),22,Color("f3d98b55"))
+	if gland_seed=="seed_furnace_gland":
+		var gp=waist+Vector2(34*bulk_sc,-58*len_sc)
+		var g_pulse=1.0+0.12*sin(t*6.5)
+		canvas.glow(gp,42*g_pulse,Color(1.0,0.44,0.10,0.45))
+		canvas.disk(gp,17*g_pulse,DARK)
+		canvas.disk(gp,13*g_pulse,Color("c83e1d"))
+		canvas.disk(gp+Vector2(2,-2),7*g_pulse,Color("ffd86b"))
+		canvas.ring(gp,15*g_pulse,BRASS,2.2)
+	elif gland_seed=="seed_shoulder_maw":
+		var mp=neck+Vector2(38*bulk_sc,22*len_sc)
+		var bite=absf(sin(t*4.4))*8.0
+		canvas.disk(mp,18,DARK)
+		canvas.disk(mp,14,Color("8d2630"))
+		canvas.disk(mp,8+bite*0.35,Color("26090d"))
+		for ti in 4:
+			var tx=mp.x-9+ti*6
+			canvas.disk(Vector2(tx,mp.y-5-bite*0.25),2.4,Color("f3e5c8"))
+			canvas.disk(Vector2(tx,mp.y+5+bite*0.25),2.4,Color("f3e5c8"))
+	elif gland_seed=="seed_ocular_node":
+		for ei in 3:
+			var ep=neck+Vector2((-44+ei*42)*bulk_sc,(14+abs(ei-1)*10)*len_sc)
+			canvas.glow(ep,22,Color("6cf2d666"))
+			eye(ep,9.0,ei*0.3)
+	elif gland_seed=="seed_leech_nest":
+		for li in 3:
+			var lp=waist+Vector2((-18+li*22)*bulk_sc,(-88+li*18)*len_sc)
+			var wrig=sin(t*5.5+li*1.8)*8.0
+			canvas.ln(lp,lp+Vector2(24*bulk_sc,wrig),DARK,6.5)
+			canvas.ln(lp,lp+Vector2(24*bulk_sc,wrig),Color("d4b6a4"),3.5)
+	canvas.rivet(neck+Vector2(-31,16),9)
 	for s in 6:joints[s]=root*joints[s]
 	canvas.draw_set_transform(Vector2.ZERO)
 	canvas=null

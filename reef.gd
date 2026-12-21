@@ -1,6 +1,8 @@
 extends "res://engine_room.gd"
 const Run=preload("res://reef_run.gd")
 const Fight=preload("res://reef_fight.gd")
+const RibbonDraw=preload("res://ribbon_draw.gd")
+const INK_LINE=Color("241318")
 const TRIALS=["血镰螺旋钻","换壳闸盾","雾囊跳足"]
 const TRACK={"A":Vector2(155,345),"B":Vector2(397,240),"C":Vector2(397,450),"D":Vector2(640,345),"E":Vector2(876,240),"F":Vector2(876,450),"G":Vector2(1120,345),"H":Vector2(1405,345)}
 const ENEMY_BODY=[
@@ -18,6 +20,15 @@ const ENEMY_LIMB=[
 const WARDEN_BODY=Rect2(784,0,752,511)
 const WARDEN_DRILL=Rect2(0,600,766,302)
 const WARDEN_SHIELD=Rect2(898,515,510,494)
+const BELL_ENEMY_RECTS=[
+	Rect2(49,87,408,392),
+	Rect2(543,67,433,412),
+	Rect2(63,570,419,398),
+	Rect2(563,600,390,364),
+]
+const OVERSEER_BODY=Rect2(103,30,593,706)
+const OVERSEER_HAMMER=Rect2(717,65,548,281)
+const OVERSEER_PLATE=Rect2(857,378,282,334)
 var store=Lab.new(Lab.SAVE,lab_persist())
 var journey
 var trip
@@ -30,12 +41,19 @@ var log_offset=0
 var locked=false
 var back_page=""
 var curtain
+var bell_bg:Texture2D
 var enemy_tex:Texture2D
 var boss_tex:Texture2D
+var bell_enemy_tex:Texture2D
+var overseer_tex:Texture2D
 var dispatch=""
 var current_speed=0.6
-var enemy_flash=[0.0,0.0]
+var enemy_flash=[0.0,0.0,0.0,0.0,0.0,0.0]
 var hitstop=0.0
+# 多席房给每个角色留出独立的蓄力提示空间，少量敌人沿用较集中的站位。
+const FORMATION_POS=[Vector2(934,535),Vector2(1190,508),Vector2(1440,525)]
+const FULL_FORMATION=[Vector2(795,548),Vector2(1010,513),Vector2(1230,556),Vector2(1338,329),Vector2(1475,500),Vector2(981,347)]
+var overhead_positions={}
 var fx_particles=[]
 var flying_limbs=[]
 var last_torn_count=0
@@ -44,6 +62,7 @@ func _ready():
 	setup_stage()
 	sound.synth("link",.28,448,.01,1344,8)
 	sound.synth("spore",.16,193,.28,286,352)
+	sound.synth("bell",.38,220,.02,660,18)
 	store.load_save()
 	journey=Run.new(store)
 	trip=journey.r
@@ -55,6 +74,9 @@ func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	enemy_tex=_load_tex("res://art/reef/enemies.png")
 	boss_tex=_load_tex("res://art/gate/parts.png")
+	bell_bg=_load_tex("res://art/bell/workshop_bg.png")
+	bell_enemy_tex=_load_tex("res://art/bell/enemies.png")
+	overseer_tex=_load_tex("res://art/bell/overseer.png")
 	if demo>=0:
 		trip=trip.duplicate(true)
 		trip.room="H"
@@ -87,6 +109,22 @@ func _load_tex(p:String)->Texture2D:
 	if not FileAccess.file_exists(p):return null
 	var img=Image.new()
 	if img.load_png_from_buffer(FileAccess.get_file_as_bytes(p))!=OK:return null
+	# 齿轮孔和导管内侧保留了图集的白色底。仅在这些区域做透明度过渡。
+	var holes=[]
+	if p=="res://art/bell/enemies.png":
+		holes=[Rect2i(70,172,196,180),Rect2i(675,154,304,291),Rect2i(190,742,112,96),Rect2i(719,748,202,138)]
+	elif p=="res://art/bell/overseer.png":
+		holes=[Rect2i(395,58,190,221),Rect2i(490,263,127,136)]
+	if not holes.is_empty() and img.get_format()==Image.FORMAT_RGBA8:
+		var pixels=img.get_data()
+		for region in holes:
+			for y in range(region.position.y,region.end.y):
+				var start=(y*img.get_width()+region.position.x)*4
+				for i in range(start,start+region.size.x*4,4):
+					var white=mini(pixels[i],mini(pixels[i+1],pixels[i+2]))
+					if white>215:pixels[i+3]=mini(pixels[i+3],maxi(0,252-white)*7)
+		img.set_data(img.get_width(),img.get_height(),false,Image.FORMAT_RGBA8,pixels)
+		img.fix_alpha_edges()
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
@@ -99,7 +137,7 @@ func _spawn_burst(pos:Vector2,color:Color,count:=10,speed:=260.0):
 func fight():
 	parts=store.circuit_parts()
 	loadout=store.combat_effects()
-	enemy_flash=[0.0,0.0]
+	enemy_flash=[0.0,0.0,0.0,0.0,0.0,0.0]
 	hitstop=0.0
 	fx_particles.clear()
 	flying_limbs.clear()
@@ -110,10 +148,21 @@ func fight():
 		loadout={}
 	lab_applied=true
 	reset()
-	d=Fight.new(parts,true,true,50 if parts[0]==0 else 0,0,true,loadout)
+	d=Fight.new(parts,true,true,50 if parts[0]==0 else 0,0,true,loadout,store.data.get("gene_seeds",{}),str(store.data.get("heart","heart_embryo")))
 	d.enter(trip)
 	if d.room=="G" and trip.goal==3:d.focus=1
-	dispatch={"A":"破拆螳臂 · 可借逆斩","B":"蟹壳保护后排 · 优先破甲","C":"毒蟾藏在后排 · 拆囊抑毒","D":"护膜护送" if trip.path=="B" else "毒液侵蚀","F":"蜕壳巢 · 额外猎获","G":"拆腺阻止修复","H":"拆钻反打 · 拆盾得护膜"}[d.room]
+	if d.zone=="bell":
+		dispatch={"A":"肋骨钟摆每 5 秒给机巧 -1.0s","B":"齿轮盾卫护后排 · 优先破盾","C":"撞锤与腐翼夹击 · 抢拆后排","D":"发条预压 · 机巧减半冷却" if trip.path=="B" else "骨片割裂 · 敌方开场流血","F":"共振腔 · 额外猎获","G":"先拆调律钟芯断加速","H":"拆钟槌停震荡 · 拆胸甲留槌白嫖加速"}[d.room]
+	elif d.zone=="furnace":
+		dispatch={"A":"沸血地池每 6 秒脉动 · 放压可引爆地池","B":"沸血猎犬与哨兵齐冲 · 优先拆后排","C":"蛛皇母机产卵 · 拆血电断弧","D":"血池预热 · 狂怒加速" if trip.path=="B" else "异端熔渣 · 敌方开场灼烧","F":"二连波 · 连续清理血池伏兵","G":"二连波精英 · 拆血泵司祭断修复","H":"泵房圣母 · 断肢长出再生芽，灼烧/放压焦封或孢蚀抑长"}[d.room]
+	elif d.zone=="spire":
+		dispatch={"A":"孢雾神经潮汐每 5.5 秒脉动 · 破拆可逆转潮汐清孢蚀","B":"白骨圣廊 · 优先破拆盾甲与骨祭","C":"深海菌池 · 警惕电母延迟冷却","D":"神经汇井 · 圣膏与麻痹联动","F":"二连波菌庭 · 连续清理异化特性敌群","G":"二连波精英 · 先拆神经菌母断腐雾","H":"盲眼司祭 · 千眼审判与灵视菌芽，麻痹/孢蚀抑长"}[d.room]
+	elif d.zone=="chamber":
+		dispatch={"A":"黄金齿廊前厅 · 钟摆与神经潮汐交替脉动","B":"裂变天使双连刃 · 优先破拆黄金枢轮","C":"圣骸拟态体 · 警惕脆化与腐雾","D":"心室汇轴 · 准备迎接三阶段造物主","F":"二连波拟态庭 · 连续清理三阶特性敌群","G":"造躯圣坛 · 击败律法执行官兑现契约","H":"半苏醒造物主 · 自断换装 → 反向嫁接 → 信号倒灌"}[d.room]
+	elif d.zone=="endless":
+		dispatch={"A":"无尽深渊第 %d 层 · 回响「%s」"%[d.run_depth,{"bell":"肋骨钟摆","furnace":"沸血地池","spire":"神经潮汐"}.get(d.echo_mode,"回响")],"B":"变体猎场 · 全员三阶特性词条","C":"异端裂隙 · 高压多技能编队","D":"回响汇井 · 准备面对契约精英","F":"双波深渊 · 连续清理强敌","G":"契约精英 · 击败即可兑现追猎契约","H":"深渊主宰 · 突破第 %d 层最高记录"%d.run_depth}[d.room]
+	else:
+		dispatch={"A":"破拆螳臂 · 可借逆斩","B":"蟹壳保护后排 · 优先破甲","C":"毒蟾藏在后排 · 拆囊抑毒","D":"护膜护送" if trip.path=="B" else "毒液侵蚀","F":"蜕壳巢 · 额外猎获","G":"拆腺阻止修复","H":"拆钻反打 · 拆盾得护膜"}[d.room]
 	d.assisted=automatic
 	d.sample=demo
 	if demo>=0:
@@ -126,6 +175,11 @@ func fight():
 	show_page("fight")
 
 func receive(kind,src,dst,value,label):
+	if kind=="bell":
+		callout(label,3)
+		sound.play("bell",-8)
+		_spawn_burst(Vector2(648,316),H,14,260.0)
+		return
 	if kind=="graft":
 		callout(label,5)
 		sound.play("link",-9)
@@ -138,9 +192,9 @@ func receive(kind,src,dst,value,label):
 			_spawn_burst(origin,H,10,280.0)
 			flying_limbs.append({"part":broken_part,"p":origin,"v":Vector2(randf_range(-90,140),-340),"rot":0.0,"spin":randf_range(-9.0,9.0),"life":0.95})
 	else:
-		if kind in ["hit","blast","burn","bleed","guard"] and dst>=0 and dst<2:
+		if kind in ["hit","blast","burn","bleed","guard","blight","stasis"] and dst>=0 and dst<enemy_flash.size():
 			enemy_flash[dst]=1.0
-			var col=EMBER if kind=="burn" else (ROSE if kind=="bleed" else (H if kind=="blast" else Color("f6dfc0")))
+			var col=EMBER if kind=="burn" else (ROSE if kind=="bleed" else (LIME if kind=="blight" else (H if kind=="blast" else Color("f6dfc0"))))
 			_spawn_burst(point(dst)+Vector2(randf_range(-28,28),randf_range(-34,18)),col,7 if kind=="hit" else 12,240.0)
 		super.receive(kind,src,dst,value,label)
 
@@ -161,29 +215,32 @@ func _notification(what):
 		timeout=-1
 		if page=="fight":paused=true
 
+func _advance_visuals(delta):
+	for i in enemy_flash.size():enemy_flash[i]=maxf(0.0,enemy_flash[i]-delta*6.2)
+	var next_p=[]
+	for pt in fx_particles:
+		pt.life-=delta
+		if pt.life>0:
+			pt.v.y+=560.0*delta
+			pt.p+=pt.v*delta
+			next_p.append(pt)
+	fx_particles=next_p
+	var next_f=[]
+	for fl in flying_limbs:
+		fl.life-=delta
+		if fl.life>0:
+			fl.v.y+=920.0*delta
+			fl.p+=fl.v*delta
+			fl.rot+=fl.spin*delta
+			next_f.append(fl)
+	flying_limbs=next_f
+
 func _process(delta):
 	if locked:return
 	mouse=get_global_mouse_position()
 	elapsed+=delta
 	if page=="fight":
-		for i in 2:enemy_flash[i]=maxf(0.0,enemy_flash[i]-delta*6.2)
-		var next_p=[]
-		for pt in fx_particles:
-			pt.life-=delta
-			if pt.life>0:
-				pt.v.y+=560.0*delta
-				pt.p+=pt.v*delta
-				next_p.append(pt)
-		fx_particles=next_p
-		var next_f=[]
-		for fl in flying_limbs:
-			fl.life-=delta
-			if fl.life>0:
-				fl.v.y+=920.0*delta
-				fl.p+=fl.v*delta
-				fl.rot+=fl.spin*delta
-				next_f.append(fl)
-		flying_limbs=next_f
+		_advance_visuals(delta)
 		if hitstop>0.0:
 			hitstop=maxf(0.0,hitstop-delta)
 			queue_redraw()
@@ -224,6 +281,26 @@ func act(key):
 	elif key=="deeper":
 		chain=0
 		journey.deeper()
+		fight()
+	elif key=="cross_bell":
+		chain=0
+		journey.cross_to_bell()
+		fight()
+	elif key=="cross_furnace":
+		chain=0
+		journey.cross_to_furnace()
+		fight()
+	elif key=="cross_spire":
+		chain=0
+		journey.cross_to_spire()
+		fight()
+	elif key=="cross_chamber":
+		chain=0
+		journey.cross_to_chamber()
+		fight()
+	elif key=="cross_endless":
+		chain=0
+		journey.cross_to_endless()
 		fight()
 	elif key=="finish" or key.begins_with("take_"):
 		journey.finish(key.trim_prefix("take_") if key!="finish" else "")
@@ -276,8 +353,11 @@ func _input(event):
 		if page=="fight" and not paused and ended<0 and d.room=="H" and d.torn.is_empty():
 			if pos.distance_to(point(0))<230:d.side=4 if pos.x<1030 else 5
 		if page=="fight" and not paused and ended<0 and d.room!="H":
+			var nearest=135.0
 			for i in d.creatures.size():
-				if pos.distance_to(point(i))<135:
+				var dist=pos.distance_to(point(i))
+				if d.active(i) and dist<nearest:
+					nearest=dist
 					d.focus=i
 					d.manual_focus=true
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -429,47 +509,299 @@ func draw_warden_boss():
 	if lunge>0:
 		ln(main,HERO-Vector2(0,125),Color(R,lunge),10*lunge)
 
+func point(i):
+	if d==null or i<0 or i>=d.targets.size():
+		return FORMATION_POS[0]
+	if d.room=="H" and i==0:
+		return Vector2(1140,485)
+	if d.room=="H" and i>0:
+		return Vector2(1440,525 if d.targets[i].row==0 else 400)
+	var formation=FULL_FORMATION if d.creatures.size()>=4 else FORMATION_POS
+	var base:Vector2=formation[mini(i,formation.size()-1)]
+	if d.creatures.size()>=4 and i==3 and d.targets[i].row==0:
+		base=Vector2(1460,530)
+	if d.zone=="reef" and d.creatures.size()>=4:
+		# 肉渠的母虫和毒蟾不浮空，召唤物占用靠前的队列。
+		base=Vector2(773+172*i,558-14*(i%2)) if i<5 else Vector2(1002,342)
+	if d.active(i) and int(d.targets[i].get("drag",0))>d.clock:
+		var pull=Vector2(660,429)
+		return base.lerp(pull,smoothstep(0,22,d.targets[i].drag-d.clock)*smoothstep(0,.18,ago("drag")))
+	return base
+
+func _shell_bar(t,x,y,w,segments):
+	var col=Color("da9a40") if t.get("shell_stage",1)>=2 else G
+	meter(x,y,w,5,float(t.shell)/maxf(1,float(t.get("max_shell",60))),col)
+	for s in range(1,segments):
+		rect(x+w*s/float(segments)-1,y,2,5,BLACK)
+
+func draw_enemy_overhead(i:int, p:Vector2):
+	var t=d.targets[i]
+	var w=112.0
+	var x=p.x-w*.5
+	var y=p.y-(136 if t.row==0 else 106)
+	if d.creatures.size()<4:y-=15
+	var locked_on=d.victim()==i
+	var color=H if locked_on else P
+	var charging=t.windup>0 and t.windup_max>0
+	var label=t.windup_label if charging else d.species_name(d.creatures[i])
+	var rim=EMBER if charging else (G if locked_on else M)
+	cut(x-7,y-26,w+14,46,Color("081215ee"),rim,6)
+	txt(label,p.x,y-7,15,EMBER if charging else color,1)
+	meter(x,y,w,7,float(t.hp)/maxf(1,t.maximum),R)
+	if t.get("shield",0)>0:
+		meter(x,y+8,w,3,float(t.shield)/maxf(1,t.maximum*.4),A)
+	_shell_bar(t,x,y+11,w,4 if d.creatures[i]==3 else 3)
+	if charging:
+		meter(x,y-33,w,6,1.0-float(t.windup)/t.windup_max,EMBER)
+		var edge=x+w*(1.0-float(t.windup)/t.windup_max)
+		glow(Vector2(edge,y-30),19,Color("ffb038ab"))
+
+func draw_bell_pendulum():
+	var phase=float(d.clock)/maxf(1,d.bell_interval)
+	var sway=sin(phase*TAU)*.34
+	if d.room=="H" and 4 in d.torn:sway*=.12
+	var pivot=Vector2(648,132)
+	var bob=pivot+Vector2(sin(sway),cos(sway))*190
+	var chime=clampf(1.0-float(d.clock-d.bell_pulse_tick)/48.0,0.0,1.0)
+	if chime>.01:
+		ring(bob,54+(1-chime)*190,Color(H,chime*.6),4*chime)
+		glow(bob,128,Color(H,chime*.45))
+	if overseer_tex:
+		draw_set_transform(pivot,-PI*.5-sway,Vector2.ONE*.45)
+		draw_texture_rect_region(overseer_tex,Rect2(-518,-138,548,281),OVERSEER_HAMMER,Color("d8c6b4"))
+		draw_set_transform(Vector2.ZERO)
+
+func draw_bell_creature(sp,p,scale_by,damaged=false,hit_f=0.0,wind=0.0):
+	if bell_enemy_tex==null or sp<0 or sp>3:
+		return
+	var wave=sin(time*3.5+p.x*.035)
+	var sx=scale_by*(1.0+0.024*wave+wind*.09-hit_f*.10)
+	var sy=scale_by*(1.0-0.022*wave-wind*.08+hit_f*.09)
+	var rot=hit_f*.13-wind*.07+0.015*wave
+	var tint=Color(1.0+hit_f*.48,1.0+hit_f*.22-wind*.10,1.0+hit_f*.09-wind*.16,1.0)
+	if damaged:tint=tint.darkened(.16)
+	glow(Vector2(p.x,p.y+117*scale_by if sp<2 else 633),160*scale_by,Color(0,.03,.05,.94 if sp<2 else .48),.14)
+	if wind>0.05:glow(p,155*scale_by,Color(R,.42*wind),.7)
+	var br:Rect2=BELL_ENEMY_RECTS[sp]
+	var b_sc=[0.62,0.60,0.62,0.58][sp]
+	draw_set_transform(p,rot,Vector2(sx,sy)*b_sc)
+	draw_texture_rect_region(bell_enemy_tex,Rect2(-br.size*.5,br.size),br,tint)
+	if damaged:
+		var scar=[Vector2(-110,8),Vector2(-105,18),Vector2(45,-40),Vector2(15,0)][sp]
+		glow(scar,58,Color(R,.72+.18*wave))
+		for j in 3:
+			var mark=scar+Vector2(j*10,-j*5)
+			ln(mark+Vector2(-8,-12),mark+Vector2(2,8),INK_LINE,4)
+			ln(mark+Vector2(-8,-12),mark+Vector2(2,8),R,1.5)
+	draw_set_transform(Vector2.ZERO)
+
+func draw_bell_overseer():
+	var high=d.targets[0]
+	var loss=smoothstep(0,.91,time-ended) if ended>=0 and d.hp>0 else 0.0
+	var bosspos=Vector2(1135,668)+Vector2(80,380)*loss+camera
+	var hit_f=enemy_flash[0]
+	var rem=d.next_hit-d.clock
+	var wind=clampf(1.0-rem/115.0,0.0,1.0)
+	var lunge=flash("wound",.41)+flash("guard",.41)
+	bosspos.x+=wind*24.0-lunge*118.0
+	var angle=hit_f*.08+.014*sin(time*2.5)-wind*.045
+	var tint=Color(1.0+hit_f*1.3,1.0+hit_f*.78-wind*.10,1.0+hit_f*.58-wind*.15,1.0)
+	glow(bosspos+Vector2(0,-10),295,Color(0,.04,.06,.88),.13)
+	if wind>0:glow(bosspos+Vector2(-40,-180),210,Color(R,.46*wind))
+	if overseer_tex:
+		var body_sc=.66
+		var body_pivot=Vector2(bosspos.x,bosspos.y-218.0)
+		draw_set_transform(body_pivot,angle,Vector2.ONE*body_sc)
+		draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_BODY.size*.5,OVERSEER_BODY.size),OVERSEER_BODY,tint)
+		# 部位 5：发条胸甲（贴合胸腔，拆碎后露出赤红核心）
+		var plate_broken=5 in d.torn
+		var plate_p=body_pivot+Vector2(-24,-34).rotated(angle)
+		if not plate_broken:
+			var p_tint=tint*(1.16 if d.side==5 else 0.94)
+			draw_set_transform(plate_p,angle,Vector2.ONE*.50)
+			draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_PLATE.size*.5,OVERSEER_PLATE.size),OVERSEER_PLATE,p_tint)
+			if d.side==5:
+				draw_set_transform(Vector2.ZERO)
+				arc(plate_p,84,-.7,2.1,H,3.6)
+		else:
+			draw_set_transform(Vector2.ZERO)
+			glow(plate_p,66,Color(EMBER,.76))
+			disk(plate_p,14,BLOOD)
+		# 部位 4：肋骨黄铜钟槌（左前手持握，随钟摆节拍挥动）
+		var hammer_broken=4 in d.torn
+		var hammer_p=body_pivot+Vector2(-148,18).rotated(angle)
+		if not hammer_broken:
+			var h_rot=angle-.12+sin(time*2.6)*.14-wind*.36
+			var h_tint=tint*(1.16 if d.side==4 else 0.92)
+			draw_set_transform(hammer_p,h_rot,Vector2.ONE*(.52+wind*.04))
+			draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_HAMMER.size*Vector2(.78,.52),OVERSEER_HAMMER.size),OVERSEER_HAMMER,h_tint)
+			if d.side==4:
+				draw_set_transform(Vector2.ZERO)
+				arc(hammer_p+Vector2(-120,-8),88,1.9,4.3,H,3.8)
+		else:
+			draw_set_transform(Vector2.ZERO)
+			glow(hammer_p,54,Color(R,.74))
+			disk(hammer_p,14,BLOOD)
+		draw_set_transform(Vector2.ZERO)
+	var main=bosspos+Vector2(-30,-195)
+	if high.marked>d.clock:
+		for j in 4:arc(main,88,1.571*j+.24,1.571*j+.98,A,4)
+	if high.burn>0:
+		for j in mini(12,high.burn*2):
+			var f=fposmod(time*1.33+j*.178,1.0)
+			var pt=main+Vector2(150*sin(j*13.39),120-f*220)
+			glow(pt,44,Color(EMBER,.48*(1-f)))
+	if high.blood>0:
+		for j in mini(8,high.blood):
+			var pt=main+Vector2(140*sin(j*3.75),-10+fposmod(j*37+time*170,160))
+			disk(pt,5,BLOOD)
+	if lunge>0:
+		ln(main,HERO-Vector2(0,125),Color(R,lunge),10*lunge)
+
 func draw_targets():
-	if curtain:
-		draw_texture_rect(curtain,Rect2(0,0,1600,900),false,Color(.82,.81,.76,.88))
-		rect(0,0,1600,694,Color("06141944"))
-	var fog={"A":A,"B":EMBER,"C":LIME,"D":A,"F":ROSE,"G":LIME,"H":R}[d.room]
-	# 左上柔和丁达尔光束与环境漂浮孢子
-	glow(Vector2(760,90),620,Color(1,.92,.72,.11+.04*sin(time*.8)),.55)
+	overhead_positions.clear()
+	var is_bell=d.zone=="bell"
+	var is_furnace=d.zone=="furnace"
+	var is_spire=d.zone=="spire"
+	var is_chamber=d.zone=="chamber"
+	var is_endless=d.zone=="endless"
+	var stage_bg=bell_bg if ((is_bell or is_furnace or is_spire or is_chamber or is_endless) and bell_bg) else curtain
+	if stage_bg:
+		var bg_tint=Color(1.0,.91,.72,.96) if is_chamber else (Color(.74,.62,.92,.95) if is_endless else (Color(.62,.76,.96,.94) if is_spire else (Color(1.0,.62,.52,.94) if is_furnace else (Color(.86,.88,.90,.94) if is_bell else Color(.82,.81,.76,.88)))))
+		draw_texture_rect(stage_bg,Rect2(0,-130 if (is_bell or is_furnace or is_spire or is_chamber or is_endless) else 0,1600,900),false,bg_tint)
+		rect(0,0,1600,694,Color("24150a44") if is_chamber else (Color("12082064") if is_endless else (Color("0e0b2056") if is_spire else (Color("1c080954") if is_furnace else (Color("0a111738") if is_bell else Color("06141944"))))))
+	var fog=(Color("f2cf84") if is_chamber else (Color("d46cff") if is_endless else ({"A":Color("7df2d6"),"B":Color("b28cff"),"C":Color("58e0c8"),"D":Color("a086ff"),"F":Color("72f0c4"),"G":Color("c78bff"),"H":Color("9e7cff")}[d.room] if is_spire else ({"A":EMBER,"B":ROSE,"C":Color("ff7c44"),"D":EMBER,"F":R,"G":ROSE,"H":R}[d.room] if is_furnace else ({"A":H,"B":Color("7ab2c4"),"C":ROSE,"D":H,"F":EMBER,"G":Color("c89246"),"H":R}[d.room] if is_bell else {"A":A,"B":EMBER,"C":LIME,"D":A,"F":ROSE,"G":LIME,"H":R}[d.room])))))
+	if is_chamber:
+		# 失重圣殿黄金光轮与同心齿轮背景
+		glow(Vector2(1060,290),520,Color("f4ca7228"),.45)
+		ring(Vector2(1060,290),215,Color("f0c86e55"),4.0)
+		ring(Vector2(1060,290),245,Color("d8a34638"),2.0)
+		for gi in 12:
+			var ang=time*0.28+gi*TAU/12.0
+			var gp=Vector2(1060,290)+Vector2.from_angle(ang)*230.0
+			disk(gp,6.0,Color("f8d98b99"))
+	elif is_endless:
+		glow(Vector2(840,340),760,Color("b44cff26"),.38)
+		for gi in 10:
+			var rx=120+gi*150+sin(time*1.1+gi)*26
+			var ry=660-fposmod(time*.48+gi*.17,1.0)*420
+			disk(Vector2(rx,ry),3.0,Color("e29cffaa"))
+	elif is_bell:
+		glow(Vector2(760,90),680,Color(.78,.86,.94,.11+.03*sin(time*.8)),.55)
+		draw_bell_pendulum()
+	elif is_spire:
+		glow(Vector2(820,210),760,Color("6be8cf26"),.32)
+		rect(0,636,1600,58,Color("1a143266"))
+		for bi in 14:
+			var bx=85+bi*110+sin(time*1.4+bi)*22
+			var bf=fposmod(time*.55+bi*.21,1.0)
+			var by=676-bf*220
+			glow(Vector2(bx,by),16,Color("7ef5d8",(1.0-bf)*.35))
+			disk(Vector2(bx,by),3.2,Color("d8b8ff",(1.0-bf)*.7))
+	elif is_furnace:
+		glow(Vector2(820,665),780,Color(EMBER,.22+.06*sin(time*2.2)),.22)
+		rect(0,632,1600,62,Color("3c0c1266"))
+		for bi in 14:
+			var bx=90+bi*108+sin(time*1.8+bi)*18
+			var bf=fposmod(time*.7+bi*.19,1.0)
+			var by=676-bf*42
+			ring(Vector2(bx,by),5+bf*11,Color(EMBER,(1.0-bf)*.55),1.8)
+	else:
+		glow(Vector2(760,90),620,Color(1,.92,.72,.11+.04*sin(time*.8)),.55)
 	glow(Vector2(1176,540),650,Color(fog,.20),.44)
 	for i in 30:
 		var a=fposmod(i*.37+time*.24,1.0)
 		var air=Vector2(60+i*51+16*sin(time*1.6+i),670-a*460)
 		glow(air,9+i%5,Color(fog,sin(a*PI)*.28))
 		disk(air,1.8,Color(H,sin(a*PI)*.65))
-	for x in [403,1060]:
-		glow(Vector2(x,654),196,Color(BLACK,.88),.09)
+	glow(Vector2(403,656),205,Color(BLACK,.9),.105)
 	if d.room=="H":
-		draw_warden_boss()
+		if is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_overseer()
+		else:draw_warden_boss()
+		# 五层造物主 · 反向嫁接锁链与管路接管视觉警示
+		if is_chamber and d.grafted_active:
+			var gp_from=Vector2(470,480)+camera
+			var gp_to=Vector2(980,420)+camera
+			cord(gp_from,gp_to,46,Color("f4ca72"),4.2,fposmod(time*1.2,1.0))
+			glow(gp_to,82,Color("f4ca7255"))
+			cut(gp_to.x-118,gp_to.y-108,236,46,Color("160e08dd"),Color("f4ca72"),8)
+			meter(gp_to.x-104,gp_to.y-76,208,8,float(d.grafted_shell)/maxf(1.0,float(d.grafted_max_shell)),Color("f4ca72"))
+			txt("反向嫁接 · 击破夺回主臂 (%d)"%d.grafted_shell,gp_to.x,gp_to.y-85,15,H,1)
+		if is_chamber and d.hijack_active:
+			var hp_from=Vector2(980,430)+camera
+			var hp_to=Vector2(420,490)+camera
+			ln(hp_from,hp_to,Color(ROSE,0.55+0.35*sin(time*10.0)),6.0)
+			txt("管路接管 %.1fs · 放压/破韧/借招倒灌！"%maxf(0,d.hijack_wind*.01),700,320,21,ROSE,1)
+		if (is_furnace or is_spire) and (d.boss_bud_active or d.boss_regen_tick>0 or d.boss_cauterize_end>d.clock):
+			var bud_p=Vector2(1015,435)+camera
+			var bud_col=Color("9c7cff") if is_spire else ROSE
+			if d.boss_bud_active:
+				glow(bud_p,78,Color(bud_col,.62+.2*sin(time*6)))
+				disk(bud_p,28,Color("261442") if is_spire else Color("5c1220"))
+				ring(bud_p,32,A if is_spire else EMBER,3.2)
+				meter(bud_p.x-54,bud_p.y-46,108,8,float(d.boss_bud_shell)/maxf(1.0,45.0),bud_col)
+				txt("灵视菌芽" if is_spire else "异化再生芽",bud_p.x,bud_p.y-54,15,H,1)
+			elif d.boss_cauterize_end>d.clock:
+				glow(bud_p,64,Color(EMBER,.52))
+				txt("残肢焦封 %.1fs"%((d.boss_cauterize_end-d.clock)*.01),bud_p.x,bud_p.y-36,15,EMBER,1)
+			elif d.boss_regen_tick>0:
+				var prog=clampf(float(d.boss_regen_tick)/maxf(1.0,float(d.boss_regen_max)),0.0,1.0)
+				glow(bud_p,36+prog*38,Color(bud_col,.35+prog*.35))
+				meter(bud_p.x-54,bud_p.y-46,108,7,prog,bud_col)
+				txt("再生芽 %d%%"%int(prog*100),bud_p.x,bud_p.y-54,14,bud_col,1)
+		# 首领战二阶段召唤随从与头顶条
+		for i in range(1,d.creatures.size()):
+			if not d.active(i):continue
+			var sp_pos=point(i)+camera+Vector2(0,6*sin(time*3+i))
+			var sp_wind=clampf(1.0-float(d.targets[i].get("windup",0))/maxf(1.0,float(d.targets[i].get("windup_max",1))),0.0,1.0) if int(d.targets[i].get("windup",0))>0 else 0.0
+			if is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],sp_pos,0.78,d.targets[i].shell<=0,enemy_flash[i],sp_wind)
+			else:creature(d.creatures[i],sp_pos,0.80,d.targets[i].shell<=0,enemy_flash[i],sp_wind)
+			overhead_positions[i]=sp_pos
 	else:
-		if d.room=="G" and d.active(1) and d.active(0) and d.targets[1].shell>0:
-			cord(point(1),point(0),135,LIME,5,(d.clock%400)/400.)
+		# 精英修复/调律管路连线
 		for i in d.creatures.size():
+			if d.active(i) and d.creatures[i]==3 and d.targets[i].shell>0:
+				for j in d.creatures.size():
+					if j!=i and d.active(j) and int(d.targets[j].get("row",0))==0:
+						cord(point(i),point(j),72,ROSE if is_furnace else (H if is_bell else LIME),2.2,(d.clock%400)/400.)
+						break
+		for i in range(d.creatures.size()-1,-1,-1):
 			if not d.active(i):continue
 			var p=point(i)+camera+Vector2(0,6*sin(time*3+i))
 			var lunge=flash("wound",.4)+flash("guard",.4)
-			var wind=clampf(1.-(d.next_hit-d.clock)/100.,0.,1.)
-			p.x+=wind*28-lunge*118+enemy_flash[i]*16.0
-			if lunge>0:
-				ln(p,HERO-Vector2(0,127),Color(ROSE,lunge),lunge*9)
-				arc(HERO-Vector2(0,127),131+54*lunge,-.89,1.13,Color(H,lunge),lunge*6)
-			creature(d.creatures[i],p,1.18 if i==0 else .88,d.targets[i].shell<=0,enemy_flash[i],wind)
-			if d.victim()==i:arc(p,142 if i==0 else 108,.35,2.75,H,3.5)
+			var w_cur=int(d.targets[i].get("windup",0))
+			var w_max=maxi(1,int(d.targets[i].get("windup_max",1)))
+			var wind=(1.0-float(w_cur)/float(w_max)) if w_cur>0 else 0.0
+			p.x+=wind*22-lunge*54+enemy_flash[i]*14.0
+			var sc=0.96 if int(d.targets[i].get("row",0))==0 else 0.78
+			if d.creatures.size()>=4:sc*=.84
+			overhead_positions[i]=p
+			if d.victim()==i:glow(p,160*sc,Color("ffbb525e"))
+			if is_furnace:glow(p,110*sc,Color(EMBER,.16))
+			elif is_spire:glow(p,110*sc,Color("8d7eff2e"))
+			if is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
+			else:creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
+			if d.victim()==i:
+				var foot=p+Vector2(0,116*sc)
+				glow(foot,142*sc,Color("ffad3499"),.18)
+				draw_set_transform(foot,0,Vector2(1,.18))
+				ring(Vector2.ZERO,96*sc,H,3)
+				draw_set_transform(Vector2.ZERO)
 	# 飞脱的可破拆器官与打击粒子
 	for fl in flying_limbs:
 		var alpha=clampf(fl.life*1.4,0.0,1.0)
 		var bp=int(fl.part)
-		if bp>=0 and bp<4 and enemy_tex:
+		if is_bell and bp in [4,5] and overseer_tex:
+			var r=OVERSEER_HAMMER if bp==4 else OVERSEER_PLATE
+			draw_set_transform(fl.p,fl.rot,Vector2.ONE*.36)
+			draw_texture_rect_region(overseer_tex,Rect2(-r.size*.5,r.size),r,Color(1,1,1,alpha))
+			draw_set_transform(Vector2.ZERO)
+		elif not is_bell and bp>=0 and bp<4 and enemy_tex:
 			var lr:Rect2=ENEMY_LIMB[bp]
 			draw_set_transform(fl.p,fl.rot,Vector2.ONE*.55)
 			draw_texture_rect_region(enemy_tex,Rect2(-lr.size*.5,lr.size),lr,Color(1,1,1,alpha))
 			draw_set_transform(Vector2.ZERO)
-		elif bp in [4,5] and boss_tex:
+		elif not is_bell and bp in [4,5] and boss_tex:
 			var r=WARDEN_DRILL if bp==4 else WARDEN_SHIELD
 			draw_set_transform(fl.p,fl.rot,Vector2.ONE*.34)
 			draw_texture_rect_region(boss_tex,Rect2(-r.size*.5,r.size),r,Color(1,1,1,alpha))
@@ -490,56 +822,148 @@ func draw_body():
 		for j in 3:arc(base+Vector2(57+22*j,-3),45,-1.6,1.1,ROSE,6)
 	if d.molted:
 		for j in 6:arc(HERO-Vector2(0,128),174+j*3,-1.22+j*.4,-.86+j*.4,H,10)
-	if d.ward>0:arc(HERO-Vector2(0,128),186,-1.42,1.42,Color(A,.65),5)
+	if d.ward>0:
+		var center=HERO-Vector2(0,149)
+		for k in 4:
+			arc(center,190-k*3,-1.31,1.26,Color(A,.085),6)
+		arc(center,192,-1.31,1.26,Color(A,.74),2)
+		var phase=fposmod(time*.44,1.0)
+		glow(center+Vector2.from_angle(1.26-phase*2.57)*192,30,Color(A,sin(PI*phase)*.84))
 	if demo==2 and d.targets[0].weak>d.clock:
 		for i in 13:glow(ENEMY+Vector2(127*sin(i*17),-104+38*sin(time*3+i)),94,Color(LIME,.28),.53)
 	if d.clock-d.flash_tick<52 and d.flash_part in [0,2]:
 		arc(point(0),100+(d.clock-d.flash_tick)*2,2.1,4.1,ROSE if d.flash_part==0 else LIME,9)
 
+func emblem(id,p,c):
+	if id==3:
+		super.emblem(id,p,c)
+		return
+	disk(p,24,BLACK)
+	ring(p,23,Color(c,.65),1.2)
+	glow(p,23,Color(c,.19))
+	diver.icon(self,"helmet" if id==6 else id,p,42 if id!=0 else 46)
+
 func heads_up():
+	# 绘制于投射物、武器和跳字上方，冲刺期间也能读出蓄力时间。
+	for i in overhead_positions:draw_enemy_overhead(i,overhead_positions[i])
 	reef_hud()
 
 func reef_hud():
 	show_slots()
 	# 顶部柔和渐变暗幕 + 古铜装饰细边（取代生硬纯黑矩形）
 	var top_a=Color("071218f4")
-	var top_b=Color("071218a8")
+	var top_b=Color("071218ca")
 	draw_polygon(PackedVector2Array([Vector2(0,0),Vector2(1600,0),Vector2(1600,148),Vector2(0,148)]),PackedColorArray([top_a,top_a,top_b,top_b]))
 	ln(Vector2(0,148),Vector2(1600,148),Color("8c6639aa"),2.0)
 	ln(Vector2(0,151),Vector2(1600,151),Color(0,0,0,.45),2.0)
-	txt("泄 压 肉 渠",40,52,30,H,0,true)
-	txt(("常压" if trip.depth==1 else "加压")+"   /   "+Run.ROOMS[d.room] if demo<0 else TRIALS[demo]+" · 试样",40,101,23,A)
-	for i in d.creatures.size():
+	txt(journey.zone_title(),40,52,30,H,0,true)
+	var wave_tag=(" · %d/%d"%[d.wave_idx,d.wave_total]) if d.wave_total>1 else ""
+	var depth_lbl=("无尽#%d"%trip.depth if d.zone=="endless" else ("常压" if trip.depth==1 else "加压"))
+	txt(depth_lbl+" / "+journey.room_name(d.room)+wave_tag if demo<0 else TRIALS[demo]+" · 试样",40,101,18,A)
+	var show_n=1 if d.room=="H" else d.creatures.size()
+	var card_step=448.0 if show_n<=2 else 910.0/show_n
+	var card_w=card_step-30
+	for i in show_n:
 		var t=d.targets[i]
-		var x=353+421*i
-		var tint=H if d.victim()==i else P
-		txt(Fight.SPECIES[d.creatures[i]]+"   /   "+Fight.LIMBS[d.part_at(i)],x,43,23,tint)
-		txt(str(t.hp),x+372,43,20,P,2)
-		meter(x,60,372,11,float(t.hp)/t.maximum,R)
-		meter(x,83,372,6,float(t.shell)/d.toughness[i],G)
-		txt("已破拆" if t.shell<=0 else ("锁定破拆" if d.victim()==i else "韧性 %d"%t.shell),x,121,18,tint)
-		txt("灼烧 %d   流血 %d"%[t.burn,t.blood],x+372,121,18,MUTED,2)
+		var x=285+card_step*i
+		var selected=d.victim()==i
+		var tint=H if selected else (P if d.active(i) else MUTED)
+		if selected:
+			glow(Vector2(x+card_w*.5,69),card_w*.8,Color("edb34a38"),.53)
+			ln(Vector2(x,145),Vector2(x+card_w,145),H,2.2)
+		var nm=d.species_name(d.creatures[i])
+		if show_n<=2:nm+="   /   "+d.limb_name(d.part_at(i))
+		txt(nm,x,40,20 if show_n<=2 else 16,tint)
+		txt(str(maxi(0,t.hp)),x+card_w,40,17,P,2)
+		meter(x,53,card_w,9,float(t.hp)/maxf(1,t.maximum),R)
+		_shell_bar(t,x,70,card_w,5 if d.room=="H" else (4 if d.creatures[i]==3 else 3))
+		var defense="已破拆" if t.shell<=0 else ("韧性 %d"%t.shell if t.get("shell_stage",1)>=2 else "甲壳 %d"%t.shell)
+		txt(defense if d.active(i) else "击破",x,100,15,tint)
+		if not d.active(i):continue
+		var tags=[]
+		for pair in [["burn","火"],["blood","血"],["blight","孢"],["stasis","麻"],["brand_hex","咒"]]:
+			if float(t.get(pair[0],0))>0.0:tags.append(pair[1]+str(int(round(float(t[pair[0]])))))
+		var tmap:Dictionary=t.get("traits",{})
+		for tk in tmap:
+			if Fight.ENEMY_TRAITS.has(tk):tags.append(str(Fight.ENEMY_TRAITS[tk][0]).substr(0,2)+str(int(tmap[tk])))
+		if t.windup>0 and t.windup_max>0:
+			txt(t.windup_label+"  %.1fs"%(t.windup*.01),x,124,14,EMBER)
+			meter(x,130,card_w,4,1.0-float(t.windup)/t.windup_max,EMBER)
+			txt(" ".join(tags),x+card_w,100,13,MUTED,2)
+		else:
+			txt(" ".join(tags),x,124,14,MUTED)
+			if selected:txt("锁定",x+card_w,100,15,H,2)
 	if d.room=="H" and demo<0:
-		txt("每两击震荡穿盾 · 护膜可抵挡",794,72,21,G)
+		var phase_txt=["一阶段","一阶段","二阶段","三阶段"][clampi(d.boss_phase,0,3)]
+		if d.zone=="chamber":
+			if d.hijack_active:txt("三阶段 · 管路接管中 · 放压/破韧/借招倒灌！",794,72,19,ROSE)
+			elif d.grafted_active:txt("二阶段 · 反向嫁接 (%d) · 击破夺回主臂"%d.grafted_shell,794,72,19,H)
+			else:txt(phase_txt+" · 自断换装 [%s]"%{"mech":"机巧","bio":"虫群","sacred":"圣骸"}[d.boss_swap_kind],794,72,19,Color("f4ca72"))
+		elif d.zone=="endless":
+			txt(phase_txt+" · 无尽深渊第 %d 层 · 回响「%s」"%[d.run_depth,{"bell":"钟摆","furnace":"血池","spire":"潮汐"}.get(d.echo_mode,"")],794,72,19,Color("e29cff"))
+		elif d.zone=="bell":
+			txt(phase_txt+" · "+("拆钟槌停震荡 · 留槌超频" if 4 not in d.torn else "钟槌已断 · 震荡解除"),794,72,19,G)
+		elif d.zone in ["furnace","spire"]:
+			var b_lbl="灵视菌芽" if d.zone=="spire" else "异化再生芽"
+			if d.boss_bud_active:txt("%s · 韧性 %d · 破芽爆伤160"%[b_lbl,d.boss_bud_shell],794,72,19,ROSE)
+			elif d.boss_cauterize_end>d.clock:txt("残肢焦封 · %.1f 秒内停长"%((d.boss_cauterize_end-d.clock)*.01),794,72,19,EMBER)
+			elif d.boss_regen_tick>0:txt("再生芽酝酿 %d%% · 灼烧/孢蚀/麻痹抑长"%int(d.boss_regen_tick*100/maxi(1,d.boss_regen_max)),794,72,19,ROSE)
+			else:txt(phase_txt+" · 拆肢后警惕"+b_lbl,794,72,19,G)
+		else:
+			txt(phase_txt+" · 循环韧性可打断震荡",794,72,19,G)
+	if d.zone=="bell" and d.next_bell>=0 and (d.room!="H" or 4 not in d.torn):
+		txt("肋骨钟响  %.1f 秒 · 机巧 -1.0s + 超频"%maxf(0,(d.next_bell-d.clock)*.01),868,183,17,H,1)
+	elif d.zone=="endless" and d.echo_mode=="bell" and d.next_bell>=0:
+		txt("深渊回响·钟摆  %.1f 秒"%maxf(0,(d.next_bell-d.clock)*.01),868,183,17,Color("e29cff"),1)
+	elif (d.zone=="furnace" or d.echo_mode=="furnace") and d.next_pool>=0:
+		txt("沸血地池  %.1f 秒 · 放压引爆 +24"%maxf(0,(d.next_pool-d.clock)*.01),868,183,17,EMBER,1)
+	elif (d.zone=="spire" or d.echo_mode=="spire") and d.next_tide>=0:
+		txt(("神经潮汐已逆转  %.1f 秒 · 清孢蚀震敌排" if d.tide_break_armed else "孢雾神经潮汐  %.1f 秒 · 破拆可逆转")%maxf(0,(d.next_tide-d.clock)*.01),868,183,17,A if d.tide_break_armed else Color("b89cff"),1)
+	if store.contract_active():
+		var hc:Dictionary=store.data.hunt_contract
+		txt("追猎契约 · "+Lab.NAMES[int(hc.get("part",0))],1138,183,16,Color("f4ca72"))
 	btn("target",1204,20,219,47,"Tab  切换部位" if d.room=="H" else "Tab  切换目标",H)
 	btn("pause",1434,20,135,47,"暂停 Esc")
 	btn("assist",1204,80,219,47,"T  自动接驳 "+("开" if automatic else "关"),A)
 	btn("speed",1434,80,135,47,"常速" if current_speed<1 else "快进")
-	cut(32,510,237,151,I,M)
-	txt("生命 %d   膜 %.1f"%[d.hp,d.ward],50,553,21,P)
-	meter(50,568,196,11,d.hp*.01,A)
-	txt("压力 %d"%d.pressure,50,613,21,H)
-	meter(50,628,196,9,d.pressure*.01,EMBER)
+	cut(32,492,248,176,I,M)
+	txt("生命 %d/%d   膜 %.0f"%[d.hp,d.max_hp,d.ward],48,530,20,P)
+	meter(48,545,212,11,float(d.hp)/maxf(1.0,float(d.max_hp)),A)
+	txt("压力 %d"%d.pressure,48,588,20,H)
+	meter(48,602,212,9,d.pressure*.01,EMBER)
+	var pbuffs=[]
+	if d.molt_stacks>0:pbuffs.append("蜕壳×%d"%d.molt_stacks)
+	if d.clock<d.overclock_end:pbuffs.append("超频%.2f×"%d.current_haste())
+	if d.effective_frenzy()>0:pbuffs.append("狂怒×%d"%d.effective_frenzy())
+	if d.mimic_stacks>0:pbuffs.append("拟态×%d"%d.mimic_stacks)
+	if d.ichor_enabled and d.ichor>0.5:pbuffs.append("圣膏%.0f"%d.ichor)
+	if d.pustules>0:pbuffs.append("脓球×%d"%d.pustules)
+	if int(d.player_statuses.get("blight",0))>0:pbuffs.append("孢蚀%d"%int(d.player_statuses["blight"]))
+	if int(d.player_statuses.get("bleed",0))>0:pbuffs.append("流血%d"%int(d.player_statuses["bleed"]))
+	if not pbuffs.is_empty():
+		txt("  ".join(pbuffs.slice(0,3)),48,634,14,LIME)
+		if pbuffs.size()>3:txt("  ".join(pbuffs.slice(3)),48,654,14,LIME)
 	btn("release",19,746,201,63,"空格  放压",H)
 	btn("borrow",1384,746,194,63,"E  借招",A if d.grafts.size() else MUTED)
 	if d.reversed_at<0:
-		var warning="震荡  " if d.room=="H" and d.counter%2==1 and demo<0 else "来袭  "
-		txt(warning+"%.1f 秒"%maxf(0,(d.next_hit-d.clock)*.01),800,182,21,R,1)
+		var danger=d.next_hit-d.clock
+		var warning="来袭  "
+		for i in d.targets.size():
+			var left=int(d.targets[i].get("windup",0))
+			if d.active(i) and left>0 and left<danger:danger=left
+		if d.boss_shock_wind>0 and d.boss_shock_wind<=danger:
+			danger=d.boss_shock_wind
+			warning="震荡  "
+		if danger<9999:txt(warning+"%.1f 秒"%maxf(0,danger*.01),548,183,19,R,1)
 	if not d.grafts.is_empty() and not d.assisted:txt("按 E 夺招  %.1f 秒"%((d.grafts[0][1]-d.clock)*.01),800,651,24,H,1)
-	if d.room=="G" and d.active(1) and d.targets[1].shell>0:txt("母虫修复  %.1f 秒"%((d.next_heal-d.clock)*.01),1240,192,21,LIME)
-	if ago("banner")<1.3:txt(banner,800,254,34,H,1,true)
-	elif d.clock<320 and demo<0:txt(dispatch,800,242,23,P,1)
-	for j in d.messages.size():txt(d.messages[j],36,205+35*j,19,P if j==0 else MUTED)
+	if d.room=="G":
+		for ei in d.creatures.size():
+			if d.active(ei) and d.creatures[ei]==3 and d.targets[ei].shell>0:
+				txt(("调律修复  %.1f 秒" if d.zone=="bell" else "母虫修复  %.1f 秒")%(maxf(0,float(d.targets[ei].get("pipe_cd",0)))*.01),1138,183,17,H if d.zone=="bell" else LIME)
+				break
+	if ago("banner")<1.3:txt(banner,800,235,25,H,1)
+	elif d.clock<320 and demo<0:txt(dispatch,800,235,21,P,1)
+	for j in d.messages.size():txt(d.messages[j],36,190+31*j,16,P if j==0 else MUTED)
 	if demo>=0:
 		btn("lab",40,338,230,55,"退出试样 · %.1f"%((1200-d.clock)*.01),H)
 	if paused:
@@ -573,13 +997,20 @@ func map_draw():
 			rect(p.x-6,p.y-29,12,58,LIME)
 			rect(p.x-29,p.y-6,58,12,LIME)
 		elif key=="H":
-			if boss_tex:
+			if journey.zone_id() in ["bell","furnace"] and overseer_tex:
+				draw_set_transform(p+Vector2(0,4),0,Vector2.ONE*.145)
+				draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_BODY.size*.5,OVERSEER_BODY.size),OVERSEER_BODY,Color(1.0,.68,.62,1.0) if journey.zone_id()=="furnace" else Color.WHITE)
+				draw_set_transform(Vector2.ZERO)
+			elif boss_tex:
 				draw_set_transform(p+Vector2(2,6),0,Vector2.ONE*.145)
 				draw_texture_rect_region(boss_tex,Rect2(-WARDEN_BODY.size*.5,WARDEN_BODY.size),WARDEN_BODY,Color.WHITE)
 				draw_set_transform(Vector2.ZERO)
 			else:auger(p+Vector2(40,0),PI,87,.42,elapsed,0,false)
-		else:creature({"A":0,"B":1,"C":2,"D":0,"F":2 if trip.path=="C" else 1,"G":3}[key],p,.34,key in trip.visited)
-		txt(Run.ROOMS[key],p.x,p.y+95,23,tint,1,true)
+		else:
+			var sp_idx=({"A":0,"B":0,"C":1,"D":1,"F":2 if trip.path=="C" else 0,"G":3}[key] if journey.zone_id() in ["bell","furnace"] else {"A":0,"B":1,"C":2,"D":0,"F":2 if trip.path=="C" else 1,"G":3}[key])
+			if journey.zone_id() in ["bell","furnace"]:draw_bell_creature(sp_idx,p,.36,key in trip.visited)
+			else:creature(sp_idx,p,.34,key in trip.visited)
+		txt(journey.room_name(key),p.x,p.y+95,23,tint,1,true)
 		if active:buttons[key]=Rect2(p-Vector2(77,72),Vector2(154,177))
 		if key in trip.visited:txt("✓",p.x+45,p.y-43,25,A)
 		if trip.goal=={"B":1,"C":2,"G":3}.get(key,-2):txt("追猎",p.x+80,p.y-44,19,H)
@@ -603,11 +1034,13 @@ func _draw():
 		super._draw()
 		return
 	buttons.clear()
-	if curtain:draw_texture_rect(curtain,Rect2(0,0,1600,900),false)
-	rect(0,0,1600,900,Color("07151ace"))
+	var map_bg=bell_bg if (journey.zone_id() in ["bell","furnace","spire","chamber","endless"] and bell_bg) else curtain
+	if map_bg:draw_texture_rect(map_bg,Rect2(0,0,1600,900),false,Color(1.0,.91,.72,1.0) if journey.zone_id()=="chamber" else (Color(.74,.62,.92,1.0) if journey.zone_id()=="endless" else (Color(1.0,.68,.60,1.0) if journey.zone_id()=="furnace" else Color.WHITE)))
+	rect(0,0,1600,900,Color("24150ac4") if journey.zone_id()=="chamber" else (Color("120820ce") if journey.zone_id()=="endless" else (Color("1a090cc8") if journey.zone_id()=="furnace" else (Color("0a1118c8") if journey.zone_id()=="bell" else Color("07151ace")))))
 	rect(0,0,1600,129,Color("081015e9"))
-	txt("泄 压 肉 渠",68,67,40,H,0,true)
-	txt("常压   /   01" if trip.depth==1 else "加压   /   02",72,106,19,G)
+	txt(journey.zone_title(),68,67,40,H,0,true)
+	var zone_note="   ·   回响循环 · 追猎契约" if journey.zone_id()=="endless" else ("   ·   反向嫁接 · 三阶段终战" if journey.zone_id()=="chamber" else ("   ·   神经潮汐" if journey.zone_id()=="spire" else ("   ·   沸血地池" if journey.zone_id()=="furnace" else ("   ·   肋骨钟摆" if journey.zone_id()=="bell" else ""))))
+	txt((("无尽   /   第 %d 层"%trip.depth) if journey.zone_id()=="endless" else ("常压   /   01" if trip.depth==1 else "加压   /   02")) + zone_note,72,106,19,G)
 	txt("生命    %d / 100"%trip.hp,410,61,23,P)
 	meter(410,83,265,10,trip.hp*.01,A)
 	var growing=store.growth_active()
@@ -624,18 +1057,32 @@ func _draw():
 			card("A",80,"01   开闸下潜","当前六槽配装  ·  自动战斗，Tab 锁定，空格放压",A)
 			card("kit",822,"02   整备身体","切换收藏或从已装实物选择活性目标",H)
 			btn("route",80,780,295,60,"选路 · "+["手动","保命","追猎"][int(trip.route)],P)
-			btn("goal",395,780,300,60,"登记目标 · "+("无" if trip.goal<0 else Fight.LIMBS[int(trip.goal)]),LIME)
-			btn("side",715,780,290,60,"首领 · 拆"+Fight.LIMBS[int(trip.side)],H)
+			btn("goal",395,780,300,60,"登记目标 · "+("无" if trip.goal<0 else journey.limb_names()[int(trip.goal)]),LIME)
+			btn("side",715,780,290,60,"首领 · 拆"+journey.limb_names()[int(trip.side)],H)
 			if store.data.deep_clear:btn("chain",1025,780,495,60,["潜钟停留","自动再潜一段 · 不押生长","自动再潜一段 · 允许押注 ≥50%"][chain],G)
 			else:txt("通过加压后可预约自动再潜",1264,818,21,MUTED,1)
 		elif page=="fork":
-			card("B",80,"01   剥壳浅滩","前排拆蟹壳 → 换壳闸盾   /   汇流井获得护膜",H)
-			card("C",822,"02   毒囊池","后排拆毒囊 → 雾囊跳足   /   汇流井释放毒液",LIME)
+			if journey.zone_id()=="bell":
+				card("B",80,"01   齿轮车间","前排拆齿轮盾 · 汇流主轴井机巧开场减半 CD",H)
+				card("C",822,"02   悬骨回廊","抢拆发条撞锤与腐翼 · 主轴井敌方开场 3 层流血",ROSE)
+			elif journey.zone_id()=="furnace":
+				card("B",80,"01   高压血池","沸血猎犬与哨兵齐冲 · 汇流井狂怒预热",EMBER)
+				card("C",822,"02   异端育炉","蛛皇母机产卵 · 汇流井开场敌方灼烧",ROSE)
+			else:
+				card("B",80,"01   剥壳浅滩","前排拆蟹壳 → 换壳闸盾   /   汇流井获得护膜",H)
+				card("C",822,"02   毒囊池","后排拆毒囊 → 雾囊跳足   /   汇流井释放毒液",LIME)
 		elif page=="rest":
-			card("E",80,"01   止血龛","恢复至 %d%%   /   精英战护膜 +%.1f"%[mini(100,trip.hp+25),maxf(0,(trip.hp-75)*.5)],A)
-			card("F",822,"02   蜕壳巢","放弃治疗，再猎"+("清理蟹" if trip.path=="B" else "毒蟾")+"   /   额外一波掉落",H)
+			if journey.zone_id()=="bell":
+				card("E",80,"01   静钟室","恢复至 %d%%   /   精英战护膜 +%.1f"%[mini(100,trip.hp+25),maxf(0,(trip.hp-75)*.5)],A)
+				card("F",822,"02   共振腔","放弃治疗，再猎"+("齿轮盾卫" if trip.path=="B" else "骨翼秃鹫")+"   /   额外一波掉落",H)
+			elif journey.zone_id()=="furnace":
+				card("E",80,"01   冷血槽","恢复至 %d%%   /   精英战护膜 +%.1f"%[mini(100,trip.hp+25),maxf(0,(trip.hp-75)*.5)],A)
+				card("F",822,"02   二连血槽","放弃治疗，连战两波伏兵   /   额外掉落与渎神变体",EMBER)
+			else:
+				card("E",80,"01   止血龛","恢复至 %d%%   /   精英战护膜 +%.1f"%[mini(100,trip.hp+25),maxf(0,(trip.hp-75)*.5)],A)
+				card("F",822,"02   蜕壳巢","放弃治疗，再猎"+("清理蟹" if trip.path=="B" else "毒蟾")+"   /   额外一波掉落",H)
 		else:
-			btn(page,318,637,964,74,"前进   /   "+Run.ROOMS[page]+"    ·    "+{"D":"猎场效果生效","G":"首次修复 %d 秒 · 先拆后排腺体"%(3 if trip.depth==2 else 4),"H":"锁定"+Fight.LIMBS[int(trip.side)]+" · Tab 切换"}[page],A)
+			btn(page,318,637,964,74,"前进   /   "+journey.room_name(page)+"    ·    "+{"D":"猎场效果生效","G":"首次修复 %d 秒 · 先拆后排核心"%(3 if trip.depth==2 else 4),"H":"锁定"+journey.limb_names()[int(trip.side)]+" · Tab 切换"}[page],A)
 		if page!="start" and trip.log.size():txt("最近收获    "+trip.log[0],85,826,22,P)
 	else:draw_result()
 	if timeout>0:btn("cancel",975,795,545,55,"%.1f 秒后自动%s    /    点击取消"%[timeout,"下潜" if page=="bell" else "前进"],H)
@@ -678,13 +1125,30 @@ func draw_result():
 	if opts.is_empty():btn("finish",742,288,645,64,"安全返航  ·  暂无新候选",A)
 	for i in opts.size():
 		btn("take_"+opts[i],743+i*329,288,313,64,"固化"+Lab.INSTINCTS[opts[i]][0]+"并返航",A)
-	if trip.depth==1:
-		txt("加压肉渠   ·   母虫首次修复提前至第 3 秒",745,436,24,H)
-		txt("再败会失去未固化生长" if store.growth_active() and not opts.is_empty() else "生命与伤势延续，永久收获不受影响",745,486,22,P)
+	if trip.depth==1 or journey.zone_id()=="endless":
+		var zid=journey.zone_id()
+		var is_bell_z=zid=="bell"
+		var is_furnace_z=zid=="furnace"
+		var is_spire_z=zid=="spire"
+		var is_chamber_z=zid=="chamber"
+		var is_endless_z=zid=="endless"
+		var sub_txt="无尽深渊 · 下一层敌人强化 + 最高记录 %d 层"%int(store.data.get("endless_best",0)) if is_endless_z else ("加压心室 · 三阶段造物主强化" if is_chamber_z else ("加压菌塔 · 神经潮汐 4.8s · 三阶特性词条" if is_spire_z else ("加压熔炉 · 沸血地池 5.2s · 泵房圣母双波再生芽" if is_furnace_z else ("加压骨钟 · 钟摆 4.5s · 调律虫第 3 秒首次修复" if is_bell_z else "加压肉渠 · 母虫首次修复提前至第 3 秒"))))
+		txt(sub_txt,745,420,22,H)
+		txt("再败会失去未固化生长" if store.growth_active() and not opts.is_empty() else "生命与伤势延续，永久收获不受影响",745,464,21,P)
 		if store.growth_active():
 			var part=store.organ(int(store.data.growth.uid)).part
-			if "jealous" not in store.species_instincts(part):txt("再胜一段可选「嫉妒」",745,529,21,LIME)
-		btn("kit",742,570,262,65,"整备换身",P)
-		btn("deeper",1026,570,360,65,"继续下潜   ↓",H)
-		txt(trip.stop,746,695,21,G)
-	else:txt("加压已通过   ·   本趟抵达最深处",745,509,27,LIME)
+			if "jealous" not in store.species_instincts(part):txt("再胜一段可选「嫉妒」",745,502,20,LIME)
+		btn("kit",742,540,248,60,"整备换身",P)
+		btn("deeper",1008,540,380,60,("继续下潜 · 第 %d 层 ↓"%(int(trip.depth)+1)) if is_endless_z else "继续下潜 · 加压 ↓",H)
+		if zid=="reef" and bool(store.data.bell_unlocked):
+			btn("cross_bell",742,614,646,56,"跨区下潜 · Ⅱ 骨钟工坊（肋骨钟摆 · 机巧加速）",A)
+		elif is_bell_z and bool(store.data.get("furnace_unlocked",false)):
+			btn("cross_furnace",742,614,646,56,"跨区下潜 · Ⅲ 炼血熔炉（沸血地池 · 再生芽 · +8 强化）",EMBER)
+		elif is_furnace_z and bool(store.data.get("spire_unlocked",false)):
+			btn("cross_spire",742,614,646,56,"跨区下潜 · Ⅳ 灵视菌塔（神经潮汐 · 敌方特性 · +10 终局）",Color("b28cff"))
+		elif is_spire_z and bool(store.data.get("chamber_unlocked",false)):
+			btn("cross_chamber",742,614,646,56,"跨区下潜 · Ⅴ 造物主心室（反向嫁接 · 三阶段终战）",Color("f4ca72"))
+		elif is_chamber_z and bool(store.data.get("endless_unlocked",false)):
+			btn("cross_endless",742,614,646,56,"跨区下潜 · ∞ 无尽深渊（回响循环 · 追猎契约）",Color("d46cff"))
+		txt(trip.stop,746,704,21,G)
+	else:txt(("加压心室已通过" if journey.zone_id()=="chamber" else ("加压菌塔已通过" if journey.zone_id()=="spire" else ("加压熔炉已通过" if journey.zone_id()=="furnace" else ("加压骨钟已通过" if journey.zone_id()=="bell" else "加压已通过"))))+"   ·   本趟抵达最深处",745,509,27,LIME)

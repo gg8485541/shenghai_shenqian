@@ -12,7 +12,7 @@ const NAMES := ["暴胀肉钻臂", "血镰螳臂", "折跃锯齿盾", "贪食触
 const SLOT_OF := [0, 0, 1, 1, 2, 2, 3, 4, 5, 5]
 const SLOTS := ["主臂", "副臂", "躯干", "头部", "背部", "下肢"]
 const CD := [3.5, 2.0, 4.5, 4.0, 6.0, 5.5, 4.5, 5.0, 4.0, 4.2]
-const COSTS := [2, 3, 5, 8, 12, 16, 22, 32]
+const COSTS := [2, 3, 5, 8, 12, 16, 22, 32, 44, 60]
 # 素体初始六槽：短钳起步，没有首领器官。
 const STARTER := [-1, -1, 4, 6, 7, -1]
 const RARITY := ["white", "blue", "purple"]
@@ -21,19 +21,65 @@ const TRAITS := {
 	"twin": ["双生", "0.45 秒后追击首个目标，威力 40%"],
 	"regrowth": ["逆生长", "生命不高于 40% 时向其他目标溅射 50%"],
 	"hunger": ["饥饿", "每次攻击后增伤 10%，上限 50%，击杀重置"],
+	"payback": ["复仇", "受击或护膜受损后 3 秒内下次出手伤害 +35%"],
+	"shatter_ward": ["碎膜反爆", "护膜被击碎时向前排溅射护膜原值 60% 伤害与破韧"],
+	"ember_echo": ["余烬回响", "命中灼烧目标给随机火器官 -0.8 秒 CD"],
+	"overflow": ["溢流", "自然出手向其他目标溅射 1 层主打状态"],
+}
+const RELIC_POWERS := {
+	"relic_ichor_leech": ["圣膏回流", "本件造成伤害的 15%/22%/30% 转为护膜与圣膏（同名取高）"],
+	"relic_neural_steal": ["神经窃取", "对麻痹或破口目标增伤 20%/30%/40% 并偷取 0.4s 读条（同名取高）"],
+	"relic_dual_port": ["双口适配", "管路单源跳数上限 +1/+1/+2 并额外触发跨系共鸣（同名取高）"],
 }
 const BRANCH3 := {
 	0: [["return_rend", "收钻再撕一次（高破韧）"], ["pierce_burn_3", "贯穿额外附带 3 层灼烧"]],
 	2: [["guard_saw", "格挡弹锯（伤害与破韧）"], ["guard_push", "格挡反推并给主臂减 1.2 秒"]],
 }
+const BRANCH5 := {
+	0: [["break_to_back", "破拆向背部发一次免费齐射"], ["burn_tag_haste", "命中已灼烧目标，下次锅炉引爆减免 +0.5 秒"]],
+	2: [["guard_head_ready", "格挡使头部立即就绪"], ["saw_vuln", "反锯命中令目标 3 秒内受机巧伤害 +35%"]],
+}
 const INSTINCTS := {
 	"irritable": ["暴躁", "每波开场首个 CD 瞬发完成，代价是自身不稳定度 +20%"],
 	"jealous": ["嫉妒", "没有手动锁定时优先瞄准敌方当前读条最快的可拆器官"],
+}
+const FACTION_VARIANTS := {
+	"wild": ["野生原种", "保留原生器官基础结构与本能亲和"],
+	"brass_order": ["黄铜修会", "附加【机巧】接口，自然出手挂 1 层灼烧并付与 1.25×【超频】"],
+	"brood_hive": ["万巢母群", "血月斩/收割或破拆时直接为母巢产出 +1【养料/虫卵】"],
+	"heretic_lab": ["渎神堕化", "自然出手自损 2% 当前生命，换取 +2 层【狂怒】、+4 压力并挂【血咒烙印】"],
+	"bone_court": ["白骨圣庭", "自然出手生成护膜并给目标挂【审判烙印】，开启【圣膏】溢出转化"],
+	"rot_garden": ["腐生庭园", "自然出手附加【孢蚀】并回复 2% 生命，死亡扩散减益"],
+	"deep_abyss": ["深海异族", "自然出手附加【麻痹】延缓敌方读条，破拆触发【神经截停】传染"],
+}
+const HEARTS := {
+	"heart_embryo": {"name": "原生胚胎心", "short": "原生心", "desc": "平稳充压 · 全槽基础护膜获取 +10%", "unlock_hint": "初始默认解锁"},
+	"heart_brass": {"name": "黄铜永动心", "short": "永动心", "desc": "高压区常驻 1.20×【超频】 · 泄压真空期减半（每秒自损 0.5%）", "unlock_hint": "首次击败骨钟工坊首领自动解锁"},
+	"heart_frenzy": {"name": "狂战双生心", "short": "狂战心", "desc": "每损 10% 血 +1【狂怒】 · 跌破 30% 血送 15% 护膜与 4 狂怒", "unlock_hint": "首次进入炼血熔炉或击败熔炉精英解锁"},
+	"heart_rot": {"name": "腐生菌心", "short": "腐生心", "desc": "敌每层【孢蚀】每秒回 0.4% 血（封顶 3.5%）且减伤 3%", "unlock_hint": "登记毒囊基因自动解锁"},
+	"heart_ichor": {"name": "圣膏金心", "short": "圣膏心", "desc": "开启【圣膏】溢出转化 · 满池降净蚀审判并主臂 -1.0s CD", "unlock_hint": "首次进入灵视菌塔自动解锁"},
+	"heart_abyss": {"name": "深海慢搏心", "short": "慢搏心", "desc": "冷却流速 0.90× · 敌减益时长 +40% · 自然出手伤与破韧 +25%", "unlock_hint": "首次击败炼血熔炉首领自动解锁"},
+	"heart_mimic": {"name": "幼神拟态心", "short": "拟态心", "desc": "破拆或借招给全槽 2.5s 1.30×【超频】并叠 +1【拟态印】", "unlock_hint": "首次击败灵视菌塔首领自动解锁"},
+}
+const GENE_SEEDS := {
+	"seed_ossmodula": {"slot": "frame", "name": "巨骸骨化模组", "short": "巨骸骨化", "desc": "身高×1.22 · 宽肩厚肋骨板 · 最大生命+30% · 护膜上限180%（充压-10%）", "unlock_hint": "首次击败泄压肉渠首领自动解锁"},
+	"seed_chitin_limb": {"slot": "frame", "name": "节肢修长骨", "short": "节肢修长", "desc": "四肢拉长×1.15 · 窄肩微弓 · 自然冷却流速+8%（最大生命-15%）", "unlock_hint": "登记螳臂基因自动解锁"},
+	"seed_fetal_coil": {"slot": "frame", "name": "畸缩胎躯", "short": "畸缩胎躯", "desc": "身高×0.86低重心 · 多段/范围伤-20% · 蜕壳次挡再减10%（破韧-10%）", "unlock_hint": "首次进入灵视菌塔自动解锁"},
+	"seed_pustule_sac": {"slot": "dermal", "name": "腐殖脓球囊", "short": "腐殖脓球", "desc": "背后隆起4颗搏动脓球 · 受击/碎膜爆破1颗溅射2层【孢蚀】并回3%血（每6秒再生）", "unlock_hint": "登记毒囊基因自动解锁"},
+	"seed_black_carapace": {"slot": "dermal", "name": "黑铁神经甲壳", "short": "黑铁甲壳", "desc": "体表嵌入黑钢接驳板 · 护膜存续减伤12% · 管路单源跳数上限提至5跳", "unlock_hint": "首次击败骨钟工坊首领自动解锁"},
+	"seed_vent_spines": {"slot": "dermal", "name": "背脊泄压骨刺", "short": "泄压骨刺", "desc": "脊柱竖排骨刺与铜阀 · 三箍暴走时长+1.5s · 暴走自然出手溅射骨刺碎伤", "unlock_hint": "首次击败炼血熔炉首领自动解锁"},
+	"seed_sacred_porcelain": {"slot": "dermal", "name": "开片圣瓷表皮", "short": "圣瓷表皮", "desc": "冰冷白瓷与冷金裂纹 · 每2s自动生2点护膜 · 溢出直灌【圣膏】池", "unlock_hint": "首次进入灵视菌塔自动解锁"},
+	"seed_magma_hide": {"slot": "dermal", "name": "高压熔岩裂皮", "short": "熔岩裂皮", "desc": "躯干布满随压力炽亮的熔岩裂纹 · 自损/低血获【狂怒】速度+50%（受疗-20%）", "unlock_hint": "首次进入炼血熔炉自动解锁"},
+	"seed_furnace_gland": {"slot": "gland", "name": "双心过载炉腺", "short": "过载炉腺", "desc": "胸腹侧裸露第二搏动炉腺 · 每波首次跌破25%血立回22%血并获3.5s 1.35×【超频】", "unlock_hint": "首次击败炼血熔炉首领或骨钟加压通关解锁"},
+	"seed_shoulder_maw": {"slot": "gland", "name": "异位咀嚼肩嘴", "short": "咀嚼肩嘴", "desc": "锁骨裂开自主咀嚼小嘴 · 每次敌怪阵亡/破拆产出+1【养料】并吐出24伤骨弹", "unlock_hint": "登记修复腺或进入炼血熔炉解锁"},
+	"seed_ocular_node": {"slot": "gland", "name": "多瞳视神经结", "short": "多瞳神经", "desc": "颈肩睁开多颗独立活眼 · 全攻击破韧+15% · 夺招窗口延长+0.25s", "unlock_hint": "首次进入灵视菌塔自动解锁"},
+	"seed_leech_nest": {"slot": "gland", "name": "皮下血蛭巢腺", "short": "血蛭巢腺", "desc": "皮下苍白细虫游动 · 流血收割/引爆吸血4%并使血虱/蜂巢增伤25%", "unlock_hint": "首次击败灵视菌塔首领或熔炉加压通关解锁"},
 }
 const BOSS_PARTS := [0, 2]
 const BOSS_SAMPLES := 15
 const SEGMENT_NUTRIENT := 12
 const CLONE_COST := 10
+const CONTRACT_COST := 25
 const GROWTH_STEPS := 3
 
 var data := {}
@@ -54,7 +100,15 @@ static func fresh() -> Dictionary:
 			slots[str(s)] = ""
 		presets.append({"name": "原身体" if n == 0 else "试装", "slots": slots})
 	return {
-		"version": 1, "reef": {}, "genes": {}, "research": {}, "deep_clear": false, "gallery": [], "next_uid": 1, "nutrition": 0, "organs": [], "samples": {},
+		"version": 1, "reef": {}, "genes": {}, "research": {}, "deep_clear": false,
+		"bell_unlocked": false, "bell_wins": 0, "bell_deep_clear": false,
+		"furnace_unlocked": false, "furnace_wins": 0, "furnace_deep_clear": false,
+		"spire_unlocked": false, "spire_wins": 0, "spire_deep_clear": false,
+		"chamber_unlocked": false, "chamber_wins": 0, "chamber_deep_clear": false,
+		"endless_unlocked": false, "endless_wins": 0, "endless_best": 0,
+		"hunt_contract": {},
+		"dive_zone": "reef",
+		"gallery": [], "next_uid": 1, "nutrition": 0, "organs": [], "samples": {},
 		"cultures": [], "culture_history": [], "culture_events": [], "culture_serial": 0, "culture_tutorial_used": false,
 		"sockets": [0, 0, 0, 0, 0, 0], "spent": [0, 0, 0, 0, 0, 0],
 		"presets": presets, "active_preset": 0, "hunt": -1,
@@ -62,6 +116,9 @@ static func fresh() -> Dictionary:
 		"lab_unlocked": false, "clone_free_used": false,
 		"species_instincts": {}, "growth": {}, "dive_active": false,
 		"expedition_serial": 0, "settled": [], "report": [],
+		"gene_seeds": {"frame": "", "dermal": "", "gland": ""},
+		"unlocked_seeds": [],
+		"heart": "heart_embryo",
 	}
 
 func load_save():
@@ -80,8 +137,36 @@ func load_save():
 		if parsed.has(key):
 			base[key] = parsed[key]
 	# JSON 读回的数字是浮点，统一还原成整数。
-	for key in ["next_uid", "nutrition", "active_preset", "hunt", "boss_wins", "boss_fights", "gift_slot", "expedition_serial", "culture_serial"]:
+	for key in ["next_uid", "nutrition", "active_preset", "hunt", "boss_wins", "boss_fights", "bell_wins", "furnace_wins", "spire_wins", "chamber_wins", "endless_wins", "endless_best", "gift_slot", "expedition_serial", "culture_serial"]:
 		base[key] = int(base[key])
+	if bool(base.deep_clear) and not bool(base.bell_unlocked):
+		base.bell_unlocked = true
+	if int(base.bell_wins) > 0 and not bool(base.furnace_unlocked):
+		base.furnace_unlocked = true
+	if int(base.furnace_wins) > 0 and not bool(base.spire_unlocked):
+		base.spire_unlocked = true
+	if int(base.spire_wins) > 0 and not bool(base.chamber_unlocked):
+		base.chamber_unlocked = true
+	if int(base.chamber_wins) > 0 and not bool(base.endless_unlocked):
+		base.endless_unlocked = true
+	if str(base.dive_zone) not in ["reef", "bell", "furnace", "spire", "chamber", "endless"]:
+		base.dive_zone = "reef"
+	if str(base.dive_zone) == "bell" and not bool(base.bell_unlocked):
+		base.dive_zone = "reef"
+	if str(base.dive_zone) == "furnace" and not bool(base.furnace_unlocked):
+		base.dive_zone = "bell" if bool(base.bell_unlocked) else "reef"
+	if str(base.dive_zone) == "spire" and not bool(base.spire_unlocked):
+		base.dive_zone = "furnace" if bool(base.furnace_unlocked) else "reef"
+	if str(base.dive_zone) == "chamber" and not bool(base.chamber_unlocked):
+		base.dive_zone = "spire" if bool(base.spire_unlocked) else "reef"
+	if str(base.dive_zone) == "endless" and not bool(base.endless_unlocked):
+		base.dive_zone = "chamber" if bool(base.chamber_unlocked) else "reef"
+	if typeof(base.get("hunt_contract", {})) != TYPE_DICTIONARY:
+		base["hunt_contract"] = {}
+	elif not base.hunt_contract.is_empty():
+		base.hunt_contract["part"] = int(base.hunt_contract.get("part", 0))
+	if not HEARTS.has(str(base.get("heart", ""))):
+		base["heart"] = "heart_embryo"
 	for c in base.cultures:
 		for key in ["progress", "target", "result_seed", "organ_uid", "umbilical_hits", "recipe_version"]:
 			if c.has(key):
@@ -125,7 +210,7 @@ func collect_work(index,source=-1,commit=true):
 		var o=organ(int(ref))
 		if o.is_empty():return
 		settings[str(ref)]=[o.choices.duplicate(true),o.active_instinct]
-	data.gallery[index]={"slots":body,"settings":settings}
+	data.gallery[index]={"slots":body,"settings":settings,"gene_seeds":data.gene_seeds.duplicate(true),"heart":str(data.get("heart","heart_embryo"))}
 	if not commit:return
 	save()
 
@@ -162,6 +247,10 @@ func wear_work(index):
 		o.choices=body.settings[ref][0].duplicate(true)
 		o.active_instinct=body.settings[ref][1]
 	data.presets[int(data.active_preset)].slots=body.slots.duplicate(true)
+	if body.has("gene_seeds") and body.gene_seeds is Dictionary:
+		data.gene_seeds={"frame":str(body.gene_seeds.get("frame","")),"dermal":str(body.gene_seeds.get("dermal","")),"gland":str(body.gene_seeds.get("gland",""))}
+	if body.has("heart") and HEARTS.has(str(body.heart)):
+		data["heart"]=str(body.heart)
 	save()
 	return true
 
@@ -171,11 +260,89 @@ func organ(uid: int) -> Dictionary:
 			return o
 	return {}
 
-func add_organ(part: int, rarity := "white", trait_id := "", origin := "drop") -> int:
+func add_organ(part: int, rarity := "white", trait_id := "", origin := "drop", faction_variant := "wild", relic_power := "", relic_tier := 0) -> int:
 	var uid: int = int(data.next_uid)
 	data.next_uid = uid + 1
-	data.organs.append({"uid": uid, "part": part, "rarity": rarity, "innate_trait": trait_id, "origin": origin, "species_key": PARTS[part], "active_instinct": "", "choices": {}, "locked": origin == "drop" and data.organs.is_empty()})
+	data.organs.append({"uid": uid, "part": part, "rarity": rarity, "innate_trait": trait_id, "origin": origin, "species_key": PARTS[part], "faction_variant": faction_variant, "relic_power": relic_power, "relic_tier": relic_tier, "active_instinct": "", "choices": {}, "locked": origin == "drop" and data.organs.is_empty()})
 	return uid
+
+func seed_unlocked(seed_id: String) -> bool:
+	if not GENE_SEEDS.has(seed_id):
+		return false
+	if seed_id in data.unlocked_seeds:
+		return true
+	match seed_id:
+		"seed_ossmodula":
+			return int(data.boss_wins) > 0
+		"seed_chitin_limb":
+			return data.genes.has("0")
+		"seed_fetal_coil":
+			return bool(data.get("spire_unlocked", false))
+		"seed_pustule_sac":
+			return data.genes.has("2")
+		"seed_black_carapace":
+			return int(data.bell_wins) > 0
+		"seed_vent_spines":
+			return int(data.get("furnace_wins", 0)) > 0
+		"seed_sacred_porcelain":
+			return bool(data.get("spire_unlocked", false))
+		"seed_magma_hide":
+			return bool(data.get("furnace_unlocked", false))
+		"seed_furnace_gland":
+			return int(data.get("furnace_wins", 0)) > 0 or bool(data.get("bell_deep_clear", false))
+		"seed_shoulder_maw":
+			return data.genes.has("3") or bool(data.get("furnace_unlocked", false))
+		"seed_ocular_node":
+			return bool(data.get("spire_unlocked", false))
+		"seed_leech_nest":
+			return int(data.get("spire_wins", 0)) > 0 or bool(data.get("furnace_deep_clear", false))
+	return false
+
+func heart_unlocked(heart_id: String) -> bool:
+	if not HEARTS.has(heart_id):
+		return false
+	match heart_id:
+		"heart_embryo":
+			return true
+		"heart_brass":
+			return int(data.bell_wins) > 0
+		"heart_frenzy":
+			return bool(data.get("furnace_unlocked", false))
+		"heart_rot":
+			return data.genes.has("2")
+		"heart_ichor":
+			return bool(data.get("spire_unlocked", false))
+		"heart_abyss":
+			return int(data.get("furnace_wins", 0)) > 0
+		"heart_mimic":
+			return int(data.get("spire_wins", 0)) > 0
+	return false
+
+func equip_heart(heart_id: String) -> bool:
+	if not heart_unlocked(heart_id):
+		message = "尚未解锁该心脏蓝图"
+		return false
+	data["heart"] = heart_id
+	message = "已灌流心脏：" + str(HEARTS[heart_id].name)
+	save()
+	return true
+
+func equip_gene_seed(seed_id: String, slot_key := "") -> bool:
+	if seed_id == "":
+		if slot_key in ["frame", "dermal", "gland"]:
+			data.gene_seeds[slot_key] = ""
+			message = "已卸下素体基因种子"
+			save()
+			return true
+		return false
+	if not GENE_SEEDS.has(seed_id) or not seed_unlocked(seed_id):
+		message = "尚未解锁该基因种子蓝图"
+		return false
+	var sk := str(GENE_SEEDS[seed_id].slot)
+	data.gene_seeds[sk] = "" if str(data.gene_seeds.get(sk, "")) == seed_id else seed_id
+	message = ("已植入基因种子：" + str(GENE_SEEDS[seed_id].name)) if data.gene_seeds[sk] != "" else ("已卸下：" + str(GENE_SEEDS[seed_id].name))
+	save()
+	return true
 
 func slot_uid(preset: int, slot: int) -> int:
 	var v = data.presets[preset].slots.get(str(slot), "")
@@ -220,17 +387,29 @@ func combat_effects() -> Dictionary:
 
 func organ_effects(o:Dictionary,slot:int) -> Dictionary:
 	var part := int(o.part)
+	var tier := int(data.sockets[slot])
 	var branch := ""
-	if int(data.sockets[slot])>=3 and BRANCH3.has(part):
+	if tier >= 3 and BRANCH3.has(part):
 		var options:Array=BRANCH3[part]
 		branch=options[0][0]
 		for opt in options:
 			if o.choices.get("3","")==opt[0]:branch=opt[0]
+	var branch5 := ""
+	if tier >= 5 and BRANCH5.has(part):
+		var options5:Array=BRANCH5[part]
+		branch5=options5[0][0]
+		for opt in options5:
+			if o.choices.get("5","")==opt[0]:branch5=opt[0]
 	return {
 		"part": part,
+		"tier": tier,
 		"branch": branch,
+		"branch5": branch5,
 		"innate": str(o.innate_trait),
 		"instinct": str(o.active_instinct),
+		"faction_variant": str(o.get("faction_variant", "wild")),
+		"relic_power": str(o.get("relic_power", "")),
+		"relic_tier": int(o.get("relic_tier", 0)),
 		"sub_action": str(o.get("sub_action", "")),
 		"appearance": o.get("appearance", {}),
 		"grade": str(o.get("grade", "")),
@@ -325,6 +504,9 @@ func label_suffix(o: Dictionary) -> String:
 	if o.is_empty():
 		return ""
 	var s := "  ·  " + str(RARITY_NAME.get(o.rarity, o.rarity))
+	var fv := str(o.get("faction_variant", "wild"))
+	if fv != "" and fv != "wild" and FACTION_VARIANTS.has(fv):
+		s += "  ·  " + str(FACTION_VARIANTS[fv][0])
 	if str(o.innate_trait) != "":
 		s += "  ·  先天「%s」" % TRAITS[o.innate_trait][0]
 	return s
@@ -359,7 +541,76 @@ func select_preset(n: int):
 # ---------- 蜕变 ----------
 
 func tier_cap() -> int:
+	if int(data.get("spire_wins", 0)) > 0:
+		return 10
+	if int(data.get("furnace_wins", 0)) > 0:
+		return 8
+	if int(data.bell_wins) > 0:
+		return 5
 	return 3 if int(data.boss_wins) > 0 else 0
+
+func culture_slots() -> int:
+	return 2 if int(data.bell_wins) > 0 else 1
+
+func set_dive_zone(zone: String) -> bool:
+	if zone == "bell" and not bool(data.bell_unlocked):
+		message = "首次通过泄压肉渠首领后开放骨钟工坊"
+		return false
+	if zone == "furnace" and not bool(data.get("furnace_unlocked", false)):
+		message = "首次通过骨钟工坊首领后开放炼血熔炉"
+		return false
+	if zone == "spire" and not bool(data.get("spire_unlocked", false)):
+		message = "首次通过炼血熔炉首领后开放灵视菌塔"
+		return false
+	if zone == "chamber" and not bool(data.get("chamber_unlocked", false)):
+		message = "首次通过灵视菌塔首领后开放造物主心室"
+		return false
+	if zone == "endless" and not bool(data.get("endless_unlocked", false)):
+		message = "首次通关造物主心室后开放无尽深渊"
+		return false
+	if zone not in ["reef", "bell", "furnace", "spire", "chamber", "endless"]:
+		return false
+	data.dive_zone = zone
+	save()
+	return true
+
+# ---------- 无尽深渊追猎契约 ----------
+
+func contract_active() -> bool:
+	var c = data.get("hunt_contract", {})
+	return typeof(c) == TYPE_DICTIONARY and bool(c.get("active", false)) and not bool(c.get("fulfilled", false))
+
+func sign_hunt_contract(part: int, faction := "bone_court", relic := "") -> bool:
+	if not bool(data.get("endless_unlocked", false)):
+		message = "通关造物主心室后开放追猎契约"
+		return false
+	if part < 0 or part >= PARTS.size():
+		message = "无效的契约器官"
+		return false
+	if not FACTION_VARIANTS.has(faction):
+		faction = "wild"
+	if relic != "" and not RELIC_POWERS.has(relic):
+		relic = ""
+	if int(data.nutrition) < CONTRACT_COST:
+		message = "营养液不足：追猎契约需要 %d" % CONTRACT_COST
+		return false
+	data.nutrition = int(data.nutrition) - CONTRACT_COST
+	data["hunt_contract"] = {
+		"part": part,
+		"faction": faction,
+		"relic": relic,
+		"active": true,
+		"fulfilled": false,
+	}
+	var rp_lbl := (" · " + str(RELIC_POWERS[relic][0])) if relic != "" else ""
+	message = "已签发追猎契约：%s · %s%s（消耗 %d 营养液）" % [NAMES[part], str(FACTION_VARIANTS[faction][0]), rp_lbl, CONTRACT_COST]
+	save()
+	return true
+
+func clear_hunt_contract():
+	data["hunt_contract"] = {}
+	message = "已取消当前追猎契约"
+	save()
 
 func gift_ready() -> bool:
 	return int(data.gift_slot) >= 0 and not bool(data.gift_claimed)
@@ -379,29 +630,32 @@ func claim_gift(branch := "") -> bool:
 	save()
 	return true
 
-func apply_branch(uid: int, branch: String):
+func apply_branch(uid: int, branch: String, tier := 3):
 	var o := organ(uid)
 	if o.is_empty():
 		return
-	var options: Array = BRANCH3.get(int(o.part), [])
+	var table: Dictionary = BRANCH5 if tier == 5 else BRANCH3
+	var key := str(tier)
+	var options: Array = table.get(int(o.part), [])
 	if options.is_empty():
 		return
 	for opt in options:
 		if opt[0] == branch:
-			o.choices["3"] = branch
+			o.choices[key] = branch
 			return
-	if not o.choices.has("3"):
-		o.choices["3"] = options[0][0]
+	if not o.choices.has(key):
+		o.choices[key] = options[0][0]
 
-func choose_branch(uid: int, branch: String) -> bool:
+func choose_branch(uid: int, branch: String, tier := 3) -> bool:
 	var o := organ(uid)
-	if o.is_empty() or not BRANCH3.has(int(o.part)):
+	var table: Dictionary = BRANCH5 if tier == 5 else BRANCH3
+	if o.is_empty() or not table.has(int(o.part)):
 		return false
 	var slot: int = SLOT_OF[int(o.part)]
-	if int(data.sockets[slot]) < 3:
-		message = "该接驳位尚未达到 +3"
+	if int(data.sockets[slot]) < tier:
+		message = "该接驳位尚未达到 +%d" % tier
 		return false
-	apply_branch(uid, branch)
+	apply_branch(uid, branch, tier)
 	save()
 	return true
 
@@ -412,7 +666,7 @@ func upgrade_cost(slot: int) -> int:
 func upgrade(slot: int) -> bool:
 	var t := int(data.sockets[slot])
 	if t >= tier_cap():
-		message = "当前最多升至 +%d（+5 在阶段 C 开放）" % tier_cap()
+		message = "当前最多升至 +%d（%s）" % [tier_cap(), "骨钟工坊首胜后开放 +5" if tier_cap() == 3 else "炼血熔炉首胜后开放 +8"]
 		return false
 	var cost: int = COSTS[t]
 	if int(data.nutrition) < cost:
@@ -533,11 +787,16 @@ func set_instinct(uid: int, instinct: String) -> bool:
 func culture_cost() -> int:
 	return 0 if not bool(data.culture_tutorial_used) else CULTURE_COST
 
-func active_culture() -> Dictionary:
+func active_cultures() -> Array:
+	var out := []
 	for c in data.cultures:
 		if str(c.get("status", "")) == "incubating":
-			return c
-	return {}
+			out.append(c)
+	return out
+
+func active_culture() -> Dictionary:
+	var list := active_cultures()
+	return list[0] if not list.is_empty() else {}
 
 func awaiting_culture() -> Dictionary:
 	for c in data.cultures:
@@ -569,8 +828,8 @@ func phenotype_unlocked(pid: String) -> bool:
 	return data.genes.has(g) or int(data.research.get(g, 0)) >= 3
 
 func start_culture(recipe_id: String, phenotype = null, umbilical := "", seed_override := -1, force_grade := "") -> Dictionary:
-	if not active_culture().is_empty():
-		message = "培养舱已被占用，等待当前胚胎成熟"
+	if active_cultures().size() >= culture_slots():
+		message = "培养舱已满（%d / %d），等待当前胚胎成熟" % [active_cultures().size(), culture_slots()]
 		return {}
 	var rec := OrganGen.recipe(recipe_id)
 	if rec.is_empty():
@@ -646,34 +905,40 @@ func _commit_culture_organ(proj: Dictionary, use_aberrant := false) -> int:
 	proj["organ_uid"] = uid
 	return uid
 
-func advance_culture(event_id: String, delta: int, umbilical_hit := false) -> Dictionary:
-	var proj := active_culture()
-	if proj.is_empty():
+func advance_culture(event_id: String, delta: int, umbilical_hit := false, umb_tags := {}) -> Dictionary:
+	var list := active_cultures()
+	if list.is_empty():
 		return {}
 	if event_id != "" and event_id in data.culture_events:
-		return {"duplicate": true, "project": proj}
+		return {"duplicate": true, "project": list[0]}
 	if event_id != "":
 		data.culture_events.append(event_id)
-	var add := maxi(0, delta)
-	if umbilical_hit and str(proj.get("umbilical", "")) != "":
-		add += 5
-		proj["umbilical_hits"] = int(proj.get("umbilical_hits", 0)) + 1
-		if int(proj.umbilical_hits) >= 3:
-			proj.appearance["umbilical"] = str(proj.umbilical)
-	proj["progress"] = mini(int(proj.target), int(proj.progress) + add)
 	var matured := false
 	var uid := -1
-	if int(proj.progress) >= int(proj.target):
-		matured = true
-		if str(proj.grade) == "aberrant":
-			proj["status"] = "awaiting_choice"
-			message = "异常胚胎成熟：%s，请在培养台确认稳定版或异常版" % OrganGen.recipe(str(proj.recipe_id)).name
-		else:
-			proj["status"] = "done"
-			uid = _commit_culture_organ(proj, false)
-			message = "培养成熟并入库：%s #%03d（%s）" % [OrganGen.recipe(str(proj.recipe_id)).name, uid, OrganGen.GRADE_NAMES.get(str(proj.grade), "")]
+	var msgs := []
+	for proj in list:
+		var add := maxi(0, delta)
+		var u_key := str(proj.get("umbilical", ""))
+		var hit_u := umbilical_hit if umb_tags.is_empty() else (u_key != "" and umb_tags.has(u_key))
+		if hit_u and u_key != "":
+			add += 5
+			proj["umbilical_hits"] = int(proj.get("umbilical_hits", 0)) + 1
+			if int(proj.umbilical_hits) >= 3:
+				proj.appearance["umbilical"] = u_key
+		proj["progress"] = mini(int(proj.target), int(proj.progress) + add)
+		if int(proj.progress) >= int(proj.target):
+			matured = true
+			if str(proj.grade) == "aberrant":
+				proj["status"] = "awaiting_choice"
+				msgs.append("异常胚胎成熟：%s，请在培养台确认稳定版或异常版" % OrganGen.recipe(str(proj.recipe_id)).name)
+			else:
+				proj["status"] = "done"
+				uid = _commit_culture_organ(proj, false)
+				msgs.append("培养成熟并入库：%s #%03d（%s）" % [OrganGen.recipe(str(proj.recipe_id)).name, uid, OrganGen.GRADE_NAMES.get(str(proj.grade), "")])
+	if not msgs.is_empty():
+		message = "  ·  ".join(msgs)
 	save()
-	return {"duplicate": false, "matured": matured, "organ_uid": uid, "project": proj}
+	return {"duplicate": false, "matured": matured, "organ_uid": uid, "project": list[0]}
 
 func resolve_aberrant_culture(project_id: String, accept_aberrant: bool) -> int:
 	for c in data.cultures:

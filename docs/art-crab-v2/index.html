@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 巨蟹拆解与嫁接</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#efd096;--rail:#345458}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 10% 15%,#113336,transparent 62%),#060e12;color:#e9f1e8;font:15px/1.65 "Microsoft YaHei",sans-serif}
+main{width:min(95vw,1520px,calc(114vh + 320px));padding:20px 0}
+header,footer,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding-bottom:16px;border-bottom:1px solid var(--rail)}
+header div{color:var(--gold);letter-spacing:.2em;font-size:13px}
+h1,h2{margin:0;line-height:1.3;font-family:SimSun,serif;letter-spacing:.08em}
+h1{font-size:clamp(22px,2vw,34px)}
+h2{font-size:23px;margin:14px 0 8px}
+section{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;margin:18px 0}
+figure{margin:0;position:relative;width:100%;aspect-ratio:3/2;overflow:hidden;background:#020809;--pos:50%}
+figure img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#base{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.mark{position:absolute;left:var(--pos);inset-block:0;border-left:2px solid #ffe2ab;filter:drop-shadow(0 1px 3px #001)}
+.mark:after{content:'↔';position:absolute;top:50%;left:-1px;transform:translate(-50%,-50%);border-radius:50%;width:36px;line-height:36px;text-align:center;background:var(--gold);color:#072024;font-size:23px}
+input{position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize}
+figure:focus-within{outline:2px solid var(--gold)}
+p,footer{color:#adc4c2;font-size:14px}
+p{margin:0;min-height:3.3em}
+a{color:var(--gold);text-underline-offset:4px}
+button{background:none;cursor:pointer;border:0;color:inherit;font:inherit;padding:0}
+nav{display:grid;gap:6px}
+nav button{display:flex;align-items:center;gap:13px;text-align:left;padding:4px;border:1px solid transparent}
+nav img{width:clamp(58px,10vh,99px);aspect-ratio:3/2;object-fit:cover}
+small{font:italic 16px Georgia;color:var(--gold)}
+button:hover{color:var(--gold)}
+nav [aria-pressed=true]{border-color:#b8955d;background:#143237;color:var(--gold)}
+.actions{justify-content:flex-start;gap:18px;margin-top:14px}
+#toggle{padding:5px 14px;border:1px solid var(--gold);color:var(--gold)}
+#toggle[aria-pressed=true]{background:var(--gold);color:#0a1b1e}
+footer{padding-top:12px;border-top:1px solid var(--rail)}
+@media(max-width:960px){section{grid-template-columns:1fr;gap:14px}nav{grid-template-columns:repeat(4,1fr)}nav button{display:block;font-size:12px;text-align:center}nav img{width:100%;display:block}nav small{display:none}main{width:93vw}p{min-height:0}}
+</style>
+<main>
+<header><div>圣骸深潜　 /　 生物图鉴　 02</div><h1>巨蟹拆解与嫁接</h1></header>
+<section>
+<div>
+<figure>
+<img id="art" alt="发条蜂巢" src="03-hive.png">
+<div id="layers" hidden>
+<img id="base" alt="原生巨蟹" src="01-native.png">
+<span class="mark"></span>
+<input type="range" min="0" max="100" value="50" aria-label="左侧原生巨蟹占比">
+</div>
+</figure>
+<div aria-live="polite"><h2></h2><p></p></div>
+<div class="actions"><button id="toggle" aria-pressed="false">与原生对比</button><button id="old" hidden aria-pressed="false">与旧版肉钻对比</button><a id="open" target="_blank" rel="noopener" href="03-hive.png">查看原图 ↗</a></div>
+</div>
+<nav aria-label="七张验证图">
+<button data-info="蓝黑湿甲覆盖躯干，黄铜包边沿着背甲和腕部延伸。留意原生背甲的弧度和双钳的轮廓。"><img src="01-native.png" alt="原生巨蟹"><small>01</small>原生巨蟹</button>
+<button data-info="上方是背甲，左右分列双钳。躯干下缘的八个接口分别对应四对步足。此图展示拆件思路，尚未制作透明切片。"><img src="02-parts.png" alt="部件拆解"><small>02</small>部件拆解</button>
+<button data-info="六联发射口朝向前方。黄铜底圈下的筋腱紧贴背甲，右侧可见压力表、供给管和琥珀色卵囊。"><img src="03-hive.png" alt="发条蜂巢"><small>03</small>发条蜂巢</button>
+<button data-info="螺旋外缘长出向后弯折的骨钩，刃间露出肌束。对比腕环的位置和钻尖伸出的距离。"><img src="04-drill-bone.png" alt="骨刃肉钻"><small>04</small>骨刃肉钻</button>
+<button data-info="一高一低的半透明气囊从紫色鳃褶中伸出。发光孢子和黄绿色囊膜让它与六联蜂巢容易区分。"><img src="05-spore.png" alt="孢子肺"><small>05</small>孢子肺</button>
+<button data-info="白瓷金缮、碧色眼睛和扇形背冠标记圣骸精英。留意背冠增加的高度。"><img src="06-sacred.png" alt="圣骸精英"><small>06</small>圣骸精英</button>
+<button data-info="左侧为齐射前的完整蜂巢，右侧为脱落瞬间。断开的黄铜边框、筋腱和残管留在背部，六联蜂巢向右上方飞出。"><img src="07-break.png" alt="蜂巢破拆"><small>07</small>蜂巢破拆</button>
+</nav>
+</section>
+<footer><span>按 1–7 选图　 /　 静态概念稿　1536 × 1024</span><a href="prompts.md">生成记录</a></footer>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+const items=[...document.querySelectorAll('nav button')]
+const toggle=$('#toggle'),layers=$('#layers'),range=$('input')
+const old=$('#old')
+function mode(on,previous=false){
+ layers.hidden=!on
+ const label=previous?'旧版肉钻':'原生巨蟹'
+ $('#base').src=previous?'04-drill.png':'01-native.png'
+ $('#base').alt=label
+ range.setAttribute('aria-label','左侧'+label+'占比')
+ toggle.setAttribute('aria-pressed',String(on&&!previous))
+ toggle.textContent=on&&!previous?'退出对比':'与原生对比'
+ old.setAttribute('aria-pressed',String(on&&previous))
+ old.textContent=on&&previous?'退出旧版对比':'与旧版肉钻对比'
+ $('p').textContent=(on?'拖动分界线，左侧为'+label+'，右侧为当前形态。':'')+items[index].dataset.info
+}
+let index=2
+function select(i){
+ index=i
+ const next=items[i].querySelector('img')
+ $('#art').src=$('#open').href=next.src
+ $('#art').alt=next.alt
+ $('h2').textContent='0'+(i+1)+'　'+next.alt
+ items.forEach((item,n)=>item.setAttribute('aria-pressed',String(i===n)))
+ toggle.hidden=i<2||i>5
+ old.hidden=i!==3
+ mode(!toggle.hidden&&!layers.hidden&&old.getAttribute('aria-pressed')!=='true')
+}
+items.forEach((item,i)=>item.onclick=()=>select(i))
+toggle.onclick=()=>mode(toggle.getAttribute('aria-pressed')!=='true')
+old.onclick=()=>{const on=old.getAttribute('aria-pressed')!=='true';mode(on,on)}
+range.oninput=()=>$('figure').style.setProperty('--pos',range.value+'%')
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return
+ if(/^[1-7]$/.test(e.key))select(Number(e.key)-1)
+ if(e.key==='Escape')mode(false)
+})
+select(location.hash==='#04'?3:2)
+</script>
+</html>

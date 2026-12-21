@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 炼血熔炉</title>
+<style>
+:root{color-scheme:dark;--c:#f0bc81;--line:#3e4545}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 20% 15%,#142b30,transparent 55%),#080f13;color:#f4ece1;font:15px/1.7 "Microsoft YaHei",sans-serif}
+main{width:min(94%,1210px);margin:auto;padding:42px 0}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,i{color:var(--c);letter-spacing:.17em}
+h1,h2{margin:0;font-family:SimSun,serif;letter-spacing:.1em;line-height:1.4;color:#fff7e8}
+h1{font-size:clamp(32px,4vw,56px);margin-top:5px}
+h2{font-size:23px;margin:12px 0 4px}
+i{font-family:Georgia;margin-right:12px}
+section{display:grid;gap:24px;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);margin:28px 0;padding-top:22px;align-items:start}
+#swarm{grid-template-columns:1.35fr 1fr}
+figure{margin:0}
+img{width:100%;display:block}
+.art{display:block;cursor:zoom-in}
+a,button{font:inherit;color:var(--c);text-underline-offset:5px}
+a:hover,button:hover{color:white}
+figcaption,footer,p{color:#b3c3c3}
+aside{margin-top:22px;border-left:2px solid var(--c);padding-left:20px}
+p{margin:9px 0}strong{color:var(--c);margin-right:12px}
+dialog{max-width:99vw;max-height:99dvh;padding:0;background:#0b191d;border:1px solid var(--line)}
+dialog::backdrop{background:#030609ef}
+dialog img{width:auto;max-width:96vw;max-height:83dvh;margin:auto}
+dialog nav{padding:9px;justify-content:center;gap:14px}
+button{border:0;cursor:pointer;background:none;padding:3px}
+@media(max-width:700px){section,#swarm{grid-template-columns:1fr}main{padding-top:22px}dialog nav{font-size:13px;gap:4px}}
+</style>
+<main>
+<header><div><small>圣骸深潜　 /　 第三层　 Ⅲ</small><h1>炼血熔炉</h1></div>
+<nav><a href="#sentinel">寄生苏醒</a><a href="#hunt">猎犬与圣母</a><a href="#swarm">震囊落虱</a></nav></header>
+<section id="sentinel"><figure><a class="art" href="01-sentinel.png"><img src="01-sentinel.png" alt="血电哨兵"></a><figcaption><h2><i>01</i>血电哨兵</h2>高压血弧沿骨刃传导。右肩三条通风缝预示藏在甲下的活体组织。</figcaption></figure><figure><a class="art" href="02-parasite.png"><img src="02-parasite.png" alt="肩颚寄生体"></a><figcaption><h2><i>02</i>肩颚寄生体</h2>肩甲向上翻开，露出副颚。三道喉缝依次亮起，提示收刀后的追咬。</figcaption></figure></section>
+<section id="hunt"><div><figure><a class="art" href="03-hound.png"><img src="03-hound.png" alt="沸血猎犬"></a><figcaption><h2><i>03</i>沸血猎犬</h2>伏地、露齿、喉缝亮起。这是玩家第一次看见圣母日后会夺走的武器。</figcaption></figure><aside><small>半血转场　 /　 抓取</small><p>肩环和喉缝一起发亮时，圣母会伸手抓起猎犬。先拆兽颚可以阻止融合，也可以等它接入肩环再破拆，趁圣母失衡攻击炉心。</p></aside></div><figure><a class="art" href="05-pump-matron.png"><img src="05-pump-matron.png" alt="泵房圣母"></a><figcaption><h2><i>05</i>泵房圣母</h2>面具、管风琴冠和炉心是各阶段的识别点。右肩环尚未嵌入猎犬。</figcaption></figure></section>
+<section id="swarm"><div><figure><a class="art" href="04-brood-engine.png"><img src="04-brood-engine.png" alt="蛛皇母机"></a><figcaption><h2><i>04</i>蛛皇母机</h2>步足将腹部高高撑起，琥珀色囊膜内能看见虫影。幼虫落地后向左侧奔袭。</figcaption></figure><aside><small>技能分镜　 /　 首轮试作时间</small>
+<p><strong>0–2 秒</strong>腹囊抖动，拆掉相连的步足阻止产虫。</p>
+<p><strong>2 秒、2.45 秒</strong>分两拨落虫。第一拨落地后拆足，仍可拦下第二拨。</p>
+<p><strong>2.45 秒后至首次扑击前</strong>两拨都已离囊，一次放压可清场。</p>
+<p><strong>3.80 秒、4.25 秒</strong>漏掉的虫群先后扑击，护膜与蜕壳有效。</p></aside></div><figure><a class="art" href="06-swarm.png"><img src="06-swarm.png" alt="震囊落虱"></a><figcaption><h2><i>06</i>震囊落虱</h2>从上往下看。先观察鼓胀的腹囊，再等第二拨离囊，最后用放压同时扫清两拨。</figcaption></figure></section>
+<footer><span>静态原画与演出提案　 /　 点击放大，方向键翻页，Esc 返回</span><a href="prompts.md">生成记录</a></footer>
+</main>
+<dialog aria-label="原画预览"><img alt=""><nav><button id="prev">← 上一张</button><span></span><a target="_blank" rel="noopener">原图</a><button id="next">下一张 →</button><button id="close">关闭</button></nav></dialog>
+<script>
+const $=s=>document.querySelector(s),links=[...document.querySelectorAll('.art')].sort((a,b)=>a.href.localeCompare(b.href)),dlg=$('dialog')
+let cur=0
+function show(n){
+ cur=(n+links.length)%links.length
+ const link=links[cur]
+ $('dialog img').src=$('dialog a').href=link.href
+ $('dialog img').alt=$('dialog span').textContent=link.firstElementChild.alt
+ if(!dlg.open)dlg.showModal()
+}
+links.forEach((link,i)=>link.onclick=e=>{if(e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();show(i)})
+$('#prev').onclick=()=>show(cur-1)
+$('#next').onclick=()=>show(cur+1)
+$('#close').onclick=()=>dlg.close()
+document.addEventListener('keydown',e=>{
+ if(!dlg.open)return
+ if(e.key==='ArrowLeft')show(cur-1)
+ if(e.key==='ArrowRight')show(cur+1)
+})
+</script></html>

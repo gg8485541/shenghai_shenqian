@@ -25,8 +25,29 @@ var wall_samples=[]
 var wall_mono=false
 var try_lineage="flesh"
 var try_body="diver"
+var contract_part=0
+var contract_faction="bone_court"
+var contract_relic="relic_ichor_leech"
 var try_head="helmet"
 var try_grafted=false
+var try_seeds={"frame":"","dermal":"","gland":""}
+var hub_x=1380.0
+var hub_target_x=1380.0
+var hub_facing=1
+var hub_walk_phase=0.0
+var hub_cam_x=580.0
+var hub_moving=false
+var hub_stride=0.0
+var gallery_focus=-1
+var seed_view="seeds"
+var seed_page=0
+const HUB_WIDTH=3600.0
+const HUB_ZONES=[
+	{"id":"gallery","x":480.0,"name":"六席玻璃展馆","sub":"6 座透明培养舱 · 实时检视并切换已收藏身体","action":"tab_gallery"},
+	{"id":"bench","x":1380.0,"name":"手术与基因改造台","sub":"装卸 6 槽器官 · 蜕变分支 · 植入基因种子","action":"tab_bag"},
+	{"id":"culture","x":2280.0,"name":"活体培养与克隆室","sub":"杂交培养舱 · 脐带塑形 · 追猎定向克隆","action":"tab_culture"},
+	{"id":"shaft","x":3140.0,"name":"深潜升降井","sub":"前往泄压肉渠 / 骨钟工坊 / 破拆试炼","action":"circuit"},
+]
 const FIT_OPTIONS=[[0,1,-1],[2,3,-1],[4,5,-1],[6,-1],[7,-1],[8,9,-1]]
 
 func _ready():
@@ -50,6 +71,8 @@ func _ready():
 	if get_tree().get_meta("reef_back",false):
 		get_tree().remove_meta("reef_back")
 		tab="hybrid"
+	elif lab.persistent:
+		tab="hub"
 	if lab.data.report.size()>0:notice="\n".join(lab.data.report)
 	if not lab.data.organs.is_empty():
 		pick=int(lab.data.organs.back().uid)
@@ -60,6 +83,27 @@ func _ready():
 func _process(delta):
 	mouse=get_global_mouse_position()
 	time+=delta
+	if tab=="hub":
+		var dir=0.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):dir-=1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):dir+=1.0
+		if absf(dir)>0.1:
+			hub_facing=1 if dir>0 else -1
+			hub_x=clampf(hub_x+dir*350.0*delta,120.0,HUB_WIDTH-120.0)
+			hub_target_x=hub_x
+			hub_moving=true
+		elif absf(hub_target_x-hub_x)>6.0:
+			var step_dir=1.0 if hub_target_x>hub_x else -1.0
+			hub_facing=int(step_dir)
+			var move=minf(absf(hub_target_x-hub_x),350.0*delta)
+			hub_x+=step_dir*move
+			hub_moving=true
+		else:
+			hub_moving=false
+		hub_stride=move_toward(hub_stride,1.0 if hub_moving else 0.0,delta*7.5)
+		if hub_stride>0:
+			hub_walk_phase+=delta*9.5
+		hub_cam_x=lerpf(hub_cam_x,clampf(hub_x-800.0,0.0,HUB_WIDTH-1600.0),1.0-exp(-delta*7.5))
 	queue_redraw()
 
 func selected() -> Dictionary:
@@ -80,8 +124,41 @@ func run_action(code):
 			lab.collect_work(j)
 			overwrite=-1
 			notice="已收藏当前身体"
+	elif code.begins_with("weargo"):
+		var idx=int(code.substr(6))
+		if lab.wear_work(idx):
+			run_action("circuit")
+			return
 	elif code.begins_with("wear"):
 		if lab.wear_work(int(code.substr(4))):notice="已载入收藏配装"
+	elif code.begins_with("gpick"):
+		gallery_focus=int(code.substr(5))
+	elif code.begins_with("hubgo_") or code.begins_with("sign_"):
+		var target_id=code.get_slice("_",1)
+		for z in HUB_ZONES:
+			if z.id==target_id:
+				hub_x=float(z.x)
+				hub_target_x=hub_x
+				hub_cam_x=clampf(hub_x-800.0,0.0,HUB_WIDTH-1600.0)
+				run_action(str(z.action))
+				return
+	elif code.begins_with("fitseed_"):
+		var sid=code.substr(8)
+		if LabStore.GENE_SEEDS.has(sid):
+			var sk=str(LabStore.GENE_SEEDS[sid].slot)
+			try_seeds[sk]="" if str(try_seeds.get(sk,""))==sid else sid
+	elif code.begins_with("seed_"):
+		lab.equip_gene_seed(code.substr(5))
+	elif code.begins_with("heart_"):
+		lab.equip_heart(code)
+	elif code=="sview_seeds":
+		seed_view="seeds"
+		seed_page=0
+	elif code=="sview_hearts":
+		seed_view="hearts"
+		seed_page=0
+	elif code=="spage_toggle":
+		seed_page=(seed_page+1)%(2 if seed_view=="hearts" else 3)
 	elif code.begins_with("trial"):
 		get_tree().set_meta("reef_demo",int(code.substr(5)))
 		get_tree().change_scene_to_file("res://reef.tscn")
@@ -94,7 +171,9 @@ func run_action(code):
 		trial.clear()
 	elif code=="fit_fire":trial=Circuit.FIRE.duplicate()
 	elif code=="fit_blood":trial=Circuit.BROOD.duplicate()
-	elif code=="fit_reset":trial=lab.preset_parts()
+	elif code=="fit_reset":
+		trial=lab.preset_parts()
+		try_seeds={"frame":"","dermal":"","gland":""}
 	elif code.begins_with("fitlin_"):
 		try_lineage=code.substr(7)
 	elif code.begins_with("fitbody_"):
@@ -110,8 +189,12 @@ func run_action(code):
 		page=clampi(page+(1 if code=="next" else -1),0,page_count()-1)
 		pick=int(lab.data.organs[page*PER_PAGE].uid)
 	elif code.begins_with("tab_"):
-		trial.clear()
-		tab=code.substr(4)
+		var next_tab=code.substr(4)
+		if next_tab=="try":
+			if trial.is_empty():trial=lab.preset_parts()
+		else:
+			trial.clear()
+		tab=next_tab
 		if tab=="wall" and wall_samples.is_empty():
 			rebuild_wall()
 	elif code.begins_with("crec_"):
@@ -161,8 +244,27 @@ func run_action(code):
 		lab.claim_gift(code.substr(5))
 	elif code.begins_with("up"):
 		lab.upgrade(int(code.substr(2)))
+	elif code.begins_with("branch5_"):
+		if lab.choose_branch(pick,code.substr(8),5):notice="已更新 +5 分支"
 	elif code.begins_with("branch_"):
-		if lab.choose_branch(pick,code.substr(7)):notice="已更新 +3 分支"
+		if lab.choose_branch(pick,code.substr(7),3):notice="已更新 +3 分支"
+	elif code.begins_with("zone_"):
+		var zn=code.substr(5)
+		if lab.set_dive_zone(zn):notice="已切换下潜层区："+{"reef":"Ⅰ 泄压肉渠","bell":"Ⅱ 骨钟工坊","furnace":"Ⅲ 炼血熔炉","spire":"Ⅳ 灵视菌塔","chamber":"Ⅴ 造物主心室","endless":"∞ 无尽深渊"}.get(zn,zn)
+	elif code=="contract_part":
+		contract_part=(contract_part+1)%LabStore.PARTS.size()
+	elif code=="contract_faction":
+		var fks=["bone_court","heretic_lab","rot_garden","deep_abyss","brass_order","brood_hive"]
+		contract_faction=fks[(fks.find(contract_faction)+1)%fks.size()]
+	elif code=="contract_relic":
+		var rks=["","relic_ichor_leech","relic_neural_steal","relic_dual_port"]
+		contract_relic=rks[(rks.find(contract_relic)+1)%rks.size()]
+	elif code=="contract_sign":
+		lab.sign_hunt_contract(contract_part,contract_faction,contract_relic)
+		notice=lab.message
+	elif code=="contract_clear":
+		lab.clear_hunt_contract()
+		notice=lab.message
 	elif code.begins_with("hunt"):
 		lab.mark_hunt(int(code.substr(4)))
 	elif code.begins_with("clone"):
@@ -192,12 +294,34 @@ func run_action(code):
 		lab.message=""
 	queue_redraw()
 
+func _nearest_hub_zone()->Dictionary:
+	var best={}
+	var best_d=230.0
+	for z in HUB_ZONES:
+		var dist=absf(float(z.x)-hub_x)
+		if dist<best_d:
+			best_d=dist
+			best=z
+	return best
+
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
 		if tab=="try" and event.keycode==KEY_ESCAPE:
 			run_action("done")
 			return
-		var keys={KEY_1:"tab_bag",KEY_2:"tab_grow",KEY_3:"tab_hunt",KEY_4:"tab_active",KEY_5:"tab_hybrid",KEY_Q:"exit",KEY_ESCAPE:"boss"}
+		if tab=="hub":
+			if event.keycode in [KEY_E,KEY_ENTER,KEY_SPACE]:
+				var z=_nearest_hub_zone()
+				if not z.is_empty():
+					run_action(str(z.action))
+					return
+			elif event.keycode==KEY_ESCAPE:
+				run_action("home")
+				return
+		if tab in ["gallery","seeds"] and event.keycode==KEY_ESCAPE:
+			run_action("tab_hub")
+			return
+		var keys={KEY_1:"tab_bag",KEY_2:"tab_grow",KEY_3:"tab_hunt",KEY_4:"tab_active",KEY_5:"tab_hybrid",KEY_Q:"exit",KEY_ESCAPE:"tab_hub"}
 		if event.keycode==KEY_Q:get_tree().quit()
 		elif event.keycode in keys:run_action(keys[event.keycode])
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
@@ -206,6 +330,8 @@ func _input(event):
 			if buttons[key].has_point(p):
 				run_action(key)
 				return
+		if tab=="hub" and p.y>110 and p.y<820:
+			hub_target_x=clampf(p.x+hub_cam_x,120.0,HUB_WIDTH-120.0)
 
 func organ_line(o) -> String:
 	var s=lab.organ_display_name(o)+"  "+str(LabStore.RARITY_NAME.get(o.rarity,o.rarity))
@@ -239,6 +365,15 @@ const PER_PAGE=5
 var page=0
 var plate
 var atlas
+var conservatory:Texture2D
+var vessel:Texture2D
+var stations:Texture2D
+
+func _load_hub_art():
+	if conservatory:return
+	conservatory=load_plate("lab/conservatory")
+	vessel=load_plate("lab/vessel")
+	stations=load_plate("lab/stations")
 
 func load_plate(file):
 	var img=Image.new()
@@ -264,16 +399,39 @@ func write(s,x,y,sz=20,c=INK,align=0,classic=false,limit=700):
 		width=face.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
 	draw_string(face,Vector2(round(x-align*width*.5),y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,c)
 
+# 一层渐变漆面，金属边缘只在迎光面提亮。
+func _panel(x,y,w,h,top,bottom,rim,c=8.0):
+	var pts=PackedVector2Array([Vector2(x+c,y),Vector2(x+w-c,y),Vector2(x+w,y+c),Vector2(x+w,y+h-c),Vector2(x+w-c,y+h),Vector2(x+c,y+h),Vector2(x,y+h-c),Vector2(x,y+c)])
+	draw_colored_polygon(Transform2D(0,Vector2(0,3))*pts,Color("0c090958"))
+	var colors=PackedColorArray()
+	for pt in pts:colors.append(top.lerp(bottom,(pt.y-y)/h))
+	draw_polygon(pts,colors)
+	pts.append(pts[0])
+	draw_polyline(pts,rim,1.45,true)
+	ln(Vector2(x+c,y+2),Vector2(x+w-c,y+2),Color(1,.92,.68,.25),1)
+	ln(Vector2(x+c,y+h-2),Vector2(x+w-c,y+h-2),Color(0,.04,.03,.34),1.5)
+
+func _plaque(x,y,w,h,active=false):
+	_panel(x,y,w,h,Color("1d4943f8") if active else Color("183432f6"),Color("081c1cfb"),H if active else Color("bc9258"),11)
+	for px in [x+12,x+w-12]:
+		rivet(Vector2(px,y+h*.5),3)
+
 func action(key,x,y,w,h,title,active=false,sz=21):
 	var box=Rect2(x,y,w,h)
 	buttons[key]=box
 	var hover=box.has_point(mouse)
-	var bg=TEAL if active else Color("f1cf98")
-	if hover:bg=Color("286354") if active else Color("ffebbc")
-	cut(x,y+3,w,h,Color("46200790"),Color("43210c"),7)
-	cut(x,y,w,h,bg,INK,7)
-	cut(x+3,y+3,w-6,h-6,Color.TRANSPARENT,GOLD if active else Color("b08249"),5)
-	write(title,x+w/2,y+h/2+sz*.34,sz,H if active else INK,1,false,w-14)
+	var nav=tab in ["hub","gallery"] or x<740
+	var top=Color("315551") if nav else Color("ffebbe")
+	var bottom=Color("112d2b") if nav else Color("d9a662")
+	if active:
+		top=Color("308879")
+		bottom=Color("0e453e")
+	if hover:
+		top=top.lightened(.2)
+		bottom=bottom.lightened(.09)
+	_panel(x,y,w,h,top,bottom,H if active or hover else (Color("9c8050") if nav else Color("805022")),6)
+	var tc=H if active else (P if nav else INK)
+	write(title,x+w*.5,y+h*.5+sz*.34,sz,tc,1,false,w-12)
 
 func rule(y):
 	ln(Vector2(823,y),Vector2(1524,y),Color("ab743f"),1.6)
@@ -294,14 +452,15 @@ func display_parts():
 
 func draw_body_panel():
 	var preset=int(lab.data.active_preset)
-	cut(21,20,718,78,Color("122b25ef"),G,12)
-	write("血 肉 锻 炉",49,71,35,H,0,true)
+	_plaque(21,20,718,78)
+	write("血 肉 锻 炉",44,71,32,H,0,true)
 	if tab=="try":
 		action("fit_reset",352,35,210,45,"恢复原配装")
 	else:
-		action("tab_gallery",302,35,262,45,"六席收藏馆",tab=="gallery")
-
-	action("home",581,35,137,45,"主界面")
+		action("tab_hub",238,35,112,45,"基地长廊",false,18)
+		action("tab_gallery",358,35,126,45,"六席玻璃舱",tab=="gallery",18)
+		action("tab_seeds",492,35,98,45,"基因手术",tab=="seeds",17)
+	action("home",598,35,122,45,"主界面",false,18)
 	var anchors=[Vector2(105,375),Vector2(650,375),Vector2(650,190),Vector2(105,190),Vector2(650,554),Vector2(105,554)]
 	shown_parts=display_parts()
 	var effects=lab.combat_effects()
@@ -312,13 +471,15 @@ func draw_body_panel():
 		effects[slot]=lab.organ_effects(selected(),slot)
 	for s in effects.keys():
 		if effects[s].part!=shown_parts[s]:effects.erase(s)
-	var pose={"mirror":true}
+	var pose={"mirror":true,"gene_seeds":try_seeds if tab=="try" else lab.data.get("gene_seeds",{})}
 	if tab=="try":
 		pose["lineage"]=try_lineage
 		pose["body"]=try_body
 		pose["head"]=try_head
 		pose["grafted"]=try_grafted
-	diver.draw(self,shown_parts,Vector2(365,648),.98,time,mouse,pose,effects)
+	var tall=pose.gene_seeds.get("frame","")!=""
+	glow(Vector2(370,391),286,Color("0c2523ad"),1.25)
+	diver.draw(self,shown_parts,Vector2(365,648),.87 if tall else .96,time,mouse,pose,effects)
 	var circuit_preview=tab!="try" and Rect2(389,794,327,62).has_point(mouse)
 	for s in 6:
 		var p=anchors[s]
@@ -349,14 +510,14 @@ func draw_body_panel():
 		elif part in [1,4,5,7,8,9]:diver.icon(self,part,p,64)
 		elif part==-1 and s==0:diver.icon(self,"claw",p,65)
 		else:write("触" if part==3 else "◇",p.x,p.y+12,33,GOLD,1,true)
-		cut(p.x-86,p.y+38,172,55,TEAL if hover else Color("271c13f5"),G,6)
+		_panel(p.x-86,p.y+38,172,55,TEAL if hover else Color("413021"),Color("1d1813fa"),G,6)
 		var badge="补位" if circuit_preview and borrowed else "预览" if borrowed else "+%d"%lab.data.sockets[s]
 		write(LabStore.SLOTS[s]+"  "+badge,p.x,p.y+60,18,GOLD,1)
 		var custom_nm=str(effects[s].get("custom_name","")) if effects.has(s) else ""
 		var name_text=custom_nm if custom_nm!="" else (LabStore.NAMES[part] if part>=0 else ("初始短钳" if s==0 else "空槽"))
 		if hover and uid>=0 and tab!="try":name_text="点击卸下"
 		write(name_text,p.x,p.y+83,18,P,1)
-	cut(21,683,718,198,Color("102e28f5"),G,11)
+	_plaque(21,683,718,198)
 	write("营养液  %d"%lab.data.nutrition,46,724,23,H)
 	write("胜场  %d"%lab.data.boss_wins,250,724,21,P)
 	var hunt=int(lab.data.hunt)
@@ -366,37 +527,165 @@ func draw_body_panel():
 	if hovering:hint="预览所选器官，点击试装按钮后保存"
 	if circuit_preview:hint="出战预览   ·   空位临时补齐，借用件不入库"
 	if tab=="try":hint="自由试穿   ·   只看外观，不更改仓库和预设"
-	write(hint,46,764,20,GOLD)
+	write(hint,46,764,19,GOLD,0,false,330 if bool(lab.data.get("bell_unlocked",false)) else 500)
 	if tab=="try":
 		action("done",43,794,663,62,"结束试穿 · 返回主界面" if fitting_only else "结束试穿 · 恢复配装",true,23)
 		return
 	action("try",560,737,155,39,"自由试穿",false,19)
 	action("dive",43,794,169,62,"破拆试炼",false,21)
 	action("tab_hybrid",224,794,153,62,"试样台",tab=="hybrid",21)
-	action("circuit",389,794,327,62,"泄压肉渠 · 出战" if lab.data.boss_wins>0 else "首胜后开放肉渠",true,23)
+	if bool(lab.data.get("endless_unlocked",false)):
+		var cur_z=str(lab.data.get("dive_zone","reef"))
+		var zw=26
+		action("zone_reef",389,737,zw,39,"Ⅰ",cur_z=="reef",12)
+		action("zone_bell",389+28,737,zw,39,"Ⅱ",cur_z=="bell",12)
+		action("zone_furnace",389+56,737,zw,39,"Ⅲ",cur_z=="furnace",12)
+		action("zone_spire",389+84,737,zw,39,"Ⅳ",cur_z=="spire",12)
+		action("zone_chamber",389+112,737,zw,39,"Ⅴ",cur_z=="chamber",12)
+		action("zone_endless",389+140,737,zw+4,39,"∞",cur_z=="endless",13)
+		var btn_lbl={"reef":"泄压肉渠 · 出战","bell":"骨钟工坊 · 出战","furnace":"炼血熔炉 · 出战","spire":"灵视菌塔 · 出战","chamber":"造物主心室 · 出战","endless":"无尽深渊 · 出战"}.get(cur_z,"无尽深渊 · 出战")
+		action("circuit",389,794,327,62,btn_lbl,true,22)
+	elif bool(lab.data.get("chamber_unlocked",false)):
+		var cur_z=str(lab.data.get("dive_zone","reef"))
+		var zw=31
+		action("zone_reef",389,737,zw,39,"Ⅰ",cur_z=="reef",13)
+		action("zone_bell",389+33,737,zw,39,"Ⅱ",cur_z=="bell",13)
+		action("zone_furnace",389+66,737,zw,39,"Ⅲ",cur_z=="furnace",13)
+		action("zone_spire",389+99,737,zw,39,"Ⅳ",cur_z=="spire",13)
+		action("zone_chamber",389+132,737,zw+4,39,"Ⅴ",cur_z=="chamber",13)
+		var btn_lbl={"reef":"泄压肉渠 · 出战","bell":"骨钟工坊 · 出战","furnace":"炼血熔炉 · 出战","spire":"灵视菌塔 · 出战","chamber":"造物主心室 · 出战"}.get(cur_z,"造物主心室 · 出战")
+		action("circuit",389,794,327,62,btn_lbl,true,22)
+	elif bool(lab.data.get("spire_unlocked",false)):
+		var cur_z=str(lab.data.get("dive_zone","reef"))
+		action("zone_reef",389,737,40,39,"Ⅰ肉",cur_z=="reef",12)
+		action("zone_bell",431,737,40,39,"Ⅱ钟",cur_z=="bell",12)
+		action("zone_furnace",473,737,40,39,"Ⅲ炉",cur_z=="furnace",12)
+		action("zone_spire",515,737,42,39,"Ⅳ塔",cur_z=="spire",12)
+		var btn_lbl="灵视菌塔 · 出战" if cur_z=="spire" else ("炼血熔炉 · 出战" if cur_z=="furnace" else ("骨钟工坊 · 出战" if cur_z=="bell" else "泄压肉渠 · 出战"))
+		action("circuit",389,794,327,62,btn_lbl,true,23)
+	elif bool(lab.data.get("furnace_unlocked",false)):
+		var cur_z=str(lab.data.get("dive_zone","reef"))
+		action("zone_reef",389,737,54,39,"Ⅰ肉渠",cur_z=="reef",13)
+		action("zone_bell",446,737,54,39,"Ⅱ骨钟",cur_z=="bell",13)
+		action("zone_furnace",503,737,54,39,"Ⅲ熔炉",cur_z=="furnace",13)
+		var btn_lbl="炼血熔炉 · 出战" if cur_z=="furnace" else ("骨钟工坊 · 出战" if cur_z=="bell" else "泄压肉渠 · 出战")
+		action("circuit",389,794,327,62,btn_lbl,true,23)
+	elif bool(lab.data.get("bell_unlocked",false)):
+		var is_b=str(lab.data.get("dive_zone","reef"))=="bell"
+		action("zone_reef",389,737,79,39,"Ⅰ 肉渠",not is_b,15)
+		action("zone_bell",474,737,79,39,"Ⅱ 骨钟",is_b,15)
+		action("circuit",389,794,327,62,"骨钟工坊 · 出战" if is_b else "泄压肉渠 · 出战",true,23)
+	else:
+		action("circuit",389,794,327,62,"泄压肉渠 · 出战" if lab.data.boss_wins>0 else "首胜后开放肉渠",true,23)
 
 func draw_fitting():
-	heading("自 由 试 穿","任意拼装六个部位，观察轮廓与待机动作。试穿不会消耗器官。")
+	heading("自 由 试 穿","任意拼装六个部位与基因种子，实时观察体格、脓球与活体表型变化。")
 	for slot in 6:
-		var y=226+slot*60
-		write(LabStore.SLOTS[slot],835,y+30,21,INK,0,true)
+		var y=222+slot*53
+		write(LabStore.SLOTS[slot],835,y+28,20,INK,0,true)
 		var options=FIT_OPTIONS[slot]
 		var w=615./options.size()
 		for j in options.size():
 			var id=options[j]
 			var label=LabStore.NAMES[id] if id>=0 else ("短钳" if slot==0 else "素体")
-			action("fit_%d_%d"%[slot,id],907+j*w,y,w-10,44,label,trial[slot]==id,17)
-	write("六系触手与活体表型：",835,610,16,SEAL)
+			action("fit_%d_%d"%[slot,id],907+j*w,y,w-10,40,label,trial[slot]==id,16)
+	write("基因种子体态异化（实时生效）：",835,554,16,SEAL)
+	var s_keys=["seed_ossmodula","seed_chitin_limb","seed_pustule_sac","seed_black_carapace"]
+	for i in s_keys.size():
+		var sid=s_keys[i]
+		var sdef=LabStore.GENE_SEEDS[sid]
+		var on=str(try_seeds.get(sdef.slot,""))==sid
+		action("fitseed_"+sid,835+i*171,563,164,38,str(sdef.short),on,16)
+	write("六系触手与活体表型：",835,622,16,SEAL)
 	var lins=[["flesh","血肉"],["insect","虫族"],["sacred","神圣"],["demon","恶魔"],["biomech","机巧"],["spine","血脊禁忌"]]
 	for i in lins.size():
-		action("fitlin_"+lins[i][0],835+i*114,620,108,38,lins[i][1],try_lineage==lins[i][0],16)
-	write("禁忌人骸体架与头颅：",835,682,16,SEAL)
-	action("fitbody_diver",835,692,108,38,"深潜素体",try_body=="diver",15)
-	action("fitbody_embryo",949,692,108,38,"苍白人骸",try_body=="embryo",15)
-	action("fithead_helmet",1067,692,94,38,"铜盔",try_head=="helmet",15)
-	action("fithead_servo",1167,692,104,38,"圣骸颅",try_head=="servo",15)
-	action("fithead_twin",1277,692,104,38,"双生颅",try_head=="twin",15)
-	action("fitgraft",1391,692,126,38,"接肢背臂",try_grafted,15)
+		action("fitlin_"+lins[i][0],835+i*114,631,108,36,lins[i][1],try_lineage==lins[i][0],15)
+	write("禁忌人骸体架与头颅：",835,686,16,SEAL)
+	action("fitbody_diver",835,695,108,36,"深潜素体",try_body=="diver",15)
+	action("fitbody_embryo",949,695,108,36,"苍白人骸",try_body=="embryo",15)
+	action("fithead_helmet",1067,695,94,36,"铜盔",try_head=="helmet",15)
+	action("fithead_servo",1167,695,104,36,"圣骸颅",try_head=="servo",15)
+	action("fithead_twin",1277,695,104,36,"双生颅",try_head=="twin",15)
+	action("fitgraft",1391,695,126,36,"接肢背臂",try_grafted,15)
+
+func draw_seeds():
+	if seed_view=="hearts":
+		heading("心 脏 灌 流 槽","全身唯一内部装备槽：专管压力供能曲线与全局 Buff 转化，随六席独立保存。")
+		action("sview_seeds",836,226,240,40,"基因种子手术（12 枚）",false,15)
+		action("sview_hearts",1086,226,240,40,"内部心脏槽（7 颗蓝图）",true,15)
+		action("spage_toggle",1336,226,176,40,"第 %d / 2 页 ▸"%(seed_page%2+1),false,15)
+		var cur_h=str(lab.data.get("heart","heart_embryo"))
+		var h_all=["heart_embryo","heart_brass","heart_frenzy","heart_rot","heart_ichor","heart_abyss","heart_mimic"]
+		var h_start=0 if (seed_page%2)==0 else 4
+		var h_end=mini(h_all.size(),h_start+4)
+		for row_i in range(h_start,h_end):
+			var hid=h_all[row_i]
+			var hdef:Dictionary=LabStore.HEARTS[hid]
+			var y=278+(row_i-h_start)*108
+			var unlocked=lab.heart_unlocked(hid)
+			var equipped=cur_h==hid
+			if equipped:
+				_panel(826,y,696,98,Color("24544b"),Color("102f2c"),G)
+			else:
+				_panel(826,y,696,98,Color("ffedc7"),Color("f0d1a0"),Color("aa7747"))
+			var p=Vector2(876,y+49)
+			disk(p,32,Color("4b1720") if equipped else Color("3d2519"))
+			ring(p,31,GOLD if equipped else G,2)
+			write("心",p.x,p.y+10,26,H if equipped else GOLD,1,true)
+			write(str(hdef.name),926,y+34,21,H if equipped else INK,0,true)
+			write(str(hdef.desc),926,y+68,15,P if equipped else NOTE,0,false,430)
+			if unlocked:
+				action(hid,1376,y+28,124,42,"已灌流" if equipped else "灌流",equipped,17)
+			else:
+				write("尚未解锁",1438,y+42,16,SEAL,1)
+				write(str(hdef.unlock_hint),1438,y+68,13,NOTE,1,false,150)
+		return
+	heading("基 因 种 子 手 术","骨骸、表皮与腺体各可植入一枚种子（全 12 枚）。再次点击已植入种子即可卸下。")
+	action("sview_seeds",836,226,240,40,"基因种子手术（12 枚）",true,15)
+	action("sview_hearts",1086,226,240,40,"心脏灌流槽（7 颗）",false,15)
+	action("spage_toggle",1336,226,176,40,"第 %d / 3 页 ▸"%(seed_page%3+1),false,15)
+	var cur_seeds:Dictionary=lab.data.get("gene_seeds",{})
+	var all_keys=["seed_ossmodula","seed_chitin_limb","seed_fetal_coil","seed_pustule_sac","seed_black_carapace","seed_vent_spines","seed_sacred_porcelain","seed_magma_hide","seed_furnace_gland","seed_shoulder_maw","seed_ocular_node","seed_leech_nest"]
+	var start_idx=(seed_page%3)*4
+	var end_idx=mini(all_keys.size(),start_idx+4)
+	for row_i in range(start_idx,end_idx):
+		var sid=all_keys[row_i]
+		var sdef:Dictionary=LabStore.GENE_SEEDS[sid]
+		var y=278+(row_i-start_idx)*108
+		var unlocked=lab.seed_unlocked(sid)
+		var equipped=str(cur_seeds.get(sdef.slot,""))==sid
+		if equipped:
+			_panel(826,y,696,98,Color("24544b"),Color("102f2c"),G)
+		else:
+			_panel(826,y,696,98,Color("ffedc7"),Color("f0d1a0"),Color("aa7747"))
+		var p=Vector2(878,y+49)
+		disk(p,34,Color("3d2519"))
+		ring(p,33,GOLD if equipped else G,2)
+		glow(p,34,Color("eba45166"))
+		if sid in ["seed_ossmodula","seed_chitin_limb","seed_pustule_sac","seed_black_carapace"]:
+			diver.graft_icon(self,sid,p,62,Color.WHITE if unlocked else Color("aba49c"))
+		else:
+			var glyph={"seed_fetal_coil":"胎","seed_vent_spines":"刺","seed_sacred_porcelain":"瓷","seed_magma_hide":"熔","seed_furnace_gland":"炉","seed_shoulder_maw":"颚","seed_ocular_node":"瞳","seed_leech_nest":"蛭"}.get(sid,"种")
+			write(glyph,p.x,p.y+10,26,H if equipped else GOLD,1,true)
+		var title_color=H if equipped else INK
+		var body_color=P if equipped else NOTE
+		write(sdef.name,930,y+32,21,title_color)
+		var slbl="骨 骸" if sdef.slot=="frame" else ("表 皮" if sdef.slot=="dermal" else "腺 体")
+		write(slbl,1342,y+32,15,GOLD if equipped else NOTE,2)
+		var desc=str(sdef.desc)
+		var split_at=desc.rfind(" · ")
+		if split_at>0:
+			write(desc.left(split_at),930,y+58,15,body_color,0,false,420)
+			write(desc.substr(split_at+3),930,y+82,15,body_color,0,false,420)
+		else:
+			write(desc,930,y+64,15,body_color,0,false,420)
+		if unlocked:
+			var hover=Rect2(1372,y+28,126,42).has_point(mouse)
+			action("seed_"+sid,1372,y+28,126,42,("卸下" if hover else "已植入") if equipped else "植入",equipped,17)
+		else:
+			write("尚未解锁",1437,y+40,16,SEAL,1)
+			var hint=str(sdef.unlock_hint).trim_suffix("自动解锁")
+			write(hint,1437,y+68,14,NOTE,1,false,155)
 
 func draw_bag():
 	var organs=lab.data.organs
@@ -462,21 +751,31 @@ func draw_grow():
 		for i in opts.size():
 			action("gift_"+opts[i][0],831+i*350,281,337,51,opts[i][1],true,19)
 	else:
-		var opts=LabStore.BRANCH3.get(int(selected().get("part",-1)),[])
-		if not opts.is_empty() and int(lab.data.sockets[LabStore.SLOT_OF[int(selected().part)]])>=3:
-			write(LabStore.NAMES[int(selected().part)]+"   ·   选择 +3 分支",1174,261,22,SEAL,1)
+		var sel=selected()
+		var sp_part=int(sel.get("part",-1))
+		var sp_slot=LabStore.SLOT_OF[sp_part] if sp_part>=0 else -1
+		var sp_tier=int(lab.data.sockets[sp_slot]) if sp_slot>=0 else 0
+		var opts=LabStore.BRANCH3.get(sp_part,[])
+		var opts5=LabStore.BRANCH5.get(sp_part,[])
+		if not opts.is_empty() and sp_tier>=3:
+			write(LabStore.NAMES[sp_part]+"   ·   +3 分支"+("  /  +5 分支" if sp_tier>=5 and not opts5.is_empty() else ""),1174,252,21,SEAL,1)
 			for i in opts.size():
-				action("branch_"+opts[i][0],831+i*350,281,337,51,opts[i][1],opts[i][0]==selected().choices.get("3",opts[0][0]),19)
+				action("branch_"+opts[i][0],831+i*350,264,337,39,opts[i][1],opts[i][0]==sel.choices.get("3",opts[0][0]),17)
+			if sp_tier>=5 and not opts5.is_empty():
+				for i in opts5.size():
+					action("branch5_"+opts5[i][0],831+i*350,308,337,39,"+5 "+opts5[i][1],opts5[i][0]==sel.choices.get("5",opts5[0][0]),15)
 		else:write("在仓库选中已达 +3 的钻臂或锯盾，可在此调整分支。",1174,285,20,NOTE,1)
 	rule(353)
+	var dots=maxi(3,lab.tier_cap())
 	for s in 6:
 		var y=368+s*60
 		var tier=int(lab.data.sockets[s])
 		write("%s   +%d"%[LabStore.SLOTS[s],tier],839,y+33,21)
-		for j in 3:
-			disk(Vector2(979+j*33,y+25),11,NOTE)
-			disk(Vector2(979+j*33,y+25),8,TEAL if j<tier else Color("f6d196"))
-		write("已投入 %d"%lab.data.spent[s],1107,y+32,18,NOTE)
+		var step_x=17 if dots>8 else (21 if dots>5 else (28 if dots>3 else 33))
+		for j in dots:
+			disk(Vector2(952+j*step_x,y+25),7 if dots>5 else (10 if dots>3 else 11),NOTE)
+			disk(Vector2(952+j*step_x,y+25),5 if dots>5 else (7 if dots>3 else 8),TEAL if j<tier else Color("f6d196"))
+		write("已投入 %d"%lab.data.spent[s],1145 if dots>5 else (1128 if dots>3 else 1107),y+32,17,NOTE)
 		if lab.gift_ready() and s==int(lab.data.gift_slot):write("上方领取免费 +3",1383,y+33,19,SEAL,1)
 		elif tier<lab.tier_cap():action("up"+str(s),1261,y+2,245,45,"升阶   ·   营养液 %d"%lab.upgrade_cost(s),false,19)
 		else:write("已达上限" if tier>0 else "首胜后开放",1383,y+33,19,SEAL,1)
@@ -494,9 +793,23 @@ func draw_hunt():
 		for j in 15:rect(1031+j*32,y+58,27,12,TEAL if j<n else Color("bb905c"))
 		action("hunt"+str(part),1030,y+100,213,52,"取消追猎" if marked else "标记追猎",marked)
 		action("clone"+str(part),1255,y+100,251,52,"免费克隆" if lab.clone_cost()==0 else "克隆 · 营养液 10",n>=15)
-		rule(y+185)
-	write("首次克隆免费，之后每次消耗 10 营养液。",1174,688,20,INK,1)
-	write("克隆只获得基础件，原件品质与本能不会复制。",1174,720,18,NOTE,1)
+		rule(y+178)
+	write("首次克隆免费，之后每次消耗 10 营养液。",1174,658,16,NOTE,1)
+	if bool(lab.data.get("endless_unlocked",false)):
+		var active_c=lab.contract_active()
+		write("无尽追猎契约 · 25 营养液（击败精英或首领必出目标）",840,686,17,SEAL,0,true)
+		if active_c:
+			var hc:Dictionary=lab.data.hunt_contract
+			var r_lbl=" · "+str(LabStore.RELIC_POWERS[str(hc.relic)][0]) if str(hc.get("relic",""))!="" else ""
+			write("当前契约：%s · %s%s"%[LabStore.NAMES[int(hc.part)],str(LabStore.FACTION_VARIANTS[str(hc.faction)][0]),r_lbl],840,722,19,TEAL)
+			action("contract_clear",1330,694,176,44,"取消契约",false,17)
+		else:
+			action("contract_part",840,694,170,42,"器官："+LabStore.NAMES[contract_part].substr(0,4),false,16)
+			action("contract_faction",1018,694,160,42,"变体："+str(LabStore.FACTION_VARIANTS[contract_faction][0]).substr(0,4),false,16)
+			action("contract_relic",1186,694,168,42,"威能："+(str(LabStore.RELIC_POWERS[contract_relic][0]).substr(0,4) if contract_relic!="" else "无"),false,16)
+			action("contract_sign",1362,694,144,42,"签发 · 25",int(lab.data.nutrition)>=LabStore.CONTRACT_COST,17)
+	else:
+		write("克隆只获得基础件；通关造物主心室后开放「无尽追猎契约」。",1174,712,18,NOTE,1)
 
 func draw_active():
 	heading("活 性 槽 与 本 能","从工坊下潜，每次获胜生长一段。战败会失去尚未固化的生长。")
@@ -543,14 +856,186 @@ func draw_active():
 			action("inst_"+key,x,670,140,45,LabStore.INSTINCTS[key][0],o.active_instinct==key)
 			x+=151
 
-func draw_gallery():
-	heading("六 席 收 藏","保存当前实物与分支。载入将替换当前工作配装，实物不会复制。")
+func _work_render_data(index:int)->Dictionary:
+	if index>=lab.data.gallery.size() or lab.data.gallery[index]==null:return {}
+	var body=lab.data.gallery[index]
+	var w_parts=[-1,-1,4,6,7,-1]
+	var w_fx={}
+	for s in 6:
+		var ref=str(body.slots.get(str(s),""))
+		if ref!="":
+			var o=lab.organ(int(ref))
+			if not o.is_empty():
+				w_parts[s]=int(o.part)
+				var fx=lab.organ_effects(o,s)
+				if body.settings.has(ref):
+					var ch=body.settings[ref][0]
+					if ch.has("3"):fx["branch"]=str(ch["3"])
+					if ch.has("5"):fx["branch5"]=str(ch["5"])
+					fx["instinct"]=str(body.settings[ref][1])
+				w_fx[s]=fx
+	var w_seeds=body.get("gene_seeds",{"frame":"","dermal":"","gland":""})
+	return {"parts":w_parts,"effects":w_fx,"gene_seeds":w_seeds}
+
+func _draw_vessel(cx,y,w,h,active,empty):
+	glow(Vector2(cx,y+h*.975),w*.78,Color("090806df"),.14)
+	if active:glow(Vector2(cx,y+h*.5),w*.88,Color("ffca6d77"),1.85)
+	var tint=Color("809a9c") if empty else Color.WHITE
+	if vessel:
+		draw_texture_rect_region(vessel,Rect2(cx-w*.5,y,w,h),Rect2(64,0,667,1983),tint)
+	if not empty:
+		glow(Vector2(cx,y+h*.074),w*.17,Color("7bfff4",.45+.18*sin(time*2)))
+		glow(Vector2(cx,y+h*.84),w*.46,Color("51fae94e"),.26)
+
+func _glass_light(cx,y,w,h,idx):
+	# 水中折光叠在角色上方，气泡避开人脸。
+	var left=cx-w*.427
+	var right=cx+w*.427
+	var top=y+h*.124
+	var bottom=y+h*.862
+	var sheen=Color("9dffea",.17+.035*sin(time*1.6+idx))
+	var deep=Color("17adae12")
+	draw_polygon(PackedVector2Array([Vector2(left,top),Vector2(right,top),Vector2(right,bottom),Vector2(left,bottom)]),PackedColorArray([sheen,deep,sheen,deep]))
+	for b in 12:
+		var u=fposmod(time*(.095+.024*(b%3))+b*.21+idx*.17,1.0)
+		var offset=(.24+.12*sin(b*13.1+time*.8+idx))*(1 if b%2 else -1)
+		var p=Vector2(cx+w*offset,lerpf(bottom,top,u))
+		var r=w*(.005+.004*(b%3))
+		var alpha=sin(PI*u)*.64
+		ring(p,r,Color("aafaea",alpha),.8)
+		disk(p-Vector2(.35,.42)*r,.38*r,Color(1,1,1,alpha))
+
+func _draw_glass_tank(cx,y,w,h,idx,full):
+	var work=_work_render_data(idx)
+	var empty=work.is_empty()
+	var selected=full and gallery_focus==idx
+	var box=Rect2(cx-w*.5,y,w,h)
+	var focus=selected or (full and box.has_point(mouse))
+	_draw_vessel(cx,y,w,h,focus,empty)
+	if not empty:
+		var feet=Vector2(cx+w*.015,y+h*((.777 if full else .722)+.012*sin(time*1.5+idx*1.1)))
+		var pose={"gene_seeds":work.gene_seeds}
+		var zoom=minf(w*.00192,h*.00112)
+		diver.draw(self,work.parts,feet,zoom,time+idx*.7,Vector2(cx+w*.5,y+h*.4),pose,work.effects)
+		_glass_light(cx,y,w,h,idx)
+	elif full:
+		write("空  舱",cx,y+h*.5,22,Color("c2ddd5"),1,true)
+	else:
+		write("0%d"%(idx+1),cx,y+h*.5,15,Color("b3e3dbbb"),1)
+	if not full:return
+	buttons["gpick"+str(idx)]=box
+	var base=y+h+10
+	_plaque(cx-120,base,240,142,focus)
+	var frame="基础骨骸"
+	var dermal="原生表皮"
+	if not empty:
+		var seeds=work.gene_seeds
+		frame=LabStore.GENE_SEEDS.get(seeds.get("frame",""),{}).get("short",frame)
+		dermal=LabStore.GENE_SEEDS.get(seeds.get("dermal",""),{}).get("short",dermal)
+	write("0%d  /  "%(idx+1)+(frame if not empty else "待收藏"),cx,base+29,20,H if focus else P,1)
+	if not empty:
+		write(dermal,cx,base+52,15,Color("8fe3cb"),1)
+		var organs=lab.work_label(idx).substr(7)
+		if font.get_string_size(organs,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x>208:
+			organs=organs.left(13)+"…"
+		write(organs,cx,base+76,15,P,1,false,208)
+		action("wear"+str(idx),cx-109,base+88,68,40,"载入",false,16)
+		action("savework"+str(idx),cx-34,base+88,68,40,"确认" if overwrite==idx else "更新",overwrite==idx,16)
+		action("weargo"+str(idx),cx+41,base+88,68,40,"出战",true,16)
+	else:
+		write("保留当前器官与基因",cx,base+64,16,Color("b8d2c8"),1)
+		action("savework"+str(idx),cx-106,base+88,212,40,"收藏当前身体",false,16)
+
+func draw_gallery_full():
+	_load_hub_art()
+	if conservatory:draw_texture_rect(conservatory,Rect2(-540,0,2700,900),false,Color("5b7777"))
+	rect(0,0,1600,900,Color("051c22a5"))
+	glow(Vector2(800,310),1080,Color("32897d57"),.51)
+	_plaque(26,18,1548,75)
+	write("六 席 玻 璃 展 馆",56,67,32,H,0,true)
+	var occupied=lab.data.gallery.filter(func(body):return body!=null).size()
+	write("收藏  %02d / 06"%occupied,384,63,19,P)
+	action("tab_hub",1030,31,148,46,"← 基地长廊",false,18)
+	action("tab_bag",1188,31,132,46,"手术台",false,18)
+	action("tab_seeds",1330,31,124,46,"基因手术",false,18)
+	action("home",1464,31,88,46,"主界面",false,17)
 	for i in 6:
-		var y=254+i*79
-		var label=lab.work_label(i)
-		write(label if label!="" else "0%d    空席"%(i+1),840,y+32,21,INK)
-		if label!="":action("wear"+str(i),1252,y,108,48,"载入")
-		action("savework"+str(i),1373,y,134,48,"确认覆盖" if overwrite==i else ("收藏" if label=="" else "更新"),overwrite==i,19)
+		_draw_glass_tank(165+i*254,110,248,552,i,true)
+	var hint="载入可切换配装，更新可将当前身体保存到该舱。"
+	txt(notice.get_slice("\n",0) if notice!="" else hint,800,861,18,H if notice!="" else P,1)
+
+func _draw_hub_top_bar():
+	_plaque(20,16,1560,68)
+	write("圣 骸 温 室 基 地",44,61,28,H,0,true)
+	action("hubgo_gallery",340,28,162,44,"六席玻璃展馆",false,18)
+	action("hubgo_bench",512,28,154,44,"手术改造台",false,18)
+	action("tab_seeds",676,28,136,44,"基因手术",false,18)
+	action("hubgo_culture",822,28,154,44,"培养与杂交",false,18)
+	action("tab_hunt",986,28,132,44,"追猎 · 克隆",false,18)
+	action("try",1128,28,124,44,"自由试穿",false,18)
+	action("hubgo_shaft",1262,28,176,44,"深潜升降井 · 出战",true,18)
+	action("home",1448,28,112,44,"主界面",false,17)
+
+func draw_hub():
+	_load_hub_art()
+	var ox=-hub_cam_x
+	# 背景移动 1100 像素，设施随地面移动 2000 像素。
+	if conservatory:
+		draw_texture_rect(conservatory,Rect2(ox*.55,0,2700,900),false,Color("e7edeb"))
+	var shade=Color("0b1a2473")
+	var clear=Color("0b1a2400")
+	draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(1600,0),Vector2(1600,900),Vector2(0,900)]),PackedColorArray([clear,clear,shade,shade]))
+	for i in 6:
+		var tx=ox+155+i*130
+		if tx>-80 and tx<1680:_draw_glass_tank(tx,343,131,346,i,false)
+	var bx=ox+1380
+	if stations and bx>-270 and bx<1870:
+		glow(Vector2(bx,686),330,Color("1a0f0adf"),.14)
+		draw_texture_rect_region(stations,Rect2(bx-235,281,470,409),Rect2(0,192,962,832))
+		glow(Vector2(bx-85,372),89,Color("ffdb7580"),.64)
+	var cx=ox+2280
+	if cx>-250 and cx<1850:
+		var curs=lab.active_cultures()
+		for k in 2:
+			var vx=cx-107+k*214
+			_draw_vessel(vx,241,199,447,k<curs.size(),k>=curs.size())
+			if k<curs.size():
+				var c=curs[k]
+				OrganDraw.draw_organ(self,c.appearance,Vector2(vx,445+sin(time+k)*6),.5,0.0,time+k,.35)
+				_glass_light(vx,241,199,447,k)
+				txt("%d / %d"%[int(c.progress),int(c.target)],vx,585,18,H,1)
+			else:
+				write("空闲培养舱 %d"%(k+1),vx,461,16,P,1)
+	var sx=ox+3140
+	if stations and sx>-200 and sx<1800:
+		glow(Vector2(sx,683),210,Color("0a0907df"),.18)
+		draw_texture_rect_region(stations,Rect2(sx-136,171,272,522),Rect2(1002,0,534,1024))
+		glow(Vector2(sx,391),116,Color("72ffe9",.28+.12*sin(time*2)))
+	for i in 44:
+		var p=Vector2(fposmod(ox*.74+i*137+sin(time+i)*14,1660)-30,730-fposmod(i*121+time*(9+i%17),644))
+		glow(p,8+i%5,Color(1,.78,.32,.43))
+		disk(p,1.6,Color(H,.8))
+	var hero_screen_x=ox+hub_x
+	var hero_pose={"mirror":hub_facing<0,"walk":hub_stride,"walk_phase":hub_walk_phase,"gene_seeds":lab.data.get("gene_seeds",{}),"pustules":4}
+	glow(Vector2(hero_screen_x,753),220,Color("20140dcc"),.16)
+	glow(Vector2(hero_screen_x,525),245,Color("09232580"),1.25)
+	diver.draw(self,lab.preset_parts(),Vector2(hero_screen_x,752),.75,time,Vector2(hero_screen_x+hub_facing*220,540),hero_pose,lab.combat_effects())
+	var near=_nearest_hub_zone()
+	for z in HUB_ZONES:
+		var zx=ox+float(z.x)
+		if zx<-180 or zx>1780:continue
+		var is_near=near.get("id","")==z.id
+		_plaque(zx-177,124,354,78,is_near)
+		write(z.name,zx,157,23,H if is_near else P,1)
+		write(z.sub,zx,184,15,Color("c1ddd1"),1,false,319)
+		if is_near:
+			action(z.action,zx-98,210,196,39,"E  ·  进入设施",true,17)
+		else:
+			buttons["sign_"+z.id]=Rect2(zx-177,124,354,78)
+	_plaque(24,820,1552,60)
+	write("A / D  或点击地面移动      ·      E  进入设施      ·      点击顶部菜单可直接前往",55,857,18,P)
+	write("营养液  %d     ·     %s"%[lab.data.nutrition,{"reef":"Ⅰ 泄压肉渠","bell":"Ⅱ 骨钟工坊","furnace":"Ⅲ 炼血熔炉","spire":"Ⅳ 灵视菌塔","chamber":"Ⅴ 造物主心室","endless":"∞ 无尽深渊"}.get(str(lab.data.get("dive_zone","reef")),"Ⅰ 泄压肉渠")],1546,857,18,GOLD,2)
+	_draw_hub_top_bar()
 
 func draw_hybrid():
 	heading("活 体 试 样","首拆登记后可试用 12 秒。借用标准母体，不扣费、不入库。")
@@ -630,17 +1115,25 @@ func draw_culture():
 		var ukey=umbs[i][0]
 		var active_u=(culture_umbilical=="" and ukey=="none") or culture_umbilical==ukey
 		action("cumb_"+ukey,1208+i*60,516,56,30,umbs[i][1],active_u,14)
-	var cur=lab.active_culture()
-	if not cur.is_empty():
-		var crec=OrganGen.recipe(str(cur.recipe_id))
-		cut(836,560,670,84,Color("102e28f2"),GOLD,8)
-		write("孵化中：%s   ·   进度 %d / %d   ·   脐带 %d / 3"%[crec.name,int(cur.progress),int(cur.target),int(cur.umbilical_hits)],856,594,19,GOLD)
-		var pct=clampf(float(cur.progress)/maxf(1.0,float(cur.target)),0.0,1.0)
-		rect(856,612,630,14,Color("0a1916"))
-		rect(856,612,630*pct,14,Color("5ec4aa"))
+	var curs=lab.active_cultures()
+	var max_slots=lab.culture_slots()
+	if not curs.is_empty():
+		var w_each=670 if curs.size()==1 and max_slots==1 else 328
+		for ci in curs.size():
+			var cur=curs[ci]
+			var crec=OrganGen.recipe(str(cur.recipe_id))
+			var cx=836+ci*342
+			cut(cx,560,w_each,84,Color("102e28f2"),GOLD,8)
+			write("舱%d · %s %d/%d"%[ci+1,crec.name,int(cur.progress),int(cur.target)],cx+16,594,17 if w_each<400 else 19,GOLD,0,false,w_each-30)
+			var pct=clampf(float(cur.progress)/maxf(1.0,float(cur.target)),0.0,1.0)
+			rect(cx+16,612,w_each-32,14,Color("0a1916"))
+			rect(cx+16,612,(w_each-32)*pct,14,Color("5ec4aa"))
+		if curs.size()<max_slots:
+			var cost=lab.culture_cost()
+			action("cstart",836+342,568,328,68,"开启 2 号舱（%d 营养液）"%cost,true,18)
 	else:
 		var cost=lab.culture_cost()
-		var btn_txt="开始教学培养（免费 · 70 进度）" if cost==0 else "开始培养（营养液 %d · 240 进度）"%cost
+		var btn_txt="开始教学培养（免费 · 70 进度）" if cost==0 else "开始培养（营养液 %d · 240 进度 · %d/%d 舱）"%[cost,curs.size(),max_slots]
 		action("cstart",836,568,670,58,btn_txt,true,21)
 	action("tab_hybrid",836,660,210,48,"返回活体试样",false,18)
 	action("tab_wall",1060,660,235,48,"12 件螺旋颚对照墙",false,18)
@@ -672,6 +1165,12 @@ func draw_jaw():
 
 func _draw():
 	buttons.clear()
+	if tab=="hub":
+		draw_hub()
+		return
+	if tab=="gallery":
+		draw_gallery_full()
+		return
 	if plate:draw_texture_rect(plate,Rect2(0,0,1600,900),false)
 	else:rect(0,0,1600,900,Color("eed3aa"))
 	for i in 34:
@@ -695,9 +1194,10 @@ func _draw():
 		"culture":draw_culture()
 		"wall":draw_wall()
 		"jaw":draw_jaw()
-		"gallery":draw_gallery()
+		"seeds":draw_seeds()
 	rule(741)
 	var msg=notice if notice!="" else "数字键 1 – 5 切换手札    ·    Esc 返回司闸官"
+	if tab=="seeds" and notice=="":msg="基因随收藏独立保存    ·    Esc 返回基地长廊"
 	if tab=="hybrid" and notice=="":msg="正式融合将在骨钟工坊后开放。登记与获得实物分别结算。" 
 	if tab=="try":msg="Esc 退出试穿。正式换装请在仓库选择已获得的器官。"
 	var lines=msg.split("\n",false)

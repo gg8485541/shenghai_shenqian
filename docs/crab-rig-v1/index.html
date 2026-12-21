@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>巨蟹动态装配 · 圣骸深潜</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--gold:#f3ca8d;--line:#28434a;--muted:#a1bec0;--cyan:#76dee1}
+body{background:radial-gradient(ellipse at 20% 0,#103538,transparent 55%),#060f14;color:#f8efdb;font:15px/1.65 'Microsoft YaHei',sans-serif;margin:0;min-height:100vh}
+main{width:min(95%,1640px,calc(132vh + 290px));margin:auto;padding:24px 0 40px}
+header,footer,.line,.menu,.actions,.options{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1,h2{font:700 28px SimSun,serif;letter-spacing:.12em;margin:0}
+h1{display:inline-block} header div{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+small{letter-spacing:.18em;color:var(--gold)}
+a{color:var(--gold);text-underline-offset:4px;text-decoration:none}
+a:hover{text-decoration:underline}
+section{display:grid;grid-template-columns:minmax(0,1fr) 282px;margin:19px 0 14px;border:1px solid var(--line);background:#0b181c}
+figure{margin:0;position:relative;align-self:center;line-height:0}
+canvas{width:100%;aspect-ratio:16/9;display:block}
+.grid{background:repeating-conic-gradient(#172c32 0% 25%,#203840 0% 50%) 50% / 26px 26px}
+#readout{position:absolute;left:15px;bottom:14px;background:#021013bc;font-size:13px;line-height:2;padding:2px 12px;letter-spacing:.12em;border-left:2px solid var(--cyan)}
+aside{padding:21px;display:flex;flex-direction:column;gap:12px}
+button{cursor:pointer;background:#0f242a;border:1px solid var(--line);color:#dcecea;padding:8px 12px;font:inherit}
+button:hover:not(:disabled),button[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#2b2921}
+button:disabled{opacity:.43;cursor:default}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.menu button{padding:6px 3px;font-size:14px}
+.menu img{display:block;width:100%;height:clamp(40px,7.6vh,90px);object-fit:contain;padding:3px;pointer-events:none}
+p,footer{margin:0;color:var(--muted);font-size:14px}
+.actions{gap:8px;margin-top:auto}
+.actions button{flex:1;padding:10px 2px}
+#strike{background:var(--gold);color:#241911;border-color:var(--gold);font-weight:bold}
+#strike:hover{background:#ffe4b6}
+#break{color:#ffad8b;border-color:#8b543c}
+.line{padding-bottom:16px;border-bottom:1px solid var(--line)}
+.options{gap:8px} .options button{padding:5px 12px;font-size:14px}
+summary{cursor:pointer;color:var(--gold);padding:16px 0;letter-spacing:.07em}
+#collection{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}
+#collection a{background:#0f2125;text-align:center;font-size:14px;padding-bottom:6px}
+#collection img{display:block;width:100%;height:148px;object-fit:contain;margin-bottom:5px}
+footer{padding-top:10px}
+@media(max-width:940px){section{grid-template-columns:1fr}aside{padding:12px;gap:8px}.menu{grid-template-columns:repeat(4,1fr)}.menu img{height:48px}.menu button{font-size:12px}header div{gap:8px}main{padding-top:14px}h1{font-size:23px}#readout{font-size:11px;bottom:6px;left:6px}aside small{display:none}}
+</style>
+<main>
+<header><div><small>圣骸深潜　/　生物图鉴</small><h1>巨蟹动态装配</h1></div><a href="preview.mp4">观看 20 秒演示 ↗</a></header>
+<section>
+<figure><canvas id="stage" width="1600" height="900" aria-label="实时分层动画"></canvas><div id="readout">载入部件…</div></figure>
+<aside>
+<small>选择形态　/　01–04</small>
+<div class="menu">
+<button><img src="parts/shell.png" alt="">原生背甲</button>
+<button><img src="parts/hive.png" alt="">发条蜂巢</button>
+<button><img src="parts/drill.png" alt="">骨刃肉钻</button>
+<button><img src="parts/lung.png" alt="">孢子肺</button>
+</div>
+<p id="info"></p>
+<div class="actions"><button id="strike">攻击</button><button id="break">破拆</button></div>
+</aside>
+</section>
+<div class="line">
+<div class="options"><button id="auto">轮播演示</button><button id="pause">暂停</button><button id="slow">慢放 ¼×</button><button id="step">下一帧</button></div>
+<div class="options"><button id="pins">关节点</button><button id="blank">透明底</button><button id="full">全屏</button></div>
+</div>
+<details><summary>查看 13 张透明切片　·　点击缩略图打开原始 PNG</summary><div id="collection"></div></details>
+<footer><span>1–4 换装　·　A 攻击　·　D 破拆或装回　·　空格暂停</span><a href="notes.md">装配说明及生成记录</a></footer>
+</main>
+<script src="rig.js"></script>
+<script>
+const $=s=>document.querySelector(s),menu=[...document.querySelectorAll('.menu button')]
+const stage=$('#stage'),g=stage.getContext('2d'),make=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h})
+const forms=['原生巨蟹','蜂巢巨蟹','肉钻巨蟹','孢子巨蟹']
+const moves=['双钳夹击','六连齐射','骨钻突刺','喷吐孢子']
+const desc=['近钳以黄铜轴为支点开合。破拆背甲可见安装座。','发射口依次点亮。齐射中破拆蜂巢，可以截断后续发射。','近钳换成肉钻，蓄势后前突。破拆后保留腕部断口。','双囊随呼吸起伏，蓄力时鼓胀，喷出的孢子向前扩散。']
+const buttons=[...document.querySelectorAll('button')]
+let rig,clock=0,form=1,started=null,loss=null,paused=false,slow=false,blank=false,pins=false,auto=false,last=0,origin=0
+function pressed(id,value){$('#'+id).setAttribute('aria-pressed',String(value))}
+function paint(){
+ if(!rig)return
+ let state=auto?Crab.sequence(clock-origin):{form:Crab.forms[form],attack:started===null?-1:clock-started,breakAt:loss===null?-1:clock-loss}
+ let i=Crab.forms.indexOf(state.form),b=state.breakAt>=0,att=state.attack>=0&&state.attack<2.2
+ rig.paint(g,clock,{...state,pins,blank})
+ let text=forms[i]+'　/　'+(b?(state.breakAt<.9?'破拆':i===2?'腕部断口':'背部断口'):att?moves[i]:'待机')
+ if($('#readout').textContent!==text){
+  $('#readout').textContent=text
+  $('#info').textContent=desc[i]
+  $('#strike').textContent=moves[i]
+  $('#break').textContent=b?'装回':'破拆'
+  $('#strike').disabled=b
+  menu.forEach((btn,k)=>btn.setAttribute('aria-pressed',String(i===k)))
+ }
+}
+function freeze(value){
+ paused=value;$('#pause').textContent=paused?'继续':'暂停';pressed('pause',paused)
+}
+function manual(){
+ if(auto){
+  const s=Crab.sequence(clock-origin)
+  form=Crab.forms.indexOf(s.form);started=s.attack<0?null:clock-s.attack;loss=s.breakAt<0?null:clock-s.breakAt
+  auto=false;pressed('auto',false)
+ }
+}
+menu.forEach((btn,i)=>btn.onclick=()=>{manual();form=i;started=loss=null;paint()})
+$('#strike').onclick=()=>{manual();if(loss!==null)return;started=clock;freeze(false);paint()}
+$('#break').onclick=()=>{manual();if(loss===null)loss=clock;else loss=started=null;freeze(false);paint()}
+$('#pause').onclick=()=>freeze(!paused)
+$('#slow').onclick=()=>{slow=!slow;pressed('slow',slow)}
+$('#step').onclick=()=>{freeze(true);clock+=1/40;paint()}
+$('#auto').onclick=()=>{if(auto)manual();else{origin=clock-.32;auto=true;freeze(false);pressed('auto',true)}paint()}
+$('#pins').onclick=()=>{pins=!pins;pressed('pins',pins);paint()}
+$('#blank').onclick=()=>{blank=!blank;stage.classList.toggle('grid',blank);pressed('blank',blank);paint()}
+$('#full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('figure').requestFullscreen()}
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||!rig)return
+ const k=e.key.toLowerCase()
+ if(k===' '){e.preventDefault();$('#pause').click()}
+ if(/^[1-4]$/.test(k))menu[+k-1].click()
+ if(k==='a')$('#strike').click()
+ if(k==='d')$('#break').click()
+})
+for(const [key,[file,label]] of Object.entries(Crab.regions)){
+ const a=document.createElement('a');a.href='parts/'+key+'.png';a.target='_blank';a.rel='noopener'
+ const img=new Image();img.src=a.href;img.className='grid';img.alt=label;a.append(img,label);$('#collection').append(a)
+}
+function tick(now){
+ if(!paused){if(last)clock+=Math.min(.075,(now-last)/1000)*(slow?.25:1);paint()}
+ last=now;requestAnimationFrame(tick)
+}
+buttons.forEach(btn=>btn.disabled=true)
+Promise.all(Crab.sources.map(async k=>{
+ const img=new Image();img.src='art/'+k+'.png';await img.decode();return [k,img]
+})).then(images=>{
+ rig=Crab.makeRig(Object.fromEntries(images),make)
+ buttons.forEach(btn=>btn.disabled=false)
+ paint();requestAnimationFrame(tick)
+}).catch(err=>{$('#readout').textContent='载入失败，请将完整压缩包解压后打开 index.html';console.error(err)})
+</script></html>

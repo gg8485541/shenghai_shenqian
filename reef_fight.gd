@@ -1,11 +1,40 @@
 extends "res://circuit.gd"
+# 升级承接 docs/08 & docs/09：
+# - 动态 1–5 席编队（含召唤硬上限 6 实体），前/后排掩护减伤；
+# - 废除全局 next_hit，每只敌怪与首领每个活体部位独立行动条 + 错峰调度器（高危红条并发上限 2）；
+# - 一二层全 10 怪多技能组 + 司闸官/钟楼监工多部位独立行动 + 半血二阶段 + 循环护体韧性；
+# - 分层数值护膜、蜕壳高额次挡、毒蟾【孢蚀】、骨钟【超频】。
 
 const SPECIES=["血镰螳螂","清理蟹","毒蟾","修复母虫","铆骨司闸官"]
 const LIMBS=["螳臂","蟹壳","毒囊","修复腺","肉钻","锯盾"]
+const BELL_SPECIES=["齿轮盾卫","撞锤傀儡","骨翼秃鹫","发条调律虫","钟楼监工"]
+const BELL_LIMBS=["齿轮盾","发条撞锤","骨膜腐翼","调律钟芯","肋骨钟槌","发条胸甲"]
+const FURNACE_SPECIES=["沸血猎犬","血电哨兵","蛛皇母机","血泵司祭","泵房圣母"]
+const FURNACE_LIMBS=["裂骨兽颚","血电臂刃","蛛皇步足","心泵腺体","沸血泵臂","焚炉心囊"]
+const SPIRE_SPECIES=["盲视菌卫","深海电母","圣庭骨祭","神经菌母","盲眼司祭"]
+const SPIRE_LIMBS=["菌丝盾甲","深海电触","圣骨法杖","灵视菌囊","千眼冠","孢子肺"]
+const CHAMBER_SPECIES=["裂变天使","黄金齿轮卫","圣骸拟态体","律法执行官","半苏醒造物主"]
+const CHAMBER_LIMBS=["炽光翼刃","黄金枢轮","拟态残臂","圣骸法印","自断武装","黄金律心"]
+const ENDLESS_SPECIES=["深渊畸兽","裂膜重卫","异化母体","契约猎主","深渊主宰"]
+const ENDLESS_LIMBS=["畸骨锋刃","重铸甲壳","孢血腺囊","契约印记","拟态巨臂","深渊核"]
+const ENEMY_TRAITS={
+	"tr_iron_shell":["厚壳固守",[0.08,0.12,0.16]],
+	"tr_ward_crush":["裂膜重击",[0.30,0.50,0.75]],
+	"tr_thorns_shell":["棘壳反震",[4.0,7.0,10.0]],
+	"tr_rot_suppress":["腐液抑疗",[1,2,2]],
+	"tr_fast_windup":["疾充蓄能",[0.15,0.25,0.35]],
+	"tr_carapace_molt":["残甲蜕皮",[1,1,1]],
+	"tr_death_spore":["亡语孢爆",[10.0,16.0,22.0]],
+	"tr_blood_frenzy":["同群嗜血",[0.15,0.25,0.35]],
+	"tr_limb_regen":["肉芽再生",[1400,1200,1000]],
+	"tr_link_shield":["共生护膜",[0.12,0.18,0.24]],
+}
+const MAX_ENTITIES=6
+
+var zone="reef"
 var room=""
 var creatures=[]
 var torn=[]
-var ward=0.0
 var high=false
 var side=4
 var special=false
@@ -14,6 +43,10 @@ var sample=-1
 var molted=false
 var poison=0
 var first_repair=400
+var next_bell=-1
+var bell_interval=500
+var bell_pulse_tick=-1000
+var bell_chimes=0
 var toughness=[]
 var messages=[]
 var reversed_at=-1
@@ -22,72 +55,581 @@ var flash_part=-1
 var flash_tick=-1000
 var assisted=true
 var umb_tags={}
+var boss_phase=1
+var boss_shock_cd=900
+var boss_shock_wind=0
+# --- Phase C2：三层炼血熔炉、2 波连续房、沸腾血池与首领「异化再生芽」 ---
+var wave_idx=1
+var wave_total=1
+var pending_waves=[]
+var next_pool=-1
+var pool_interval=450
+var pool_pulses=0
+var pool_ignitions=0
+var boss_regen_tick=0
+var boss_regen_max=1100
+var boss_regen_count=0
+var boss_cauterize_end=0
+var boss_bud_active=false
+var boss_bud_shell=0
+var boss_bud_max_shell=45
+var boss_cauterize_count=0
+var boss_bud_breaks=0
+# --- Phase C3：四层灵视菌塔、孢雾神经潮汐与 10 条三阶敌方特性 ---
+var next_tide=-1
+var tide_interval=550
+var tide_pulses=0
+var tide_reversals=0
+var tide_break_armed=false
+# --- Phase D2：五层「造物主心室」反向嫁接三阶段首领 + 无尽深渊回响 ---
+var run_depth=1
+var echo_mode=""
+var boss_swap_kind="mech"
+var boss_swap_count=0
+var grafted_active=false
+var grafted_slot=-1
+var grafted_part=-1
+var grafted_shell=0
+var grafted_max_shell=55
+var grafted_reclaimed=false
+var grafted_backfire_count=0
+var grafted_atk_cd=280
+var hijack_active=false
+var hijack_wind=0
+var hijack_reversed=false
+var hijack_reversed_count=0
+
+func species_name(sp:int)->String:
+	if zone=="endless":return ENDLESS_SPECIES[sp]
+	if zone=="chamber":return CHAMBER_SPECIES[sp]
+	if zone=="spire":return SPIRE_SPECIES[sp]
+	if zone=="furnace":return FURNACE_SPECIES[sp]
+	return BELL_SPECIES[sp] if zone=="bell" else SPECIES[sp]
+
+func limb_name(part:int)->String:
+	if zone=="endless":return ENDLESS_LIMBS[part]
+	if zone=="chamber":return CHAMBER_LIMBS[part]
+	if zone=="spire":return SPIRE_LIMBS[part]
+	if zone=="furnace":return FURNACE_LIMBS[part]
+	return BELL_LIMBS[part] if zone=="bell" else LIMBS[part]
+
+static func trait_tier(u:Dictionary, tid:String)->int:
+	return int(u.get("traits",{}).get(tid,0))
+
+static func assign_enemy_traits(units:Array, rng:RandomNumberGenerator, max_tier:int=1, per_unit:int=1):
+	if per_unit<=0 or max_tier<=0:return
+	var pool=ENEMY_TRAITS.keys()
+	var has_wave_link_or_regen=false
+	for u in units:
+		if bool(u.get("summon",false)):continue
+		var tmap:Dictionary=u.get("traits",{})
+		var tries=0
+		while tmap.size()<per_unit and tries<24:
+			tries+=1
+			var cand:String=pool[rng.randi_range(0,pool.size()-1)]
+			if tmap.has(cand):continue
+			# 防毒瘤互斥铁律：棘壳⊥蜕皮；裂膜⊥疾充；单波至多 1 只共生护膜/肉芽再生
+			if cand=="tr_thorns_shell" and tmap.has("tr_carapace_molt"):continue
+			if cand=="tr_carapace_molt" and tmap.has("tr_thorns_shell"):continue
+			if cand=="tr_ward_crush" and tmap.has("tr_fast_windup"):continue
+			if cand=="tr_fast_windup" and tmap.has("tr_ward_crush"):continue
+			if cand in ["tr_link_shield","tr_limb_regen"] and has_wave_link_or_regen:continue
+			var tier=rng.randi_range(1,clampi(max_tier,1,3))
+			tmap[cand]=tier
+			if cand in ["tr_link_shield","tr_limb_regen"]:
+				has_wave_link_or_regen=true
+			if cand=="tr_iron_shell":
+				u.shell_dr=minf(0.45,float(u.get("shell_dr",0.0))+float(ENEMY_TRAITS[cand][1][tier-1]))
+		u["traits"]=tmap
+
+func _make_enemy(species:int, idx:int, is_summon:bool=false)->Dictionary:
+	var life:int
+	var sh:int
+	if is_summon:
+		life=110 if zone=="reef" else (160 if zone=="bell" else (200 if zone=="furnace" else (220 if zone=="spire" else 250)))
+		sh=16 if zone=="reef" else (22 if zone=="bell" else (26 if zone=="furnace" else (28 if zone=="spire" else 34)))
+	else:
+		if zone=="endless":
+			life=[560,640,480,980,4600][species]
+			sh=[66,70,46,72,150][species]
+		elif zone=="chamber":
+			life=[560,620,470,920,4400][species]
+			sh=[65,68,45,68,145][species]
+		elif zone=="spire":
+			life=[520,580,440,860,4000][species]
+			sh=[62,64,42,64,135][species]
+		elif zone=="furnace":
+			life=[460,540,390,780,3500][species]
+			sh=[56,62,38,58,125][species]
+		else:
+			life=([380,440,310,640,2600][species] if zone=="bell" else [280,360,240,520,1850][species])
+			sh=([52,44,30,48,110][species] if zone=="bell" else [30,48,26,40,95][species])
+		if room=="G" and species in [0,1]:life=roundi(life*1.12)
+	var depth_hp_mul=1.0+0.20*float(maxi(0,run_depth-1)) if zone=="endless" else (1.28 if high else 1.0)
+	var depth_sh_mul=1.0+0.10*float(maxi(0,run_depth-1)) if zone=="endless" else (1.15 if high else 1.0)
+	var scaled_life=roundi(life*depth_hp_mul)
+	var scaled_sh=roundi(sh*depth_sh_mul)
+	var u=unit(scaled_life)
+	u.shell=scaled_sh
+	u.max_shell=scaled_sh
+	u.row=1 if species in [2,3] else 0
+	u.species=species
+	u.summon=is_summon
+	u.cyclic_poise=(species in [3,4]) and not is_summon
+	u.shell_dr=0.20 if species==4 else (0.14 if species==3 else (0.08 if not is_summon else 0.0))
+	u.traits={}
+	u.frenzy_mul=1.0
+	u.enemy_molt=0
+	u.link_sh_cd=600
+	u.trait_regen_cd=0
+	# 进场错峰偏移（防止多怪同帧秒杀主角）
+	var base_atk=[300,380,350,360,360][species] if zone=="reef" else ([360,380,320,370,340][species] if zone=="bell" else [310,360,330,360,340][species])
+	var base_sk=[750,850,850,900,680][species] if zone=="reef" else ([800,850,750,800,650][species] if zone=="bell" else [720,780,820,820,640][species])
+	u.atk_max=base_atk
+	u.atk_cd=180+idx*75
+	u.sk_max=base_sk
+	u.sk_cd=320+idx*110
+	u.sk2_cd=520 if species==4 else 0 # 首领副部位独立冷却
+	u.pipe_cd=first_repair if species==3 else 0
+	u.windup=0
+	u.windup_max=0
+	u.windup_kind=""
+	u.windup_label=""
+	u.rate_acc=0
+	u.phase=1
+	return u
+
+func _spawn_formation(run)->Array:
+	if zone in ["chamber","endless"]:
+		match room:
+			"A":return [0,2,0] if high else [0,2]
+			"B":return [0,1,2,0] if high else [0,1,2]
+			"C":return [1,0,2,2]
+			"D":return [0,1,2,2] if high else [0,1,2]
+			"F":return ([0,1,2] if run.path=="B" else [1,2,2])
+			"G":return [0,1,3,2]
+			"H":return [4]
+	if zone=="spire":
+		match room:
+			"A":return [0,2,0] if high else [0,2]
+			"B":return [0,1,2,0] if high else [0,1,2]
+			"C":return [1,0,2,2]
+			"D":return [0,1,2,2] if high else [0,1,2]
+			"F":return ([0,1,2] if run.path=="B" else [1,2,2])
+			"G":return [0,1,3,2]
+			"H":return [4]
+	if zone=="furnace":
+		match room:
+			"A":return [0,2,0] if high else [0,2]
+			"B":return [0,1,2,0] if high else [0,1,2]
+			"C":return [1,0,2,2]
+			"D":return [0,1,2,2] if high else [0,1,2]
+			"F":return ([0,1,2] if run.path=="B" else [1,2,2])
+			"G":return [0,1,3,2]
+			"H":return [4]
+	if zone=="bell":
+		match room:
+			"A":return [0,2,0] if high else [0,2]
+			"B":return [0,1,2,0] if high else [0,1,2]
+			"C":return [1,0,2,2]
+			"D":return [0,1,2,2] if high else [0,1,2]
+			"F":return ([0,0,1] if run.path=="B" else [1,2,2])
+			"G":return [0,1,0,3,2] if high else [0,1,3,2]
+			"H":return [4]
+	else:
+		match room:
+			"A":return [0,2,0] if high else [0,2]
+			"B":return [1,0,2,0] if high else [1,0,2]
+			"C":return [0,2,2,1] if high else [0,2,2]
+			"D":return [1,0,2,0] if high else [1,0,2]
+			"F":return ([1,1,0] if run.path=="B" else [0,2,2])
+			"G":return [1,0,3,2] if high else [1,0,3]
+			"H":return [4]
+	return [0]
 
 func enter(run):
+	zone=str(run.get("zone","reef"))
 	room=run.room
-	high=int(run.depth)>1
-	hp=int(run.hp)
+	run_depth=maxi(1,int(run.get("depth",1)))
+	high=run_depth>1
+	locked_slots.clear()
+	grafted_active=false
+	grafted_slot=-1
+	grafted_part=-1
+	grafted_shell=0
+	grafted_reclaimed=false
+	grafted_backfire_count=0
+	grafted_atk_cd=280
+	hijack_active=false
+	hijack_wind=0
+	hijack_reversed=false
+	hijack_reversed_count=0
+	boss_swap_kind="mech"
+	boss_swap_count=0
+	echo_mode=""
+	if zone=="endless":
+		echo_mode=["bell","furnace","spire"][(run_depth-1)%3]
+	hp=mini(max_hp,int(run.hp))
 	pressure=int(run.charge)
-	ward=float(run.ward)
-	creatures={"A":[0],"B":[1,0],"C":[0,2],"D":[0],"F":[1 if run.path=="B" else 2],"G":[0,3],"H":[4]}[room]
+	WardLayers.clear(ward_ledger)
+	if float(run.get("ward",0.0))>0.0:
+		add_ward(float(run.ward),"carry",0,0.0,false)
+	creatures=_spawn_formation(run)
+	wave_idx=1
+	pending_waves.clear()
+	if zone in ["furnace","spire","chamber","endless"] and room in ["F","G"]:
+		pending_waves.append([0,1,2] if room=="F" else [0,1,3,2])
+	wave_total=1+pending_waves.size()
+	if zone=="bell" or echo_mode=="bell":
+		bell_interval=450 if high else 500
+		next_bell=350 if high else 450
+		bell_chimes=0
+		bell_pulse_tick=-1000
+		next_pool=-1
+		next_tide=-1
+	elif zone=="furnace" or echo_mode=="furnace":
+		next_bell=-1
+		next_tide=-1
+		pool_interval=400 if high else 450
+		next_pool=350
+		pool_pulses=0
+		pool_ignitions=0
+	elif zone=="spire" or echo_mode=="spire":
+		next_bell=-1
+		next_pool=-1
+		tide_interval=480 if high else 550
+		next_tide=400
+		tide_pulses=0
+		tide_reversals=0
+		tide_break_armed=false
+	elif zone=="chamber":
+		bell_interval=520
+		next_bell=440
+		bell_chimes=0
+		bell_pulse_tick=-1000
+		next_pool=-1
+		tide_interval=600
+		next_tide=500
+		tide_pulses=0
+		tide_reversals=0
+		tide_break_armed=false
+	else:
+		next_bell=-1
+		next_pool=-1
+		next_tide=-1
+	boss_regen_tick=0
+	boss_regen_count=0
+	boss_cauterize_end=0
+	boss_bud_active=false
+	boss_bud_shell=0
+	boss_cauterize_count=0
+	boss_bud_breaks=0
 	if room=="D":
-		if run.path=="B":ward=10
-		else:poison=4
+		if zone=="bell":
+			if run.path=="B":
+				for s in 6:
+					if is_mech_slot(s):cd[s]=cd[s]/2
+			else:
+				poison=0
+		else:
+			if run.path=="B":add_ward(14.0,"well",0,0.0,false)
+			else:poison=4
 	if room=="H":side=int(run.side)
-	if room=="C":focus=1
 	first_repair=300 if high else 400
 	next_heal=first_repair
 	next_hit=470 if room=="H" else 350
-	for i in 2:
-		if i>=creatures.size():
-			targets[i]=unit(1)
-			targets[i].hp=0
-			targets[i].respawn=99999999
-			continue
-		var species=creatures[i]
-		var life=[248,330,235,400,1110][species]
-		if room=="G" and i==0:life=360
-		targets[i]=unit(roundi(life*(1.16 if high else 1.0)))
-		targets[i].shell=[24,42,22,30,78][species]
-		toughness.append(targets[i].shell)
+	boss_phase=1
+	boss_shock_cd=950 if high else 1100
+	boss_shock_wind=0
+	targets.clear()
+	toughness.clear()
+	for i in creatures.size():
+		var u=_make_enemy(creatures[i],i,false)
+		targets.append(u)
+		toughness.append(u.max_shell)
+	if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
+		var tr_rng=RandomNumberGenerator.new()
+		tr_rng.seed=int(run.get("seed",42))+room.unicode_at(0)*97+(2000 if high else 0)+run_depth*17
+		var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
+		var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
+		assign_enemy_traits(targets,tr_rng,max_t,per_u)
+	if room=="C":
+		for i in targets.size():
+			if creatures[i]==2:
+				focus=i
+				break
+	if zone=="bell" and room=="D" and run.path=="C":
+		for i in targets.size():
+			mark(i,false,3)
 	if run.cool.size()==6:
 		for i in 6:
-			if not effects.has(i) or effects[i].instinct!="irritable":cd[i]=int(run.cool[i])
+			if not effects.has(i) or effects[i].instinct!="irritable":
+				var c=int(run.cool[i])
+				if zone=="bell" and room=="D" and run.path=="B" and is_mech_slot(i):c=c/2
+				cd[i]=c
+
+func _advance_wave()->bool:
+	if pending_waves.is_empty():return false
+	var nxt:Array=pending_waves.pop_front()
+	wave_idx+=1
+	creatures=nxt.duplicate()
+	targets.clear()
+	toughness.clear()
+	for i in creatures.size():
+		var u=_make_enemy(creatures[i],i,false)
+		targets.append(u)
+		toughness.append(u.max_shell)
+	if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
+		var tr_rng=RandomNumberGenerator.new()
+		tr_rng.seed=42+wave_idx*313+room.unicode_at(0)*97+(2000 if high else 0)+run_depth*17
+		var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
+		var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
+		assign_enemy_traits(targets,tr_rng,max_t,per_u)
+	focus=0
+	announce("第 %d / %d 波增援入场！"%[wave_idx,wave_total])
+	return true
 
 func over():
-	return hp<=0 or (not active(0) and not active(1))
+	if hp<=0:return true
+	for i in targets.size():
+		if active(i):return false
+	return pending_waves.is_empty()
 
 func victim():
-	return focus if active(focus) else (0 if active(0) else 1)
+	if active(focus):return focus
+	for i in targets.size():
+		if active(i):return i
+	return 0
 
 func part_at(i):
-	return side if room=="H" else creatures[i]
+	return side if room=="H" and i==0 else creatures[i]
 
 func announce(s):
 	messages.push_front(s)
 	if messages.size()>3:messages.pop_back()
 	note("graft",0,0,0,s)
 
+func _has_front_guard()->bool:
+	for i in targets.size():
+		if active(i) and int(targets[i].get("row",0))==0 and targets[i].shell>0 and creatures[i] in [0,1]:
+			if (zone=="reef" and creatures[i]==1) or (zone=="bell" and creatures[i]==0):
+				return true
+	return false
+
+func _active_windups()->int:
+	var n=0
+	for i in targets.size():
+		if active(i) and int(targets[i].get("windup",0))>0:n+=1
+	return n
+
+func _summon_ally(species:int, label:String):
+	if targets.size()>=MAX_ENTITIES:return
+	var idx=targets.size()
+	creatures.append(species)
+	var u=_make_enemy(species,idx,true)
+	targets.append(u)
+	toughness.append(u.max_shell)
+	announce(label)
+
+func _interrupt_enemy(i:int):
+	if not active(i):return
+	var t=targets[i]
+	if int(t.get("windup",0))>0:
+		t.windup=0
+		t.windup_max=0
+		t.windup_kind=""
+		t.windup_label=""
+		note("interrupt",-1,i,0,species_name(creatures[i])+" · 蓄力打断")
+	if room=="H" and i==0 and boss_shock_wind>0:
+		boss_shock_wind=0
+		boss_shock_cd=1100
+		announce("循环破韧 · 打断首领震荡！")
+
+func _on_stasis_spasm(i:int):
+	if not active(i):return
+	var t=targets[i]
+	t.atk_cd=int(t.get("atk_cd",0))+120
+	t.sk_cd=int(t.get("sk_cd",0))+120
+	_interrupt_enemy(i)
+	if t.shell>0:
+		t.shell=maxi(0,t.shell-18)
+
 func hit(i,damage,src,ctx=null,force=0):
 	if not active(i):return
 	var foe=targets[i]
 	var before=foe.shell
+	var stage_before=int(foe.get("shell_stage",1))
 	if i==victim() and src>=0:force+=ceili(damage*.23)
-	if room=="H" and side==5 and foe.shell>0:damage*=.82
-	if room=="B" and i==1 and targets[0].shell>0:damage*=.5
+	# 首领左盾/胸甲未破减伤与拆后易伤
+	if room=="H" and i==0:
+		if zone=="reef" and 5 in torn:damage*=1.15
+		elif side==5 and foe.shell>0:damage*=.85
+		if zone=="bell" and 5 in torn:damage*=1.25
+	# 前排盾卫掩护后排（非贯穿/跳跃单体攻击减伤 30%）
+	if int(foe.get("row",0))==1 and foe.drag<=clock and _has_front_guard() and src not in [0,2,5]:
+		damage*=0.70
+	# 敌方特性：残甲蜕皮（首次破壳后获得 1 次 70% 减伤）
+	if int(foe.get("enemy_molt",0))>0 and src>=0:
+		foe.enemy_molt=0
+		damage*=0.30
+		note("enemy_molt",-1,i,0,"残甲蜕皮减伤 70%")
+	# 敌方特性：棘壳反震（甲壳未破前受直伤反弹，带 0.5s 内置冷却防多段微弹自爆）
+	var thorns_t=trait_tier(foe,"tr_thorns_shell")
+	if thorns_t>0 and foe.shell>0 and src>=0 and clock>=int(foe.get("thorns_cd",0)):
+		foe["thorns_cd"]=clock+50
+		take_player_damage(float(ENEMY_TRAITS["tr_thorns_shell"][1][thorns_t-1]),false,1.0,false)
 	super.hit(i,damage,src,ctx,force)
-	if foe.hp<=0:foe.respawn=99999999
+	if foe.hp<=0:
+		foe.respawn=99999999
+		# 敌方特性：亡语孢爆
+		var ds_t=trait_tier(foe,"tr_death_spore")
+		if ds_t>0:
+			take_player_damage(float(ENEMY_TRAITS["tr_death_spore"][1][ds_t-1]),false,1.0,false)
+			note("death_spore",-1,i,ds_t,"亡语孢爆！")
+		# 敌方特性：同群嗜血
+		for oi in targets.size():
+			if oi!=i and active(oi):
+				var bf_t=trait_tier(targets[oi],"tr_blood_frenzy")
+				if bf_t>0:targets[oi].frenzy_mul=minf(1.8,float(targets[oi].get("frenzy_mul",1.0))+float(ENEMY_TRAITS["tr_blood_frenzy"][1][bf_t-1]))
 	if before>0 and foe.shell==0:
-		var part=part_at(i)
-		torn.append(part)
-		umb_tags["break"]=true
-		if part==3 and clock<first_repair:special=true
-		grafts.append([part,maxi(clock+1,next_hit)])
-		announce("拆下"+LIMBS[part]+"  ·  "+("自动接驳" if assisted else "按 E 借招"))
+		_interrupt_enemy(i)
+		if zone in ["spire","chamber","endless"]:tide_break_armed=true
+		# 敌方特性：残甲蜕皮与肉芽再生
+		if trait_tier(foe,"tr_carapace_molt")>0 and stage_before==1:
+			foe.enemy_molt=1
+		var reg_t=trait_tier(foe,"tr_limb_regen")
+		if reg_t>0 and room!="H":
+			foe.trait_regen_cd=int(ENEMY_TRAITS["tr_limb_regen"][1][reg_t-1])
+		if stage_before==1:
+			var part=part_at(i)
+			if part not in torn:
+				torn.append(part)
+			umb_tags["break"]=true
+			# 破壳清敌盾
+			if float(foe.get("shield",0.0))>0.0:
+				foe.shield=0.0
+			if part==3 and clock<first_repair:special=true
+			var borrow_win=205 if gene_seeds.gland=="seed_ocular_node" else 180
+			grafts.append([part,maxi(clock+1,clock+borrow_win)])
+			announce("拆下"+limb_name(part)+"  ·  "+("自动接驳" if assisted else "按 E 借招"))
+			# 三/四层首领断肢触发【异化再生芽】读条（至多 2 次）
+			if zone in ["furnace","spire"] and room=="H" and i==0 and boss_regen_count<2 and not boss_bud_active and boss_regen_tick==0:
+				boss_regen_tick=1
+				announce("断口搏动 · 异化再生芽启动（灼烧焦封 / 孢蚀腐坏 / 麻痹抑长）")
+	if zone=="chamber" and room=="H" and i==0 and grafted_active and force>0 and active(0):
+		grafted_shell=maxi(0,grafted_shell-maxi(6,force))
+		if grafted_shell==0:
+			_reclaim_grafted_arm()
+	if zone=="chamber" and room=="H" and i==0 and hijack_active and before>0 and foe.shell==0 and active(0):
+		_reverse_surge()
+	# 击打三/四层首领已长成的「畸变再生芽」（薄壳高回报，不重复掉装备）
+	if zone in ["furnace","spire"] and room=="H" and i==0 and boss_bud_active and force>0 and active(0):
+		boss_bud_shell=maxi(0,boss_bud_shell-force)
+		if boss_bud_shell==0:
+			boss_bud_active=false
+			boss_bud_breaks+=1
+			announce("斩断畸变再生芽 · 破绽爆伤 160 + 全槽充能！")
+			var bud_dmg=mini(foe.hp,160)
+			foe.hp=maxi(0,foe.hp-160)
+			dealt+=bud_dmg
+			pulse.emit("damage",-1,0,160,"")
+			for s in 6:cd[s]=maxi(0,cd[s]-80)
+			if boss_regen_count<2 and active(0):
+				boss_regen_tick=1
 
 func mark(i,burn,amount):
 	super.mark(i,burn,amount)
 	if amount>0:umb_tags["burn" if burn else "bleed"]=true
+	# 高层灼烧触发焦封断口（≥6层火）
+	if burn and zone=="furnace" and room=="H" and i==0 and boss_regen_tick>0 and clock>=boss_cauterize_end:
+		if active(0) and int(targets[0].burn)>=6:
+			_cauterize_boss_stump()
+
+func _cauterize_boss_stump():
+	if boss_regen_tick<=0:return
+	boss_regen_tick=maxi(1,boss_regen_tick/2)
+	boss_cauterize_end=clock+400
+	boss_cauterize_count+=1
+	note("cauterize",2,0,boss_regen_tick,"灼烧焦封断口 · 烧毁50%再生并暂停4s！")
+	announce("焦封断口 · 再生读条减半并暂停！")
+
+func _is_backfire_weapon()->bool:
+	if grafted_slot<0:return false
+	if heart=="heart_frenzy":return true
+	if effects.has(grafted_slot):
+		var fv=str(effects[grafted_slot].get("faction_variant",""))
+		var br=str(effects[grafted_slot].get("branch",""))
+		if fv=="heretic_lab" or br=="pierce_burn_3":return true
+	if ids[grafted_slot]==0 and pressure>=50:return true
+	return false
+
+func _start_reverse_graft():
+	if grafted_active or grafted_reclaimed or not active(0):return
+	grafted_active=true
+	grafted_slot=0
+	grafted_part=ids[0]
+	grafted_shell=55
+	grafted_max_shell=55
+	grafted_atk_cd=240
+	locked_slots[0]=true
+	announce("二阶段 · 反向嫁接！造物主强夺主臂「%s」"% (["肉钻","血镰","锯盾","触手","锅炉","母巢","复眼","蜂巢","撞桩腿","蛙足"][grafted_part] if grafted_part>=0 and grafted_part<10 else "主臂"))
+	note("reverse_graft",-1,0,55,"反向嫁接 · 击破嫁接壳夺回主臂！")
+
+func _reclaim_grafted_arm():
+	if not grafted_active:return
+	grafted_active=false
+	grafted_reclaimed=true
+	locked_slots.erase(0)
+	cd[0]=0
+	mimic_stacks=mini(6,mimic_stacks+2)
+	grant_overclock(1.35,300,"夺回主臂 · 超频 1.35× + 拟态×%d"%mimic_stacks)
+	if active(0):
+		var sh_dmg=mini(targets[0].hp,220)
+		targets[0].hp=maxi(0,targets[0].hp-220)
+		dealt+=sh_dmg
+		pulse.emit("damage",-1,0,220,"")
+	announce("拆断嫁接壳 · 夺回主臂！爆伤 220 + 超频")
+	note("reclaim",0,0,220,"夺回主臂 · 爆伤 220")
+
+func _reverse_surge():
+	if not hijack_active or hijack_reversed:return
+	hijack_active=false
+	hijack_wind=0
+	hijack_reversed=true
+	hijack_reversed_count+=1
+	for k in ["bleed","blight","burn","fragile"]:
+		player_statuses[k]=0
+		player_statuses[k+"_end"]=0
+	add_ward(25.0,"reverse_surge",400,0.0,false)
+	if active(0):
+		var sg_dmg=mini(targets[0].hp,320)
+		targets[0].hp=maxi(0,targets[0].hp-320)
+		dealt+=sg_dmg
+		pulse.emit("damage",-1,0,320,"")
+	announce("信号倒灌成功！真伤 320 · 净化全部减益")
+	note("reverse_surge",2,0,320,"管路倒灌 · 真伤 320")
+
+func discharge():
+	var had_pressure=pressure>=33
+	super.discharge()
+	if not had_pressure:return
+	if zone=="chamber" and room=="H" and active(0):
+		if grafted_active:
+			grafted_shell=maxi(0,grafted_shell-28)
+			if grafted_shell==0:_reclaim_grafted_arm()
+		if hijack_active:
+			_reverse_surge()
+
+func boiler(ctx):
+	super.boiler(ctx)
+	if zone=="furnace" or echo_mode=="furnace":
+		# 灼烧引爆同步引燃地面沸腾血池！
+		pool_ignitions+=1
+		note("pool_burn",2,0,24,"引燃沸腾血池 · 全排爆伤 24")
+		for j in targets.size():
+			if active(j):hit(j,24,-1)
+		if room=="H" and boss_regen_tick>0:
+			_cauterize_boss_stump()
 
 func borrow():
 	if grafts.is_empty():return
@@ -95,81 +637,662 @@ func borrow():
 	var part=entry[0]
 	flash_part=part
 	flash_tick=clock
+	var bm=1.4 if neural_intercept_bonus else 1.0
+	neural_intercept_bonus=false
+	if heart=="heart_mimic":
+		mimic_stacks=mini(6,mimic_stacks+1)
+		grant_overclock(1.30,250,"幼神拟态心 · 借招超频 + 拟态×%d"%mimic_stacks)
+	if zone=="chamber" and room=="H":
+		if grafted_active:
+			grafted_shell=maxi(0,grafted_shell-22)
+			if grafted_shell==0:_reclaim_grafted_arm()
+		if hijack_active:
+			_reverse_surge()
+	if zone in ["chamber","endless"]:
+		match part:
+			0:
+				add_ward(28.0*bm,"borrow_chamber_wing",0,0.0,false)
+				announce(("炽光翼刃" if zone=="chamber" else "畸骨锋刃")+"  ·  护膜 +%d"%roundi(28.0*bm))
+			1:
+				for i in targets.size():
+					if active(i):
+						apply_status(i,"fragile",2)
+						hit(i,roundi(38*bm),-1)
+				announce(("黄金枢轮" if zone=="chamber" else "重铸甲壳")+"  ·  全场脆化 ×2 + 破甲")
+			2:
+				mimic_stacks=mini(6,mimic_stacks+1)
+				grant_overclock(1.30,260,"拟态反制 · 超频")
+				announce(("拟态残臂" if zone=="chamber" else "孢血腺囊")+"  ·  拟态×%d + 超频"%mimic_stacks)
+			3:
+				heal_player(18.0*bm)
+				for s in 6:cd[s]=maxi(0,cd[s]-120)
+				announce(("圣骸法印" if zone=="chamber" else "契约印记")+"  ·  回血 + 全槽 -1.2s")
+			4:
+				reversed_at=maxi(clock+80,entry[1])
+				announce(("自断武装反夺" if zone=="chamber" else "拟态巨臂反夺")+"  ·  逆转圣骸")
+			5:
+				add_ward(34.0*bm,"borrow_chamber_heart",0,0.0,false)
+				announce(("黄金律心" if zone=="chamber" else "深渊核")+"  ·  护膜 +%d"%roundi(34.0*bm))
+		return
+	if zone=="spire":
+		match part:
+			0:
+				add_ward(24.0*bm,"borrow_spire_shield",0,0.0,false)
+				announce("菌丝盾甲  ·  护膜 +%d"%roundi(24.0*bm))
+			1:
+				announce("深海电触  ·  全场麻痹 ×2 + 电击")
+				for i in targets.size():
+					if active(i):
+						apply_status(i,"stasis",2)
+						hit(i,roundi(32*bm),-1)
+			2:
+				add_ward(18.0*bm,"borrow_bone_staff",0,0.0,false)
+				announce("圣骨法杖  ·  圣膏护膜 + 审判烙印")
+				for i in targets.size():
+					if active(i):
+						apply_status(i,"brand_judge",1,350)
+						hit(i,roundi(28*bm),-1)
+			3:
+				heal_player(16.0*bm)
+				for s in 6:cd[s]=maxi(0,cd[s]-110)
+				announce("灵视菌囊  ·  回血 + 全槽 -1.1s")
+			4:
+				reversed_at=maxi(clock+80,entry[1])
+				announce("夺取千眼冠  ·  逆转灵视审判")
+			5:
+				add_ward(30.0*bm,"borrow_spore_lung",0,0.0,false)
+				announce("孢子肺  ·  护膜 +%d · 司祭破甲"%roundi(30.0*bm))
+		return
+	if zone=="furnace":
+		match part:
+			0:
+				add_frenzy(3)
+				announce("裂骨兽颚  ·  狂怒 +3 · 撕裂反击")
+				for i in targets.size():
+					if active(i):hit(i,34,-1)
+			1:
+				add_ward(20.0,"borrow_arc",0,0.0,false)
+				announce("血电臂刃  ·  护膜 +20 + 灼烧")
+				for i in targets.size():
+					if active(i):
+						mark(i,true,2)
+						hit(i,28,-1)
+			2:
+				announce("蛛皇步足  ·  全场孢蚀 ×2")
+				for i in targets.size():
+					if active(i):
+						apply_status(i,"blight",2)
+						hit(i,26,-1)
+			3:
+				heal_player(14)
+				for s in 6:cd[s]=maxi(0,cd[s]-100)
+				announce("心泵腺体  ·  回血 +14 · 全槽 -1.0s")
+			4:
+				reversed_at=maxi(clock+80,entry[1])
+				announce("夺取沸血泵臂  ·  反抽血脉")
+			5:
+				add_ward(28.0,"borrow_furnace_sac",0,0.0,false)
+				announce("焚炉心囊  ·  护膜 +28 · 圣母破甲")
+		return
+	if zone=="bell":
+		match part:
+			0:
+				add_ward(16.0,"borrow_gear_shield",0,0.0,false)
+				announce("齿轮盾  ·  护膜 +16")
+			1:
+				for i in targets.size():
+					if active(i):
+						targets[i].atk_cd=int(targets[i].get("atk_cd",0))+80
+						hit(i,32,-1)
+				for s in 6:
+					if is_mech_slot(s):cd[s]=maxi(0,cd[s]-100)
+				announce("发条撞锤  ·  震晕并加速机巧")
+			2:
+				heal_player(10)
+				announce("骨膜腐翼  ·  撕裂吸血 +10")
+				for i in targets.size():
+					if active(i):hit(i,26,-1)
+			3:
+				for s in 6:cd[s]=maxi(0,cd[s]-100)
+				grant_overclock(1.25,250,"调律钟芯 · 超频 1.25×")
+				announce("调律钟芯  ·  全槽 -1.0s + 超频")
+			4:
+				reversed_at=maxi(clock+80,entry[1])
+				announce("夺取肋骨钟槌  ·  继承节拍反打")
+			5:
+				add_ward(24.0,"borrow_chest_plate",0,0.0,false)
+				announce("发条胸甲  ·  护膜 +24 · 监工破甲")
+		return
 	if part==4:
-		reversed_at=entry[1]
+		reversed_at=maxi(clock+80,entry[1])
 		announce("夺钻成功  ·  继承蓄力")
 		return
 	match part:
-		1,3,5:
-			ward+=24 if part==5 else 10
-			announce(LIMBS[part]+"  ·  护膜生成")
+		1:
+			add_ward(14.0,"borrow_crab",0,0.0,false)
+			molt_stacks=mini(2,molt_stacks+1)
+			molted=molt_stacks>0
+			announce("蟹壳急接  ·  护膜 +14 + 蜕壳")
+		3:
+			add_ward(14.0,"borrow_gland",0,0.0,false)
+			announce("修复腺  ·  护膜 +14")
+		5:
+			add_ward(26.0,"borrow_saw_shield",0,0.0,false)
+			announce("锯盾急接  ·  铸铜护膜 +26")
+		2:
+			announce("毒囊反喷  ·  全场孢蚀 ×2")
+			for i in targets.size():
+				if active(i):
+					apply_status(i,"blight",2)
+					apply_status(i,"fragile",1)
+					hit(i,20,-1)
 		_:
-			announce(["逆斩","壳","毒液反喷","腺","逆转钻头"][part])
-			for i in creatures.size():
-				hit(i,94 if part==4 else 19,-1)
+			announce("螳臂逆斩  ·  双连反击")
+			for i in targets.size():
+				if active(i):
+					mark(i,false,2)
+					hit(i,24,-1)
+
+func _deliver_enemy_attack(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0):
+	if sample>=0:
+		if not multi_hit and molt_stacks>0:
+			molt_stacks-=1
+			molted=molt_stacks>0
+			announce("蜕壳卸力 · 减伤 75%")
+			return
+		if barrier!=null and clock<=shield_end:
+			_trigger_saw_counter()
+		return
+	var countered=false
+	if barrier!=null and clock<=shield_end:
+		countered=true
+		_trigger_saw_counter()
+	take_player_damage(raw_dmg,multi_hit,ward_mult,false)
+	molted=molt_stacks>0
+	if countered and hp<=0:return
+
+func _trigger_saw_counter():
+	var ctx=barrier.source
+	barrier=null
+	umb_tags["block"]=true
+	note("guard",1,0,0,"反锯")
+	var off_sub=str(effects[1].get("sub_action","")) if effects.has(1) else ""
+	if (sample==1 or off_sub=="molt_shell") and not special:
+		molt_stacks=mini(2,molt_stacks+1)
+		molted=true
+		special=true
+		announce("换壳闸盾  ·  留下蜕壳次挡")
+	if effects.has(1):arm_attack(1,ctx)
+	else:hit(victim(),12,1,ctx,6)
+	send_signal(ctx,1,0,150)
+
+func _start_windup(i:int, dur:int, kind:String, label:String):
+	var t=targets[i]
+	t.windup=dur
+	t.windup_max=dur
+	t.windup_kind=kind
+	t.windup_label=label
+	note("windup",-1,i,dur,label)
+
+func _resolve_enemy_skill(i:int):
+	var t=targets[i]
+	var kind=str(t.windup_kind)
+	t.windup=0
+	t.windup_max=0
+	t.windup_kind=""
+	t.windup_label=""
+	var scale_d=(1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)
+	match kind:
+		"double_slash":
+			# 血镰螳螂：2 段连斩（专破单次蜕壳）+ 挂 1 层流血
+			_deliver_enemy_attack(3.5*scale_d,true,1.0)
+			_deliver_enemy_attack(3.5*scale_d,true,1.0)
+			apply_player_status("bleed",1,450)
+		"crab_shell":
+			t.shield=90.0*(1.2 if high else 1.0)
+			t.shield_end=clock+420
+			note("enemy_shield",-1,i,roundi(t.shield),"清理蟹 · 蜕壳凝膜")
+		"toad_mist":
+			_deliver_enemy_attack(5.0*scale_d,false,1.0)
+			apply_player_status("blight",2,500)
+			note("blight",-1,i,2,"毒蟾 · 鼓囊腐雾")
+		"brood_hatch":
+			_summon_ally(0,"修复母虫 · 催卵吐虱")
+		"gear_shield":
+			for j in targets.size():
+				if active(j) and int(targets[j].get("row",0))==0:
+					targets[j].shield=maxf(float(targets[j].shield),100.0*(1.2 if high else 1.0))
+					targets[j].shield_end=clock+420
+			note("enemy_shield",-1,i,100,"齿轮盾卫 · 发条联盾")
+		"hammer_crush":
+			_deliver_enemy_attack(13.0*scale_d,false,1.5)
+			var best_s=0
+			for s in 6:
+				if cd[s]>0 and (cd[best_s]==0 or cd[s]<cd[best_s]):best_s=s
+			cd[best_s]+=60
+			note("crush",-1,i,13,"撞锤 · 裂膜重击")
+		"vulture_dive":
+			_deliver_enemy_attack(9.0*scale_d,false,1.0)
+			apply_player_status("bleed",2,450)
+			t.hp=mini(t.maximum,t.hp+roundi(t.maximum*0.06))
+		"tuner_pulse":
+			_deliver_enemy_attack(7.0*scale_d,false,1.0)
+			apply_player_status("fragile",2,350)
+		"warden_drill":
+			var dmg=(22.0 if boss_phase>=2 else 18.0)*scale_d
+			_deliver_enemy_attack(dmg,false,1.25)
+			apply_player_status("burn",2,400)
+			announce("司闸官 · 暴胀巨钻贯穿！")
+		"warden_shield":
+			t.shield=220.0*(1.25 if high else 1.0)
+			t.shield_end=clock+420
+			announce("司闸官 · 折跃闸盾护膜")
+		"overseer_hammer":
+			_deliver_enemy_attack(20.0*scale_d,false,1.2)
+			_trigger_bell_chime()
+			announce("钟楼监工 · 肋骨钟槌重砸")
+		"overseer_plate":
+			t.shield=260.0*(1.25 if high else 1.0)
+			t.shield_end=clock+420
+			announce("钟楼监工 · 发条胸甲过载")
+		"hound_bite":
+			_deliver_enemy_attack(10.0*scale_d,false,1.0)
+			apply_player_status("bleed",2,450)
+		"arc_blade":
+			_deliver_enemy_attack(13.0*scale_d,false,1.35)
+			apply_player_status("burn",1,400)
+		"spider_hatch":
+			_summon_ally(0,"蛛皇母机 · 熔丝产卵")
+		"pump_curse":
+			_deliver_enemy_attack(8.0*scale_d,false,1.0)
+			apply_player_status("fragile",1,350)
+		"mother_pump":
+			_deliver_enemy_attack(20.0*scale_d,false,1.15)
+			var bl_pen=maxf(0.4,1.0-0.12*int(t.get("blight",0)))
+			t.hp=mini(t.maximum,t.hp+roundi(120.0*bl_pen))
+			announce("泵房圣母 · 沸血泵臂抽血")
+		"mother_furnace":
+			_deliver_enemy_attack(18.0*scale_d,false,1.25)
+			apply_player_status("burn",2,400)
+			t.shield=280.0*(1.25 if high else 1.0)
+			t.shield_end=clock+420
+			announce("泵房圣母 · 焚炉心囊喷发")
+		"spire_guard":
+			t.shield=140.0*(1.25 if high else 1.0)
+			t.shield_end=clock+420
+			_deliver_enemy_attack(10.0*scale_d,false,1.0)
+		"abyss_shock":
+			_deliver_enemy_attack(12.0*scale_d,false,1.2)
+			var slow_s=0
+			for s in 6:
+				if cd[s]>0 and (cd[slow_s]==0 or cd[s]<cd[slow_s]):slow_s=s
+			cd[slow_s]+=75
+		"bone_rite":
+			_deliver_enemy_attack(11.0*scale_d,false,1.25)
+			apply_player_status("fragile",2,350)
+		"mycelium_link":
+			_deliver_enemy_attack(9.0*scale_d,false,1.0)
+			apply_player_status("blight",2,450)
+		"priest_eyes":
+			_deliver_enemy_attack(21.0*scale_d,false,1.2)
+			apply_player_status("fragile",2,400)
+			announce("盲眼司祭 · 千眼冠凝视审判")
+		"priest_lung":
+			_deliver_enemy_attack(16.0*scale_d,false,1.15)
+			apply_player_status("blight",2,450)
+			t.shield=300.0*(1.25 if high else 1.0)
+			t.shield_end=clock+420
+			announce("盲眼司祭 · 孢子肺腐雾弥漫")
+		"chamber_wing":
+			_deliver_enemy_attack(12.0*scale_d,true,1.1)
+			_deliver_enemy_attack(12.0*scale_d,true,1.1)
+		"chamber_gear":
+			t.shield=170.0*scale_d
+			t.shield_end=clock+420
+			_deliver_enemy_attack(13.0*scale_d,false,1.25)
+		"chamber_mimic":
+			_deliver_enemy_attack(11.0*scale_d,false,1.15)
+			apply_player_status("fragile",2,350)
+		"chamber_law":
+			_deliver_enemy_attack(10.0*scale_d,false,1.1)
+			apply_player_status("blight",2,420)
+		"creator_barrage":
+			var cdmg=(22.0 if boss_swap_kind=="bio" else (24.0 if boss_swap_kind=="sacred" else 20.0))*scale_d
+			_deliver_enemy_attack(cdmg,false,1.25)
+			apply_player_status("burn" if boss_swap_kind=="mech" else ("bleed" if boss_swap_kind=="bio" else "fragile"),2,400)
+			announce("半苏醒造物主 · %s武装斩击"%{"mech":"机巧","bio":"虫群","sacred":"圣骸"}[boss_swap_kind])
+		"creator_heart":
+			_deliver_enemy_attack(18.0*scale_d,false,1.2)
+			t.shield=340.0*scale_d
+			t.shield_end=clock+420
+			announce("半苏醒造物主 · 黄金律心护膜")
+
+func _trigger_bell_chime():
+	bell_chimes+=1
+	bell_pulse_tick=clock
+	var boosted=0
+	for s in 6:
+		if is_mech_slot(s) and cd[s]>0:
+			cd[s]=maxi(0,cd[s]-100)
+			boosted+=1
+	grant_overclock(1.20,200,"")
+	note("bell",-1,0,boosted,"肋骨钟响  ·  机巧 -1.0s + 超频")
+	# 敌方机巧单位同步受益
+	for i in targets.size():
+		if active(i) and creatures[i] in [0,1,4]:
+			targets[i].sk_cd=maxi(20,int(targets[i].get("sk_cd",0))-80)
+
+func _step_boss_mechanics():
+	if room!="H" or not active(0):return
+	var b=targets[0]
+	# 造物主心室 · 三阶段专属首领战（自断换装 → 反向嫁接 → 管路接管倒灌）
+	if zone=="chamber":
+		if boss_phase==1 and b.hp*100<=b.maximum*66:
+			boss_phase=2
+			b.phase=2
+			_start_reverse_graft()
+		elif boss_phase==2 and b.hp*100<=b.maximum*33:
+			boss_phase=3
+			b.phase=3
+			if grafted_active:_reclaim_grafted_arm()
+			hijack_active=true
+			hijack_wind=420
+			_summon_ally(2,"三阶段 · 造物主启动管路接管并唤出圣骸拟态体！")
+			note("hijack",-1,0,420,"管路接管中 · 放压/破韧/借招即可信号倒灌！")
+		if grafted_active:
+			grafted_atk_cd-=1
+			if grafted_atk_cd<=0:
+				grafted_atk_cd=260
+				if _is_backfire_weapon():
+					grafted_backfire_count+=1
+					var bf_dmg=115
+					b.hp=maxi(1,b.hp-bf_dmg)
+					dealt+=bf_dmg
+					apply_status(0,"burn",2)
+					apply_status(0,"fragile",1)
+					announce("嫁接反噬！造物主误装过热/渎神主臂自损 %d"%bf_dmg)
+					note("graft_backfire",0,0,bf_dmg,"嫁接反噬 · 自损 %d"%bf_dmg)
+					pulse.emit("damage",-1,0,bf_dmg,"")
+				else:
+					_deliver_enemy_attack(18.0*(1.15 if high else 1.0),false,1.2)
+					announce("造物主以你的主臂发动反击！")
+		if hijack_active and not hijack_reversed:
+			hijack_wind-=1
+			if hijack_wind<=0:
+				hijack_wind=550
+				_deliver_enemy_attack(22.0*(1.15 if high else 1.0),false,1.3)
+				for s in [0,2]:cd[s]+=100
+				announce("管路接管脉冲 · 冷却延迟 1.0s！（放压/破韧倒灌）")
+	# 半血二阶段转场（一至四层与无尽）
+	elif boss_phase==1 and b.hp*2<=b.maximum:
+		boss_phase=2
+		b.phase=2
+		if zone=="endless":
+			_summon_ally(2,"二阶段 · 深渊主宰唤出异化母体！")
+		elif zone=="spire":
+			tide_interval=400 if high else 440
+			_summon_ally(1,"二阶段 · 盲眼司祭唤出深海电母！")
+		elif zone=="furnace":
+			pool_interval=320 if high else 360
+			_summon_ally(0,"二阶段 · 泵房圣母唤出沸血猎犬！")
+		elif zone=="bell":
+			bell_interval=360 if high else 380
+			_summon_ally(3,"二阶段 · 监工召唤发条调律虫！")
+		else:
+			if 5 not in torn:
+				_summon_ally(1,"二阶段 · 司闸官呼唤清理蟹协防！")
+			else:
+				announce("二阶段 · 司闸官肉钻过热强化！")
+	# 三/四层首领「异化再生芽」推进与反制（孢蚀减速、灼烧焦封暂停、麻痹抑长）
+	if zone in ["furnace","spire"] and boss_regen_tick>0 and not boss_bud_active:
+		if clock>=boss_cauterize_end:
+			var bl_n=int(b.get("blight",0))
+			var regen_rate=maxf(0.4,1.0-0.12*float(bl_n))
+			if int(b.get("stasis",0))>0:regen_rate*=maxf(0.4,1.0-0.15*int(b.stasis))
+			var step_r=1 if (clock%10)<roundi(regen_rate*10.0) else 0
+			boss_regen_tick+=step_r
+			if boss_regen_tick>=boss_regen_max:
+				boss_regen_tick=0
+				boss_regen_count+=1
+				boss_bud_active=true
+				boss_bud_max_shell=24 if (bl_n>=3 or int(b.get("stasis",0))>=3) else 45
+				boss_bud_shell=boss_bud_max_shell
+				announce(("断口长出灵视菌芽" if zone=="spire" else "断口长出畸变沸血肉芽")+"（薄壳 %d · 斩断爆伤）！"%boss_bud_shell)
+	if zone in ["furnace","spire"] and boss_bud_active and clock%320==0:
+		_deliver_enemy_attack(9.0*(1.2 if high else 1.0),false,1.0)
+		apply_player_status("blight" if zone=="spire" else "burn",1,350)
+	# 本体循环震荡大招（可被二阶段循环破韧或麻痹打断）
+	var shock_disabled=(zone=="bell" and 4 in torn)
+	if not shock_disabled:
+		if boss_shock_wind>0:
+			boss_shock_wind-=1
+			if boss_shock_wind==0:
+				var sdmg=(16.0 if zone=="furnace" else (14.0 if zone=="bell" else 12.0))*(1.25 if high else 1.0)
+				_deliver_enemy_attack(sdmg,false,1.15)
+				if zone=="bell":
+					for s in [0,4]:cd[s]+=70
+					announce("失律钟鸣 · 延迟冷却！")
+				elif zone=="furnace":
+					apply_player_status("burn",2,400)
+					announce("熔炉沸血震荡！")
+				else:
+					apply_player_status("fragile",1,350)
+					announce("闸门泄压震荡！")
+				boss_shock_cd=950 if high else 1100
+		else:
+			boss_shock_cd-=1
+			if boss_shock_cd<=0 and _active_windups()<2:
+				boss_shock_wind=240
+				note("windup",-1,0,240,"失律钟鸣蓄力" if zone=="bell" else "闸门震荡蓄力")
 
 func enemy_step():
 	if over():return
+	var any_alive=false
+	for ti in targets.size():
+		if active(ti):
+			any_alive=true
+			break
+	if not any_alive:
+		if _advance_wave():return
+		return
+	if zone=="chamber" and room=="H" and active(0) and 4 in torn and boss_swap_count<2 and boss_phase==1:
+		boss_swap_count+=1
+		boss_swap_kind="bio" if boss_swap_kind=="mech" else "sacred"
+		torn.erase(4)
+		targets[0].shell=maxi(65,roundi(targets[0].max_shell*0.65))
+		announce("造物主自断换装 · 切换至「%s」武装！"%{"bio":"虫群","sacred":"圣骸"}[boss_swap_kind])
+	if (zone=="bell" or echo_mode=="bell" or zone=="chamber") and next_bell>=0 and clock>=next_bell:
+		next_bell+=bell_interval
+		var hammer_intact=room!="H" or zone!="bell" or (4 not in torn)
+		if hammer_intact:
+			_trigger_bell_chime()
+	if (zone=="furnace" or echo_mode=="furnace") and next_pool>=0 and clock>=next_pool:
+		next_pool+=pool_interval
+		pool_pulses+=1
+		if ids[2]==5 or ids[0]==1:
+			heal_player(5)
+			add_frenzy(1)
+			note("pool",-1,0,5,"沸腾血池 · 血肉吸收回血 +5 · 狂怒 +1")
+		else:
+			add_frenzy(1)
+			note("pool",-1,0,1,"沸腾血池脉动 · 狂怒 +1")
+	if (zone=="spire" or echo_mode=="spire" or zone=="chamber") and next_tide>=0 and clock>=next_tide:
+		next_tide+=tide_interval
+		tide_pulses+=1
+		if tide_break_armed:
+			tide_break_armed=false
+			tide_reversals+=1
+			player_statuses["blight"]=0
+			for ti in targets.size():
+				if active(ti):
+					apply_status(ti,"stasis",1)
+					hit(ti,22,-1)
+			note("tide",-1,0,22,"破拆逆转神经潮汐 · 净蚀并震荡敌排")
+		else:
+			apply_player_status("blight",1,350)
+			add_ward(10.0,"spire_tide",300,0.0,false)
+			note("tide",-1,0,10,"孢雾神经潮汐 · 护膜/圣膏充能 +10")
 	if poison>0 and clock%100==0:
 		poison-=1
-		hit(0,targets[0].maximum*.025,-1)
+		for i in targets.size():
+			if active(i):
+				apply_status(i,"blight",1)
+				hit(i,targets[i].maximum*.02,-1)
 	if not grafts.is_empty() and (assisted or clock>=grafts[0][1]):
 		if assisted:borrow()
 		else:grafts.pop_front()
 	if reversed_at>=0 and clock>=reversed_at:
 		reversed_at=-1
-		next_hit=clock+350
-		announce("逆转钻头  ·  贯穿反击")
-		note("blast",0,0,94,"逆转钻头")
-		hit(0,94,-1)
-	if room=="G" and clock>=next_heal:
-		next_heal+=400
-		if active(0) and active(1) and targets[1].shell>0 and targets[1].drag<=clock and targets[0].shell>0:
-			targets[0].shell=mini(toughness[0],targets[0].shell+16)
-			note("repair",1,0,16)
-			announce("母虫  ·  修复前排韧性")
-	if clock<next_hit or over():return
-	next_hit=clock+(350 if room=="H" else 390)
-	var dmg=(13 if room=="H" else (8 if room=="G" else 5))+(3 if high else 0)
-	if active(1) and creatures[1]==2 and targets[1].shell>0:dmg+=6
-	if room=="H" and 4 in torn:dmg-=3
-	# Every second ram shakes the pressure vessel even on a block.
-	counter+=1
-	if room=="H" and counter%2==0 and sample<0:
-		var shock=8 if high else 4
-		var cover=minf(ward,shock)
-		ward-=cover
-		var loss=ceili(shock-cover)
-		hp=maxi(0,hp-loss)
-		if loss>0:
-			note("wound",-1,0,loss)
-			announce("闸门震荡  ·  护膜可抵挡")
-		if hp<=0:return
-	if 0 in creatures and 0 in torn:dmg=maxi(1,dmg-1)
-	if molted:
-		molted=false
-		announce("蜕壳吸收  ·  伤害 0")
-		return
-	if barrier!=null and clock<=shield_end:
-		var ctx=barrier.source
-		barrier=null
-		umb_tags["block"]=true
-		note("guard",1,0,0,"反锯")
-		var off_sub=str(effects[1].get("sub_action","")) if effects.has(1) else ""
-		if (sample==1 or off_sub=="molt_shell") and not special:
-			molted=true
-			special=true
-			announce("换壳闸盾  ·  留下蜕壳")
-		if effects.has(1):arm_attack(1,ctx)
-		else:hit(victim(),12,1,ctx,6)
-		send_signal(ctx,1,0,150)
-		return
-	if sample>=0:dmg=0
-	var absorbed=minf(ward,dmg)
-	ward-=absorbed
-	var loss=ceili(dmg-absorbed)
-	hp=maxi(0,hp-loss)
-	if loss:note("wound",-1,0,loss)
+		var b_lbl="圣骸逆转  ·  造物主反噬" if zone=="chamber" else ("深渊反夺  ·  拟态重穿" if zone=="endless" else ("千眼灵视  ·  审判反穿" if zone=="spire" else ("沸血反抽  ·  泵臂贯穿" if zone=="furnace" else ("钟槌反震  ·  节拍逆转" if zone=="bell" else "逆转钻头  ·  贯穿反击"))))
+		var b_dmg=235 if zone in ["chamber","endless"] else (195 if zone=="spire" else (175 if zone=="furnace" else (145 if zone=="bell" else 125)))
+		announce(b_lbl)
+		note("blast",0,0,b_dmg,b_lbl)
+		hit(0,b_dmg,-1)
+	_step_boss_mechanics()
+	var scale_d=(1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.18 if high else 1.0)
+	var earliest_next=clock+9999
+	for i in targets.size():
+		if not active(i):continue
+		var t=targets[i]
+		var sp=creatures[i]
+		var stasis_n=int(t.get("stasis",0))
+		var fw_t=trait_tier(t,"tr_fast_windup")
+		var fw_bonus=float(ENEMY_TRAITS["tr_fast_windup"][1][fw_t-1]) if fw_t>0 else 0.0
+		var step_rate=roundi(100.0*maxf(0.5,1.0+fw_bonus-0.10*stasis_n))
+		t.rate_acc=int(t.get("rate_acc",0))+step_rate
+		var dec=int(t.rate_acc)/100
+		t.rate_acc=int(t.rate_acc)%100
+		if dec<=0:continue
+		# 敌方特性：共生护膜与非首领肉芽再生
+		var ls_t=trait_tier(t,"tr_link_shield")
+		if ls_t>0 and t.shell>0:
+			t.link_sh_cd=maxi(0,int(t.get("link_sh_cd",600))-dec)
+			if t.link_sh_cd==0:
+				t.link_sh_cd=600
+				var sh_pct=float(ENEMY_TRAITS["tr_link_shield"][1][ls_t-1])
+				for j in targets.size():
+					if active(j) and int(targets[j].get("row",0))==0:
+						targets[j].shield=maxf(float(targets[j].shield),float(targets[j].maximum)*sh_pct)
+						targets[j].shield_end=clock+400
+		if int(t.get("trait_regen_cd",0))>0 and t.shell==0:
+			var r_dec=0 if (t.burn>=3 or int(t.get("blight",0))>=3) else dec
+			t.trait_regen_cd=maxi(0,int(t.trait_regen_cd)-r_dec)
+			if t.trait_regen_cd==0:
+				t.shell=maxi(10,roundi(float(t.max_shell)*0.35))
+				note("poise_regen",-1,i,t.shell,"肉芽再生 · 恢复部分甲壳")
+		# 1. 处理蓄力中的招牌技
+		if int(t.get("windup",0))>0:
+			t.windup=maxi(0,int(t.windup)-dec)
+			if t.windup==0:
+				_resolve_enemy_skill(i)
+				if over():return
+			continue
+		# 2. 精英管路技（修复母虫 / 发条调律虫）
+		if sp==3 and t.shell>0 and t.drag<=clock:
+			t.pipe_cd=maxi(0,int(t.get("pipe_cd",0))-dec)
+			if t.pipe_cd==0:
+				t.pipe_cd=450 if high else 520
+				for j in targets.size():
+					if j!=i and active(j) and int(targets[j].get("row",0))==0:
+						var blight_pen=maxf(0.4,1.0-0.12*int(targets[j].get("blight",0)))
+						if targets[j].shell>0:
+							targets[j].shell=mini(int(targets[j].max_shell),targets[j].shell+roundi(16*blight_pen))
+						if zone=="furnace":
+							targets[j].hp=mini(targets[j].maximum,targets[j].hp+roundi(targets[j].maximum*0.07*blight_pen))
+						elif zone=="bell":
+							targets[j].atk_cd=maxi(15,int(targets[j].get("atk_cd",0))-45)
+							targets[j].sk_cd=maxi(20,int(targets[j].get("sk_cd",0))-60)
+						else:
+							targets[j].shield=maxf(float(targets[j].shield),70.0)
+							targets[j].shield_end=clock+350
+				note("repair",i,0,16)
+				announce("血泵司祭 · 心泵输血回韧" if zone=="furnace" else ("调律虫 · 修复并加速前排" if zone=="bell" else "母虫 · 血管输壳护盾"))
+		# 3. 招牌技冷却（绑定部位，拆断即永久失效；错峰并发上限 2）
+		var part_ok=t.shell>0 or int(t.get("shell_stage",1))==2
+		if room=="H" and i==0:
+			# 首领双臂独立冷却
+			if 4 not in torn:
+				t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
+				if t.sk_cd==0 and _active_windups()<2:
+					t.sk_cd=int(t.sk_max)
+					if zone in ["chamber","endless"]:_start_windup(i,230,"creator_barrage","造物主武装蓄力" if zone=="chamber" else "深渊巨臂蓄力")
+					elif zone=="spire":_start_windup(i,230,"priest_eyes","千眼冠凝视蓄力")
+					elif zone=="furnace":_start_windup(i,230,"mother_pump","沸血泵臂蓄力")
+					elif zone=="bell":_start_windup(i,240,"overseer_hammer","肋骨钟槌蓄力")
+					else:_start_windup(i,250,"warden_drill","暴胀巨钻蓄力")
+					continue
+			if 5 not in torn:
+				t.sk2_cd=maxi(0,int(t.get("sk2_cd",0))-dec)
+				if t.sk2_cd==0 and _active_windups()<2:
+					t.sk2_cd=760 if zone=="reef" else 820
+					if zone in ["chamber","endless"]:_start_windup(i,200,"creator_heart","黄金律心护膜" if zone=="chamber" else "深渊核过载")
+					elif zone=="spire":_start_windup(i,200,"priest_lung","孢子肺喷发蓄力")
+					elif zone=="furnace":_start_windup(i,200,"mother_furnace","焚炉心囊喷发")
+					elif zone=="bell":_start_windup(i,180,"overseer_plate","发条胸甲过载")
+					else:_start_windup(i,180,"warden_shield","折跃闸盾举盾")
+					continue
+		elif part_ok and not bool(t.get("summon",false)):
+			t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
+			if t.sk_cd==0 and _active_windups()<2:
+				t.sk_cd=int(t.sk_max)
+				if zone in ["chamber","endless"]:
+					match sp:
+						0:_start_windup(i,170,"chamber_wing","炽光翼刃" if zone=="chamber" else "畸骨锋刃")
+						1:_start_windup(i,190,"chamber_gear","黄金枢轮" if zone=="chamber" else "重铸甲壳")
+						2:_start_windup(i,190,"chamber_mimic","拟态破绽" if zone=="chamber" else "孢血溅射")
+						3:_start_windup(i,200,"chamber_law","圣骸律印" if zone=="chamber" else "契约审讯")
+				elif zone=="spire":
+					match sp:
+						0:_start_windup(i,170,"spire_guard","菌丝凝盾")
+						1:_start_windup(i,190,"abyss_shock","深海电触")
+						2:_start_windup(i,190,"bone_rite","圣骨审判")
+						3:_start_windup(i,200,"mycelium_link","神经腐雾")
+				elif zone=="furnace":
+					match sp:
+						0:_start_windup(i,170,"hound_bite","撕喉狂咬")
+						1:_start_windup(i,190,"arc_blade","高压血弧")
+						2:
+							if targets.size()<MAX_ENTITIES:_start_windup(i,200,"spider_hatch","熔丝产卵")
+						3:_start_windup(i,190,"pump_curse","血咒献祭")
+				elif zone=="reef":
+					match sp:
+						0:_start_windup(i,180,"double_slash","交叉双镰")
+						1:_start_windup(i,160,"crab_shell","蜕壳凝膜")
+						2:_start_windup(i,200,"toad_mist","鼓囊腐雾")
+						3:
+							if targets.size()<MAX_ENTITIES:_start_windup(i,210,"brood_hatch","催卵吐虱")
+				else:
+					match sp:
+						0:_start_windup(i,160,"gear_shield","发条联盾")
+						1:_start_windup(i,210,"hammer_crush","蓄压裂膜锤")
+						2:_start_windup(i,190,"vulture_dive","掠血俯冲")
+						3:_start_windup(i,190,"tuner_pulse","高频共振")
+				continue
+		# 4. 独立普攻节拍
+		t.atk_cd=maxi(0,int(t.get("atk_cd",0))-dec)
+		earliest_next=mini(earliest_next,clock+int(t.atk_cd))
+		if t.atk_cd==0:
+			t.atk_cd=int(t.atk_max)
+			if (zone=="bell" or zone=="furnace") and sp==2:
+				# 骨翼秃鹫 / 蛛皇母机：三段轻击（专破单次蜕壳）
+				for _k in 3:_deliver_enemy_attack((1.55 if zone=="furnace" else 1.35)*scale_d,true,1.0)
+			else:
+				var base_hit:float
+				if bool(t.get("summon",false)):base_hit=4.2 if zone in ["chamber","endless"] else (3.8 if zone=="spire" else (3.6 if zone=="furnace" else 3.0))
+				elif zone in ["chamber","endless"]:base_hit=[5.5,6.0,4.8,5.2,9.8][sp]
+				elif zone=="spire":base_hit=[5.0,5.6,4.4,4.8,9.2][sp]
+				elif zone=="furnace":base_hit=[4.6,5.2,4.0,4.5,8.8][sp]
+				elif zone=="bell":base_hit=[3.8,4.6,3.4,3.8,7.8][sp]
+				else:base_hit=[3.0,3.6,2.8,3.6,6.8][sp]
+				if sp in [0,1,2] and t.shell==0:base_hit*=0.72
+				var wc_t=trait_tier(t,"tr_ward_crush")
+				var wm=1.0+(float(ENEMY_TRAITS["tr_ward_crush"][1][wc_t-1]) if wc_t>0 else 0.0)
+				_deliver_enemy_attack(base_hit*scale_d*float(t.get("frenzy_mul",1.0)),false,wm)
+				var rs_t=trait_tier(t,"tr_rot_suppress")
+				if rs_t>0:apply_player_status("blight",int(ENEMY_TRAITS["tr_rot_suppress"][1][rs_t-1]),350)
+				if zone=="reef" and sp==2:apply_player_status("blight",1,400)
+			if over():return
+	next_hit=earliest_next
 
 func perform(slot,ctx,stored=0,joined=false):
 	super.perform(slot,ctx,stored,joined)
@@ -184,5 +1307,6 @@ func perform(slot,ctx,stored=0,joined=false):
 			announce("噬岩螺旋颚  ·  活吞吐骨炮")
 			hit(v,36,0)
 	if sample==2 and slot==5:
-		announce("落地  ·  腐蚀雾削弱目标")
+		announce("落地  ·  腐蚀雾施加孢蚀")
+		apply_status(victim(),"blight",2)
 		targets[victim()].weak=clock+330

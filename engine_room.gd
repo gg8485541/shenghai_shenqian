@@ -208,7 +208,9 @@ func receive(kind,src,dst,value,label):
 		events[k]=time
 		var where=point(dst)
 		var index=nums.size()%3
-		var item=[where+Vector2(-90+78*index,-98-32*index),"−"+str(value),accent if src>=0 else G,time,value>=32,value]
+		var offset=Vector2(-90+78*index,-98-32*index)
+		if d.targets.size()>=4:offset=Vector2(-50+46*index,12-12*index)
+		var item=[where+offset,"−"+str(value),accent if src>=0 else G,time,value>=32,value]
 		nums.append(item)
 		events[k+"idx"]=item
 		burst(where,10,col,305,.2)
@@ -436,13 +438,14 @@ func disc_body(shade):
 
 func cord(a,b,height,tint,width,energy):
 	var points=PackedVector2Array()
-	for j in 25:
-		var f=j/24.0
+	for j in 49:
+		var f=j/48.0
 		points.append(a.lerp(b,f)-Vector2(0,sin(f*PI)*height))
-	draw_polyline(points,I,width+5,true)
+	draw_polyline(points,I,width+3,true)
 	draw_polyline(points,tint,width,true)
+	if energy>=0:draw_polyline(points,tint.lightened(.52),1,true)
 	if energy>=0:
-		var bead=points[clampi(int(energy*24),0,24)]
+		var bead=a.lerp(b,energy)-Vector2(0,sin(energy*PI)*height)
 		glow(bead,34,Color(tint,.76))
 		disk(bead,5,P)
 
@@ -505,7 +508,8 @@ func draw_body():
 		"eggs":d.eggs, "rocket":flash("rocket",.55), "thrust":thrust,
 		"extension":450+extra*250+boom*365, "slash":slash,
 		"block":1.0 if blocking else flash("guard",.28),
-		"counter":flash("guard",.41), "grab":smoothstep(.1,.59,flash("use3",.56))
+		"counter":flash("guard",.41), "grab":smoothstep(.1,.59,flash("use3",.56)),
+		"gene_seeds":d.gene_seeds, "pustules":d.pustules
 	}
 	if d.clock<d.until:glow(hero-Vector2(0,139),276,Color(accent,.7))
 	var target=point(d.rear() if pose.grab>0 else d.victim())

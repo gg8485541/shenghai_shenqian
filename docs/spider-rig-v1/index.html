@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>炼血熔炉 · 震囊落虱</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--amber:#ffd28b;--cyan:#7fdfd6;--low:#adc4c4;--line:#314448}
+body{margin:0;background:radial-gradient(ellipse at 32% 0,#14383a,transparent 60%),#060f14;color:#f3eedf;font:15px/1.6 "Microsoft YaHei",sans-serif;min-height:100vh}
+main{width:min(96%,1750px,calc(128vh + 270px));margin:auto;padding:20px 0 40px}
+header,header div,.row,footer,nav,.line,.controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header div{gap:20px}
+h1,h2{margin:0;font:700 28px/1.4 SimSun,serif;letter-spacing:.1em}
+h2{font-size:23px}
+small,summary{color:var(--amber);letter-spacing:.14em}
+a{color:var(--amber);text-decoration:none}a:hover{text-decoration:underline}
+section{margin:18px auto 12px;display:grid;grid-template-columns:minmax(0,1fr) 300px;border:1px solid var(--line);background:#08161b}
+article{min-width:0;align-self:center}
+figure{position:relative;margin:0;line-height:0}
+canvas{width:100%;display:block;aspect-ratio:16/9}
+figure:fullscreen{display:grid;place-items:center;background:#010608}
+figure:fullscreen canvas{max-height:100vh;object-fit:contain}
+.check{background:repeating-conic-gradient(#223840 0 25%,#152930 0 50%) 50% / 24px 24px}
+#state{position:absolute;top:14px;left:15px;padding:4px 13px;background:#041118c9;color:var(--amber);border-left:2px solid var(--amber);font-size:14px;line-height:1.65}
+aside{display:flex;flex-direction:column;gap:14px;border-left:1px solid var(--line);padding:20px}
+nav{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+nav button:last-child{grid-column:span 2}
+button{font:inherit;background:#0e2429;color:#ebeee9;cursor:pointer;padding:8px;border:1px solid var(--line)}
+button:hover:not(:disabled),button[aria-pressed=true]{border-color:var(--amber);color:var(--amber);background:#302820}
+button:disabled{opacity:.43;cursor:default}
+p,footer,.time{color:var(--low);margin:0;font-size:14px}
+.row{border-top:1px solid var(--line);padding-top:12px;font-size:14px}
+strong{font-size:19px;color:var(--cyan);font-variant-numeric:tabular-nums}
+.line{margin-top:auto;gap:8px}
+aside .line button{flex:1;font-size:16px;font-weight:bold;color:#0d2124}
+.controls button{white-space:nowrap}
+#cut{background:var(--amber)}#vent{background:var(--cyan)}
+.time{padding:10px 18px 15px;background:#0a1c20;display:flex;align-items:center;gap:18px;line-height:1.6}
+output{font-variant-numeric:tabular-nums;min-width:64px;font-size:16px;color:var(--amber)}
+.track{position:relative;flex:1;margin:0 6px 17px}
+.track span{position:absolute;top:21px;transform:translateX(-50%);color:#e3b87b;white-space:nowrap;font-size:12px;pointer-events:none}
+.track span:nth-child(3){color:var(--cyan)}
+.track span:before{content:'';position:absolute;height:6px;bottom:103%;width:1px;background:currentColor;left:50%}
+input{width:100%;margin:0;height:18px;accent-color:var(--amber);cursor:ew-resize}
+.controls{justify-content:flex-start;gap:6px}
+.controls button{font-size:14px;padding:5px 12px}
+details{border-top:1px solid var(--line);margin-top:16px}
+summary{padding:15px 0;cursor:pointer}
+#parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:9px}
+#parts a{background:#0f2227;text-align:center;font-size:14px;padding-bottom:8px}
+#parts img{display:block;width:100%;height:136px;object-fit:contain;margin-bottom:5px}
+footer{margin-top:8px}
+@media(max-width:1000px){section{grid-template-columns:1fr}aside{padding:13px;gap:10px;border:0}aside small{display:none}nav{display:flex;flex-wrap:wrap}nav button{flex:auto;padding:6px}#info{min-height:0}}
+@media(max-width:620px){header div{gap:4px}h1{font-size:22px}main{padding-top:8px}#state{font-size:11px;top:5px;left:5px;padding:2px 6px}.time{padding:7px 6px 12px;gap:2px}output{font-size:13px;min-width:51px}.track span{font-size:10px}section{margin:10px 0}nav{gap:5px}nav button{font-size:13px}.controls button{padding:5px 8px}}
+</style>
+<main>
+<header><div><small>圣骸深潜　/　炼血熔炉</small><h1>蛛皇母机 · 震囊落虱</h1></div><a href="preview.mp4">观看 24 秒有声演示 ↗</a></header>
+<section>
+<article>
+<figure><canvas id="stage" width="1600" height="900" aria-label="蛛皇母机实时分件动画"></canvas><div id="state">载入部件…</div></figure>
+<div class="time"><output id="stamp">0.00 s</output><div class="track">
+<input aria-label="技能时间" id="seek" type="range" min="-0.75" max="5.25" step="0.005" value="-0.75">
+<span style="left:12.5%">双抖</span><span style="left:45.83%">落①</span><span style="left:53.33%">落②</span><span style="left:75.83%">咬①</span><span style="left:83.33%">咬②</span>
+</div></div>
+</article>
+<aside>
+<small>技能试演　/　第三层</small>
+<nav><button>完整追咬</button><button>提前拆足</button><button>中途拆足</button><button>放压清群</button><button>自由试招</button></nav>
+<p id="info"></p>
+<div class="row"><span>第 1 拨</span><strong id="one">囊内</strong></div>
+<div class="row"><span>第 2 拨</span><strong id="two">囊内</strong></div>
+<div class="row"><span>累计受到伤害</span><strong id="damage">0</strong></div>
+<div class="line"><button id="cut">拆足 D</button><button id="vent">放压 F</button></div>
+<p id="tip">按下任一动作可接手演示。</p>
+</aside>
+</section>
+<div class="line"><div class="controls"><button id="pause">暂停</button><button id="again">重播</button><button id="slow">慢放 ¼×</button><button id="step">下一帧</button><button id="sound">开启声音</button></div>
+<div class="controls"><button id="pins">关节点</button><button id="blank">透明底</button><button id="wide">全屏</button></div></div>
+<details><summary>15 张透明切片　·　点击查看原始 PNG</summary><div id="parts"></div></details>
+<footer><span>1–5 切换演示　·　空格暂停　·　R 重试　·　拖动时间轴检查动作</span><a href="notes.md">装配说明与生成记录 ↗</a></footer>
+</main>
+<script src="engine.js"></script><script src="sound.js"></script>
+<script>
+const $=q=>document.querySelector(q),menu=[...document.querySelectorAll('nav button')],stage=$('#stage'),g=stage.getContext('2d')
+const make=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h})
+const descriptions=['让两拨虫群通过。每拨四只，但只结算一次扑咬。','1.43 秒拆掉发亮的步足，两排腹囊都无法继续孵化。','2.24 秒拆足。第一拨已离囊，第二拨留在母机腹部。','3.04 秒放压，一次拦下两拨。试试提早到 2.20 秒会怎样。','D 拆足阻止后续产虫，F 放压清除已离囊的虫。每种动作可用一次。']
+const buttons=[...document.querySelectorAll('button')]
+let rig,index=0,t=-.75,plan=Spider.scenarios[0],paused=false,last=0,slow=false,blank=false,pins=false,ctx,sound=false
+const buffers={}
+function press(id,value){$('#'+id).setAttribute('aria-pressed',String(value))}
+function pause(v){paused=v;$('#pause').textContent=v?'继续':'暂停';press('pause',v)}
+function play(type){
+ if(!sound)return
+ if(!buffers[type]){let buf=BroodSound.synth(type),clip=ctx.createBuffer(1,buf.length,BroodSound.rate);clip.getChannelData(0).set(buf);buffers[type]=clip}
+ let src=ctx.createBufferSource();src.buffer=buffers[type];src.connect(ctx.destination);src.start()
+}
+function put(id,value){const el=$('#'+id);if(el.textContent!==String(value))el.textContent=value}
+function draw(){
+ if(!rig)return
+ const st=rig.paint(g,t,plan,{pins,blank})
+ put('state',st.label);put('stamp',t.toFixed(2)+' s');$('#seek').value=t
+ put('damage',st.damage);$('#damage').style.color=st.damage?'#ff9e77':''
+ for(const [i,q] of st.groups.entries()){
+  put(i?'two':'one',q.hit?'已命中':q.swept?'已清除':q.issued?q.age<.25?'下坠':q.age<1.45?'奔袭':'扑咬':st.broken?'已阻止':'囊内')
+ }
+ $('#cut').disabled=st.broken;$('#vent').disabled=st.vented
+ put('tip',index!==4?'按下任一动作可接手演示。':t>=5.25?'试招结束，按 R 重新开始。':st.broken&&st.vented?'本轮动作已用完。':'暂停时也可以操作，按空格继续。')
+}
+function select(n,reset=true){
+ index=n
+ if(reset){plan={...Spider.scenarios[n]};t=-.75;pause(false)}
+ menu.forEach((b,i)=>b.setAttribute('aria-pressed',String(n===i)))
+ put('info',descriptions[n]);draw()
+}
+function act(k){
+ if(!rig||plan[k]<=t)return
+ plan={cut:plan.cut<=t?plan.cut:Infinity,vent:plan.vent<=t?plan.vent:Infinity,[k]:t}
+ select(4,false);play(k)
+}
+menu.forEach((b,i)=>b.onclick=()=>select(i))
+$('#cut').onclick=()=>act('cut');$('#vent').onclick=()=>act('vent')
+$('#pause').onclick=()=>{if(t>=5.25)select(index);else pause(!paused)}
+$('#again').onclick=()=>select(index)
+$('#step').onclick=()=>{pause(true);t=Math.min(5.25,t+.025);draw()}
+$('#slow').onclick=()=>{slow=!slow;press('slow',slow)}
+$('#sound').onclick=()=>{
+ if(!ctx)ctx=new AudioContext()
+ sound=!sound;press('sound',sound);$('#sound').textContent=sound?'关闭声音':'开启声音'
+ if(sound){ctx.resume();play('tick')}else ctx.suspend()
+}
+$('#seek').oninput=e=>{pause(true);t=+e.target.value;draw()}
+$('#blank').onclick=()=>{blank=!blank;press('blank',blank);stage.classList.toggle('check',blank);draw()}
+$('#pins').onclick=()=>{pins=!pins;press('pins',pins);draw()}
+$('#wide').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('figure').requestFullscreen()}
+document.addEventListener('keydown',e=>{
+ if(!rig||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return
+ let key=e.key.toLowerCase()
+ if(/^[1-5]$/.test(key))select(+key-1)
+ const id=({' ':'pause',d:'cut',f:'vent',r:'again'})[key]
+ if(id){e.preventDefault();$('#'+id).click()}
+})
+function tick(ts){
+ if(!paused){
+  let prev=t;t+=last?Math.min(.09,(ts-last)/1000)*(slow?.25:1):0
+  if(sound)for(let [at,type] of BroodSound.cues(plan))if(prev<at&&at<=t)play(type)
+  if(t>=5.25){if(index===4){t=5.25;pause(true)}else select((index+1)%4)}
+  draw()
+ }
+ last=ts;requestAnimationFrame(tick)
+}
+for(const [key,[file,label]] of Object.entries(Spider.regions)){
+ const link=document.createElement('a');link.href='parts/'+key+'.png';link.target='_blank';link.rel='noopener'
+ const img=new Image();img.src=link.href;img.alt=label;img.className='check'
+ link.append(img,label);$('#parts').append(link)
+}
+buttons.forEach(b=>b.disabled=true)
+Promise.all(Spider.images.map(async k=>{const im=new Image();im.src='art/'+k+'.png';await im.decode();return [k,im]})).then(list=>{
+ rig=Spider.create(Object.fromEntries(list),make)
+ buttons.forEach(b=>b.disabled=false);select(0);requestAnimationFrame(tick)
+}).catch(e=>{put('state','载入失败，请解压完整目录再打开');console.error(e)})
+</script></html>
