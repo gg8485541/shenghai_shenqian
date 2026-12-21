@@ -175,6 +175,17 @@ func fight():
 	show_page("fight")
 
 func receive(kind,src,dst,value,label):
+	if kind=="windup":
+		var tr=d.warning_tier(dst) if (d!=null and dst>=0) else "boss"
+		var hi_b=d!=null and d.has_boss_windup()
+		var hi_e=d!=null and d.has_elite_windup()
+		if tr=="boss":
+			sound.play("reverse",-4.0,0.85)
+		elif tr=="elite":
+			sound.play("pin",-11.0 if hi_b else -6.0,1.0)
+		else:
+			sound.play("click",-18.0 if (hi_b or hi_e) else -11.0,1.1)
+		return
 	if kind=="bell":
 		callout(label,3)
 		sound.play("bell",-8)
@@ -337,8 +348,13 @@ func act(key):
 				if d.room=="H":
 					if d.torn.is_empty():d.side=9-d.side
 				else:
-					if d.active(1-d.focus):d.focus=1-d.focus
-					d.manual_focus=true
+					var n_t=d.targets.size()
+					if n_t>0:
+						for step in range(1,n_t+1):
+							var cand=(d.focus+step)%n_t
+							if d.active(cand):
+								d.lock_target(cand)
+								break
 			"borrow":d.borrow()
 			"release":d.discharge()
 
@@ -354,12 +370,14 @@ func _input(event):
 			if pos.distance_to(point(0))<230:d.side=4 if pos.x<1030 else 5
 		if page=="fight" and not paused and ended<0 and d.room!="H":
 			var nearest=135.0
-			for i in d.creatures.size():
+			var picked=-1
+			for i in d.targets.size():
 				var dist=pos.distance_to(point(i))
 				if d.active(i) and dist<nearest:
 					nearest=dist
-					d.focus=i
-					d.manual_focus=true
+					picked=i
+			if picked>=0:
+				d.lock_target(picked)
 	if event is InputEventKey and event.pressed and not event.echo:
 		if page=="fight":
 			if paused:
@@ -542,19 +560,42 @@ func draw_enemy_overhead(i:int, p:Vector2):
 	if d.creatures.size()<4:y-=15
 	var locked_on=d.victim()==i
 	var color=H if locked_on else P
-	var charging=t.windup>0 and t.windup_max>0
+	var tier=d.warning_tier(i)
+	var has_b=d.has_boss_windup()
+	var has_e=d.has_elite_windup()
+	var charging=t.windup>0 and t.windup_max>0 and str(t.get("windup_kind",""))!="combo_member"
 	var label=t.windup_label if charging else d.species_name(d.creatures[i])
-	var rim=EMBER if charging else (G if locked_on else M)
+	var rim=G if locked_on else M
+	if charging:
+		rim=R if tier=="boss" else (EMBER if tier=="elite" else Color("d8a85c"))
 	cut(x-7,y-26,w+14,46,Color("081215ee"),rim,6)
-	txt(label,p.x,y-7,15,EMBER if charging else color,1)
+	txt(label,p.x,y-7,15,(R if tier=="boss" else (EMBER if tier=="elite" else Color("f2ca7e"))) if charging else color,1)
 	meter(x,y,w,7,float(t.hp)/maxf(1,t.maximum),R)
 	if t.get("shield",0)>0:
 		meter(x,y+8,w,3,float(t.shield)/maxf(1,t.maximum*.4),A)
 	_shell_bar(t,x,y+11,w,4 if d.creatures[i]==3 else 3)
 	if charging:
-		meter(x,y-33,w,6,1.0-float(t.windup)/t.windup_max,EMBER)
-		var edge=x+w*(1.0-float(t.windup)/t.windup_max)
-		glow(Vector2(edge,y-30),19,Color("ffb038ab"))
+		var prog=1.0-float(t.windup)/t.windup_max
+		if tier=="boss":
+			# 首领：独立猩红读条
+			meter(x-6,y-36,w+12,8,prog,R)
+			var edge=x-6+(w+12)*prog
+			glow(Vector2(edge,y-32),24,Color("ff4444cc"))
+		elif tier=="elite":
+			# 精英：橙色局部进度条，首领读条时收回到怪物身边保持可读
+			var bar_y=y-31 if has_b else y-35
+			var bar_h=5 if has_b else 7
+			meter(x,bar_y,w,bar_h,prog,EMBER)
+			txt("%.1fs"%(t.windup*.01),x+w+8,bar_y+6,13,EMBER)
+			if not has_b:
+				var edge=x+w*prog
+				glow(Vector2(edge,bar_y+3),19,Color("ffb038ab"))
+		else:
+			# 普通怪：保留方向和锁定轮廓，遇更高优先级压低亮度
+			var dim=0.45 if (has_b or has_e) else 0.90
+			meter(x+14,y-31,w-28,4,prog,Color(EMBER,dim))
+			if not (has_b or has_e):
+				glow(Vector2(x+14+(w-28)*prog,y-29),12,Color("ffb03888"))
 
 func draw_bell_pendulum():
 	var phase=float(d.clock)/maxf(1,d.bell_interval)
@@ -946,15 +987,35 @@ func reef_hud():
 	btn("release",19,746,201,63,"空格  放压",H)
 	btn("borrow",1384,746,194,63,"E  借招",A if d.grafts.size() else MUTED)
 	if d.reversed_at<0:
-		var danger=d.next_hit-d.clock
-		var warning="来袭  "
-		for i in d.targets.size():
-			var left=int(d.targets[i].get("windup",0))
-			if d.active(i) and left>0 and left<danger:danger=left
-		if d.boss_shock_wind>0 and d.boss_shock_wind<=danger:
-			danger=d.boss_shock_wind
-			warning="震荡  "
-		if danger<9999:txt(warning+"%.1f 秒"%maxf(0,danger*.01),548,183,19,R,1)
+		var warns:Array=d.active_warnings()
+		var boss_w=null
+		for wi in warns:
+			if wi.tier=="boss":
+				boss_w=wi
+				break
+		if boss_w!=null:
+			# 14 号规则：首领独立猩红预警条 + 反制提示，保持最高优先级
+			var bp=1.0-float(boss_w.remaining)/maxf(1.0,float(boss_w.duration))
+			cut(490,158,620,40,Color("1a0709ee"),R,8)
+			meter(504,185,592,7,bp,R)
+			txt("【首领】"+str(boss_w.label)+"  %.1fs · 破韧/拆部位打断"%(boss_w.remaining*.01),800,178,17,Color("ff7070"),1)
+		else:
+			var danger=d.next_hit-d.clock
+			var warning="来袭  "
+			if not warns.is_empty():
+				var top_w:Dictionary=warns[0]
+				if int(top_w.remaining)<danger:
+					danger=int(top_w.remaining)
+					warning=("精英·" if top_w.tier=="elite" else "")+str(top_w.label)+"  "
+			if danger<9999:txt(warning+"%.1f 秒"%maxf(0,danger*.01),548,183,19,EMBER if not warns.is_empty() and warns[0].tier=="elite" else R,1)
+		# 有意设计的合击：在参与者之间画连线并标明可阻止目标
+		for cl in d.combo_links:
+			var ms:Array=cl.get("members",[])
+			for k in range(1,ms.size()):
+				var p0=point(int(ms[0]))
+				var p1=point(int(ms[k]))
+				ln(p0,p1,Color(R,0.72),3.0)
+				glow((p0+p1)*0.5,20,Color(R,0.4))
 	if not d.grafts.is_empty() and not d.assisted:txt("按 E 夺招  %.1f 秒"%((d.grafts[0][1]-d.clock)*.01),800,651,24,H,1)
 	if d.room=="G":
 		for ei in d.creatures.size():

@@ -31,6 +31,14 @@ const ENEMY_TRAITS={
 }
 const MAX_ENTITIES=6
 const ENCOUNTER_VERSION=2
+const HIGH_WINDUP_GAP_MIN=30
+const HIGH_WINDUP_GAP_MAX=50
+const HIGH_WINDUP_GAP=40
+const LIGHT_SUPPORT_SKILLS=[
+	"crab_shell","gear_shield","brood_hatch","spider_hatch",
+	"warden_shield","overseer_plate","spire_guard","mother_furnace",
+	"priest_lung","creator_heart"
+]
 const ZONE_PARTS={
 	"reef":[1,2,9,3,0,2],
 	"bell":[2,0,7,4,8,6],
@@ -92,6 +100,12 @@ var umb_tags={}
 var boss_phase=1
 var boss_shock_cd=900
 var boss_shock_wind=0
+var boss_shock_max=240
+var boss_shock_hit_at=0
+var locked_origin_uid=""
+var locked_origin_socket=""
+var locked_host_uid=""
+var combo_links=[] # [{"group":id,"leader":idx,"members":[idx...],"cancel_uid":uid,"label":str}]
 # --- Phase C2：三层炼血熔炉、2 波连续房、沸腾血池与首领「异化再生芽」 ---
 var wave_idx=1
 var wave_total=1
@@ -269,6 +283,11 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 	u.windup_max=0
 	u.windup_kind=""
 	u.windup_label=""
+	u.windup_hit_at=0
+	u.windup_tier="normal"
+	u.windup_heavy=false
+	u.combo_group=""
+	u.combo_cancel_uid=""
 	u.rate_acc=0
 	u.phase=1
 	return u
@@ -330,6 +349,8 @@ func transfer_limb(src_idx:int, dst_idx:int, new_socket_id:String="shoulder_sock
 	var moved:Dictionary=src_limbs.pop_front().duplicate(true)
 	if bool(moved.get("broken",false)):return false
 	# 14 号规则：移植只改当前宿主和插槽，原始 uid / origin_socket / reward_eligible 保持不变；被吞噬不记击杀
+	var prev_origin=str(moved.get("origin_uid",""))
+	var prev_sock=str(moved.get("origin_socket",""))
 	moved["socket_id"]=new_socket_id if new_socket_id!="" else str(moved.get("socket_id",""))
 	moved["grafted"]=true
 	moved["host_species"]=int(dst.get("species",0))
@@ -341,6 +362,12 @@ func transfer_limb(src_idx:int, dst_idx:int, new_socket_id:String="shoulder_sock
 	src["killed"]=false
 	src["hp"]=0
 	src["respawn"]=99999999
+	# 14 号规则：若玩家原本锁定该供体或该部件，锁定自动随部位转移到新宿主
+	if (locked_origin_uid!="" and locked_origin_uid==prev_origin) or focus==src_idx:
+		locked_origin_uid=prev_origin
+		locked_origin_socket=prev_sock
+		locked_host_uid=str(dst.get("uid",""))
+		focus=dst_idx
 	return true
 
 func _spawn_formation(run)->Array:
@@ -400,6 +427,11 @@ func enter(run):
 	summon_serial=0
 	wave_records.clear()
 	broken_limbs.clear()
+	locked_origin_uid=""
+	locked_origin_socket=""
+	locked_host_uid=""
+	combo_links.clear()
+	boss_shock_hit_at=0
 	high=run_depth>1
 	locked_slots.clear()
 	grafted_active=false
@@ -546,10 +578,80 @@ func over():
 		if active(i):return false
 	return pending_waves.is_empty()
 
-func victim():
-	if active(focus):return focus
+func lock_target(idx:int):
+	if idx<0 or idx>=targets.size() or not active(idx):return
+	focus=idx
+	manual_focus=true
+	var t=targets[idx]
+	locked_host_uid=str(t.get("uid",""))
+	var limbs:Array=t.get("limbs",[])
+	for l in limbs:
+		if not bool(l.get("broken",false)):
+			locked_origin_uid=str(l.get("origin_uid",""))
+			locked_origin_socket=str(l.get("origin_socket",""))
+			return
+	if not limbs.is_empty():
+		locked_origin_uid=str(limbs[0].get("origin_uid",""))
+		locked_origin_socket=str(limbs[0].get("origin_socket",""))
+	else:
+		locked_origin_uid=""
+		locked_origin_socket=""
+
+func lock_limb(origin_uid:String, origin_socket:String="")->bool:
+	if origin_uid=="":return false
 	for i in targets.size():
-		if active(i):return i
+		if not active(i):continue
+		for l in targets[i].get("limbs",[]):
+			if str(l.get("origin_uid",""))==origin_uid and (origin_socket=="" or str(l.get("origin_socket",""))==origin_socket):
+				locked_origin_uid=origin_uid
+				locked_origin_socket=origin_socket
+				locked_host_uid=str(targets[i].get("uid",""))
+				focus=i
+				manual_focus=true
+				return true
+	return false
+
+func victim():
+	# 1. 自动攻击跟随锁定部件（随宿主移动/转移）
+	if locked_origin_uid!="":
+		for i in targets.size():
+			if not active(i):continue
+			for l in targets[i].get("limbs",[]):
+				if str(l.get("origin_uid",""))==locked_origin_uid and (locked_origin_socket=="" or str(l.get("origin_socket",""))==locked_origin_socket) and not bool(l.get("broken",false)):
+					focus=i
+					return i
+		# 2. 锁定部件彻底消失后，优先回到原宿主的存活未破拆部位
+		if locked_host_uid!="":
+			for i in targets.size():
+				if not active(i):continue
+				if str(targets[i].get("uid",""))==locked_host_uid:
+					for l in targets[i].get("limbs",[]):
+						if not bool(l.get("broken",false)):
+							locked_origin_uid=str(l.get("origin_uid",""))
+							locked_origin_socket=str(l.get("origin_socket",""))
+							focus=i
+							return i
+					focus=i
+					return i
+		# 原宿主也不再存活，清空旧部件锁并转向下一个威胁
+		locked_origin_uid=""
+		locked_origin_socket=""
+		locked_host_uid=""
+	if active(focus):return focus
+	# 3. 优先选择下一个高危威胁（首领 > 精英 > 蓄力中 > 首个存活）
+	var best_i=-1
+	var best_score=-1
+	for i in targets.size():
+		if not active(i):continue
+		var t=targets[i]
+		var tr=warning_tier(i)
+		var sc=(30 if tr=="boss" else (20 if tr=="elite" else 10))+(5 if int(t.get("windup",0))>0 else 0)
+		if sc>best_score:
+			best_score=sc
+			best_i=i
+	if best_i>=0:
+		focus=best_i
+		return best_i
 	return 0
 
 func part_at(i):
@@ -566,6 +668,159 @@ func _has_front_guard()->bool:
 			if (zone=="reef" and creatures[i]==1) or (zone=="bell" and creatures[i]==0):
 				return true
 	return false
+
+func warning_tier(i:int)->String:
+	if i<0 or i>=targets.size():return "normal"
+	var t=targets[i]
+	if bool(t.get("summon",false)):return "normal"
+	var sp=int(t.get("species",0))
+	if room=="H" and sp==4:return "boss"
+	if sp==3:return "elite"
+	return "normal"
+
+func is_heavy_skill(kind:String)->bool:
+	return kind!="" and kind not in LIGHT_SUPPORT_SKILLS
+
+func _tier_rank(tier:String)->int:
+	return 3 if tier=="boss" else (2 if tier=="elite" else 1)
+
+func _collect_heavy_hit_ticks(exclude_idx:int=-1, exclude_combo:String="")->Array:
+	var ticks=[]
+	for j in targets.size():
+		if j==exclude_idx or not active(j):continue
+		var tj=targets[j]
+		var w=int(tj.get("windup",0))
+		if w<=0:continue
+		if not is_heavy_skill(str(tj.get("windup_kind",""))):continue
+		var cg=str(tj.get("combo_group",""))
+		if exclude_combo!="" and cg==exclude_combo:continue
+		ticks.append(int(tj.get("windup_hit_at",clock+w)))
+	if boss_shock_wind>0:
+		ticks.append(boss_shock_hit_at if boss_shock_hit_at>0 else clock+boss_shock_wind)
+	ticks.sort()
+	return ticks
+
+func _schedule_windup_dur(base_dur:int, tier:String, kind:String, idx:int=-1, combo_group:String="")->int:
+	if not is_heavy_skill(kind):return base_dur
+	var existing=_collect_heavy_hit_ticks(idx,combo_group)
+	if existing.is_empty():return base_dur
+	var hit_at=clock+base_dur
+	if tier=="boss":
+		# 14 号规则：优先保留首领节拍；不加速已显示倒计时，仅将非首领冲突新招往后推
+		return base_dur
+	# 若与任意独立高伤招式命中时刻过于接近（<0.30s），延后到相隔 0.40s（0.3–0.5s 区间）
+	var changed=true
+	var guard=0
+	while changed and guard<12:
+		changed=false
+		guard+=1
+		for h in existing:
+			if absi(hit_at-int(h))<HIGH_WINDUP_GAP_MIN:
+				hit_at=int(h)+HIGH_WINDUP_GAP
+				changed=true
+	return maxi(base_dur,hit_at-clock)
+
+func has_boss_windup()->bool:
+	if boss_shock_wind>0:return true
+	for i in targets.size():
+		if active(i) and int(targets[i].get("windup",0))>0 and warning_tier(i)=="boss":
+			return true
+	return false
+
+func has_elite_windup()->bool:
+	for i in targets.size():
+		if active(i) and int(targets[i].get("windup",0))>0 and warning_tier(i)=="elite":
+			return true
+	return false
+
+func active_warnings()->Array:
+	var has_b=has_boss_windup()
+	var has_e=has_elite_windup()
+	var out=[]
+	for i in targets.size():
+		if not active(i):continue
+		var t=targets[i]
+		var w=int(t.get("windup",0))
+		if w<=0:continue
+		var tr=warning_tier(i)
+		var suppressed=(tr=="normal" and (has_b or has_e)) or (tr=="elite" and has_b)
+		out.append({
+			"idx":i,
+			"uid":str(t.get("uid","")),
+			"tier":tr,
+			"label":str(t.get("windup_label","")),
+			"kind":str(t.get("windup_kind","")),
+			"remaining":w,
+			"duration":maxi(1,int(t.get("windup_max",w))),
+			"hit_at":int(t.get("windup_hit_at",clock+w)),
+			"heavy":bool(t.get("windup_heavy",is_heavy_skill(str(t.get("windup_kind",""))))),
+			"suppressed":suppressed,
+			"dim_fx":tr=="normal" and (has_b or has_e),
+			"compact":tr=="elite" and has_b,
+			"combo_group":str(t.get("combo_group","")),
+			"combo_cancel_uid":str(t.get("combo_cancel_uid","")),
+		})
+	if boss_shock_wind>0:
+		out.append({
+			"idx":0,
+			"uid":str(targets[0].get("uid","")) if not targets.is_empty() else "",
+			"tier":"boss",
+			"label":"失律钟鸣蓄力" if zone=="bell" else "闸门震荡蓄力",
+			"kind":"boss_shock",
+			"remaining":boss_shock_wind,
+			"duration":maxi(1,boss_shock_max),
+			"hit_at":boss_shock_hit_at if boss_shock_hit_at>0 else clock+boss_shock_wind,
+			"heavy":true,
+			"suppressed":false,
+			"dim_fx":false,
+			"compact":false,
+			"combo_group":"",
+			"combo_cancel_uid":"",
+		})
+	out.sort_custom(func(a:Dictionary, b:Dictionary)->bool:
+		var ra=_tier_rank(str(a.tier))
+		var rb=_tier_rank(str(b.tier))
+		if ra!=rb:return ra>rb
+		return int(a.remaining)<int(b.remaining)
+	)
+	return out
+
+func start_coordinated_combo(leader_idx:int, member_indices:Array, dur:int, label:String, cancel_uid:String="")->String:
+	if not active(leader_idx):return ""
+	var cid="combo_%d_%d"%[clock,leader_idx]
+	var members=[]
+	for mi in member_indices:
+		if active(mi):members.append(mi)
+	if members.is_empty():return ""
+	var target_cancel=cancel_uid if cancel_uid!="" else str(targets[leader_idx].get("uid",""))
+	var sched=_schedule_windup_dur(dur,warning_tier(leader_idx),"coordinated_combo",leader_idx,cid)
+	for mi in members:
+		var t=targets[mi]
+		t.windup=sched
+		t.windup_max=sched
+		t.windup_kind="coordinated_combo" if mi==leader_idx else "combo_member"
+		t.windup_label=label
+		t.windup_hit_at=clock+sched
+		t.windup_tier=warning_tier(mi)
+		t.windup_heavy=(mi==leader_idx)
+		t.combo_group=cid
+		t.combo_cancel_uid=target_cancel
+	combo_links.append({"group":cid,"leader":leader_idx,"members":members,"cancel_uid":target_cancel,"label":label})
+	note("windup",-1,leader_idx,sched,label)
+	return cid
+
+func _cancel_combo(group_id:String):
+	if group_id=="":return
+	for j in targets.size():
+		if str(targets[j].get("combo_group",""))==group_id:
+			targets[j].windup=0
+			targets[j].windup_max=0
+			targets[j].windup_kind=""
+			targets[j].windup_label=""
+			targets[j].windup_hit_at=0
+			targets[j].combo_group=""
+			targets[j].combo_cancel_uid=""
+	combo_links=combo_links.filter(func(x): return str(x.get("group",""))!=group_id)
 
 func _active_windups()->int:
 	var n=0
@@ -585,14 +840,23 @@ func _summon_ally(species:int, label:String):
 func _interrupt_enemy(i:int):
 	if not active(i):return
 	var t=targets[i]
-	if int(t.get("windup",0))>0:
+	var cg=str(t.get("combo_group",""))
+	var c_uid=str(t.get("combo_cancel_uid",""))
+	if cg!="" and (c_uid=="" or c_uid==str(t.get("uid",""))):
+		_cancel_combo(cg)
+		note("interrupt",-1,i,0,species_name(creatures[i])+" · 合击打断")
+	elif int(t.get("windup",0))>0:
 		t.windup=0
 		t.windup_max=0
 		t.windup_kind=""
 		t.windup_label=""
+		t.windup_hit_at=0
+		t.combo_group=""
+		t.combo_cancel_uid=""
 		note("interrupt",-1,i,0,species_name(creatures[i])+" · 蓄力打断")
 	if room=="H" and i==0 and boss_shock_wind>0:
 		boss_shock_wind=0
+		boss_shock_hit_at=0
 		boss_shock_cd=1100
 		announce("循环破韧 · 打断首领震荡！")
 
@@ -665,6 +929,10 @@ func hit(i,damage,src,ctx=null,force=0):
 				boss_regen_tick=1
 				announce("断口搏动 · 异化再生芽启动（灼烧焦封 / 孢蚀腐坏 / 麻痹抑长）")
 	if foe.hp<=0:
+		var d_cg=str(foe.get("combo_group",""))
+		var d_cu=str(foe.get("combo_cancel_uid",""))
+		if d_cg!="" and (d_cu=="" or d_cu==str(foe.get("uid",""))):
+			_cancel_combo(d_cg)
 		if not bool(foe.get("swallowed",false)):
 			foe.killed=true
 		foe.respawn=99999999
@@ -990,19 +1258,37 @@ func _trigger_saw_counter():
 
 func _start_windup(i:int, dur:int, kind:String, label:String):
 	var t=targets[i]
-	t.windup=dur
-	t.windup_max=dur
+	var tr=warning_tier(i)
+	var heavy=is_heavy_skill(kind)
+	var sched_dur=_schedule_windup_dur(dur,tr,kind,i)
+	t.windup=sched_dur
+	t.windup_max=sched_dur
 	t.windup_kind=kind
 	t.windup_label=label
-	note("windup",-1,i,dur,label)
+	t.windup_hit_at=clock+sched_dur
+	t.windup_tier=tr
+	t.windup_heavy=heavy
+	t.combo_group=""
+	t.combo_cancel_uid=""
+	note("windup",-1,i,sched_dur,label)
 
 func _resolve_enemy_skill(i:int):
 	var t=targets[i]
 	var kind=str(t.windup_kind)
+	var cg=str(t.get("combo_group",""))
 	t.windup=0
 	t.windup_max=0
 	t.windup_kind=""
 	t.windup_label=""
+	t.windup_hit_at=0
+	t.combo_group=""
+	t.combo_cancel_uid=""
+	if cg!="" and kind=="coordinated_combo":
+		_cancel_combo(cg)
+		_deliver_enemy_attack(14.0*((1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)),false,1.15)
+		return
+	if kind=="combo_member":
+		return
 	var scale_d=(1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)
 	match kind:
 		"double_slash":
@@ -1243,8 +1529,10 @@ func _step_boss_mechanics():
 				boss_shock_cd=950 if high else 1100
 		else:
 			boss_shock_cd-=1
-			if boss_shock_cd<=0 and _active_windups()<2:
+			if boss_shock_cd<=0:
 				boss_shock_wind=240
+				boss_shock_max=240
+				boss_shock_hit_at=clock+240
 				note("windup",-1,0,240,"失律钟鸣蓄力" if zone=="bell" else "闸门震荡蓄力")
 
 func enemy_step():
@@ -1372,10 +1660,10 @@ func enemy_step():
 		# 3. 招牌技冷却（绑定部位，拆断即永久失效；错峰并发上限 2）
 		var part_ok=t.shell>0 or int(t.get("shell_stage",1))==2
 		if room=="H" and i==0:
-			# 首领双臂独立冷却
+			# 首领双臂独立冷却（14 号规则：取消全场最多两只蓄力限制，改为先排命中时刻再发预警）
 			if 4 not in torn:
 				t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
-				if t.sk_cd==0 and _active_windups()<2:
+				if t.sk_cd==0:
 					t.sk_cd=int(t.sk_max)
 					if zone in ["chamber","endless"]:_start_windup(i,230,"creator_barrage","造物主武装蓄力" if zone=="chamber" else "深渊巨臂蓄力")
 					elif zone=="spire":_start_windup(i,230,"priest_eyes","千眼冠凝视蓄力")
@@ -1385,7 +1673,7 @@ func enemy_step():
 					continue
 			if 5 not in torn:
 				t.sk2_cd=maxi(0,int(t.get("sk2_cd",0))-dec)
-				if t.sk2_cd==0 and _active_windups()<2:
+				if t.sk2_cd==0:
 					t.sk2_cd=760 if zone=="reef" else 820
 					if zone in ["chamber","endless"]:_start_windup(i,200,"creator_heart","黄金律心护膜" if zone=="chamber" else "深渊核过载")
 					elif zone=="spire":_start_windup(i,200,"priest_lung","孢子肺喷发蓄力")
@@ -1395,7 +1683,7 @@ func enemy_step():
 					continue
 		elif part_ok and not bool(t.get("summon",false)):
 			t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
-			if t.sk_cd==0 and _active_windups()<2:
+			if t.sk_cd==0:
 				t.sk_cd=int(t.sk_max)
 				if zone in ["chamber","endless"]:
 					match sp:
