@@ -2,6 +2,8 @@ extends "res://engine_room.gd"
 const Run=preload("res://reef_run.gd")
 const Fight=preload("res://reef_fight.gd")
 const RibbonDraw=preload("res://ribbon_draw.gd")
+const EnemyDraw=preload("res://enemy_draw.gd")
+var enemy_draw:=EnemyDraw.new()
 const INK_LINE=Color("241318")
 const TRIALS=["血镰螺旋钻","换壳闸盾","雾囊跳足"]
 const TRACK={"A":Vector2(155,345),"B":Vector2(397,240),"C":Vector2(397,450),"D":Vector2(640,345),"E":Vector2(876,240),"F":Vector2(876,450),"G":Vector2(1120,345),"H":Vector2(1405,345)}
@@ -527,24 +529,62 @@ func draw_warden_boss():
 	if lunge>0:
 		ln(main,HERO-Vector2(0,125),Color(R,lunge),10*lunge)
 
+func _row_slot(i:int)->Array:
+	var row=int(d.targets[i].get("row",0)) if (d!=null and i>=0 and i<d.targets.size()) else 0
+	var same=[]
+	if d!=null:
+		for j in d.targets.size():
+			if int(d.targets[j].get("row",0))==row:
+				same.append(j)
+	var pos_in_row=same.find(i)
+	if pos_in_row<0:pos_in_row=0
+	return [row,pos_in_row,maxi(1,same.size())]
+
 func point(i):
 	if d==null or i<0 or i>=d.targets.size():
 		return FORMATION_POS[0]
 	if d.room=="H" and i==0:
 		return Vector2(1140,485)
 	if d.room=="H" and i>0:
-		return Vector2(1440,525 if d.targets[i].row==0 else 400)
-	var formation=FULL_FORMATION if d.creatures.size()>=4 else FORMATION_POS
-	var base:Vector2=formation[mini(i,formation.size()-1)]
-	if d.creatures.size()>=4 and i==3 and d.targets[i].row==0:
-		base=Vector2(1460,530)
-	if d.zone=="reef" and d.creatures.size()>=4:
-		# 肉渠的母虫和毒蟾不浮空，召唤物占用靠前的队列。
-		base=Vector2(773+172*i,558-14*(i%2)) if i<5 else Vector2(1002,342)
+		return Vector2(745,592) if d.targets[i].row==0 else Vector2(765,372)
+	# 参考 docs/shared-kit-v1/squad.html 已拍板站位：前排踩实地面、后排抬高错开（适配 Godot 148px 顶栏）
+	var rs=_row_slot(i)
+	var row:int=rs[0]
+	var k:int=rs[1]
+	var n:int=rs[2]
+	var base:Vector2
+	if row==0:
+		if n<=1:base=Vector2(1040,575)
+		elif n==2:base=[Vector2(845,580),Vector2(1275,580)][k]
+		else:base=[Vector2(770,584),Vector2(1080,580),Vector2(1385,584)][mini(k,2)]
+	else:
+		if n<=1:base=Vector2(1090,348)
+		elif n==2:base=[Vector2(890,348),Vector2(1330,348)][k]
+		else:base=[Vector2(755,348),Vector2(1090,348),Vector2(1425,348)][mini(k,2)]
 	if d.active(i) and int(d.targets[i].get("drag",0))>d.clock:
 		var pull=Vector2(660,429)
 		return base.lerp(pull,smoothstep(0,22,d.targets[i].drag-d.clock)*smoothstep(0,.18,ago("drag")))
 	return base
+
+func _is_unit_grafted(i:int)->bool:
+	if d==null or i<0 or i>=d.targets.size():return false
+	for l in d.targets[i].get("limbs",[]):
+		if bool(l.get("grafted",false)) and not bool(l.get("broken",false)):
+			return true
+	return false
+
+func _unit_display_name(i:int)->String:
+	var sp=d.creatures[i]
+	var base_nm=d.species_name(sp)
+	if d!=null and i>=0 and i<d.targets.size():
+		var fv=str(d.targets[i].get("faction_variant","wild"))
+		var fshort=str(journey.FACTION_SHORT.get(fv,"")) if journey!=null else ""
+		for l in d.targets[i].get("limbs",[]):
+			if bool(l.get("grafted",false)) and str(l.get("limb_part",""))=="back_hive":
+				return (fshort+"·" if fshort!="" else "")+"蜂巢蟹"
+		if fshort!="" and _is_unit_grafted(i):
+			return fshort+"·"+base_nm
+	return base_nm
 
 func _shell_bar(t,x,y,w,segments):
 	var col=Color("da9a40") if t.get("shell_stage",1)>=2 else G
@@ -556,15 +596,18 @@ func draw_enemy_overhead(i:int, p:Vector2):
 	var t=d.targets[i]
 	var w=112.0
 	var x=p.x-w*.5
-	var y=p.y-(136 if t.row==0 else 106)
-	if d.creatures.size()<4:y-=15
+	var y=p.y-(136 if t.row==0 else 108)
+	if d.room!="H" and t.row==1:
+		y=228 # 后排头顶条固定在顶栏 148px 之下、前排之上，保证 ≥24px 净空不重叠
+	elif d.creatures.size()<4:
+		y-=10
 	var locked_on=d.victim()==i
 	var color=H if locked_on else P
 	var tier=d.warning_tier(i)
 	var has_b=d.has_boss_windup()
 	var has_e=d.has_elite_windup()
 	var charging=t.windup>0 and t.windup_max>0 and str(t.get("windup_kind",""))!="combo_member"
-	var label=t.windup_label if charging else d.species_name(d.creatures[i])
+	var label=t.windup_label if charging else _unit_display_name(i)
 	var rim=G if locked_on else M
 	if charging:
 		rim=R if tier=="boss" else (EMBER if tier=="elite" else Color("d8a85c"))
@@ -757,7 +800,25 @@ func draw_targets():
 		disk(air,1.8,Color(H,sin(a*PI)*.65))
 	glow(Vector2(403,656),205,Color(BLACK,.9),.105)
 	if d.room=="H":
-		if is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_overseer()
+		if is_furnace:
+			var b0=d.targets[0]
+			var b_wind=clampf(1.0-float(b0.get("windup",0))/maxf(1.0,float(b0.get("windup_max",1))),0.0,1.0) if int(b0.get("windup",0))>0 else 0.0
+			var grab_p=clampf(1.0-float(d.matron_grab_tick)/200.0,0.0,1.0) if d.matron_fuse_state=="grabbing" else 0.0
+			enemy_draw.draw_matron(self,b0,Vector2(1140,672)+camera,0.82,time,{
+				"hit_f":enemy_flash[0],
+				"wind":b_wind,
+				"grab_prog":grab_p,
+				"fused":d.matron_fuse_state=="fused" or d.matron_shoulder_jaw,
+				"shoulder_broken":d.matron_shoulder_broken,
+				"pump_broken":4 in d.torn,
+				"shoulder_wind":b_wind if str(b0.get("windup_kind",""))=="matron_shoulder_bite" else 0.0,
+			})
+			if d.matron_fuse_state=="grabbing":
+				var sock_w=Vector2(1140,665)+camera+Vector2(105,-360)
+				cut(sock_w.x-120,sock_w.y-46,240,42,Color("1a0a06ee"),H,8)
+				meter(sock_w.x-106,sock_w.y-18,212,7,grab_p,H)
+				txt("抓取猎犬 %.1fs · 破韧/拆颚打断"%(d.matron_grab_tick*.01),sock_w.x,sock_w.y-26,14,H,1)
+		elif is_bell or is_spire or is_chamber or is_endless:draw_bell_overseer()
 		else:draw_warden_boss()
 		# 五层造物主 · 反向嫁接锁链与管路接管视觉警示
 		if is_chamber and d.grafted_active:
@@ -795,7 +856,11 @@ func draw_targets():
 			if not d.active(i):continue
 			var sp_pos=point(i)+camera+Vector2(0,6*sin(time*3+i))
 			var sp_wind=clampf(1.0-float(d.targets[i].get("windup",0))/maxf(1.0,float(d.targets[i].get("windup_max",1))),0.0,1.0) if int(d.targets[i].get("windup",0))>0 else 0.0
-			if is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],sp_pos,0.78,d.targets[i].shell<=0,enemy_flash[i],sp_wind)
+			if is_furnace and d.creatures[i]==0:
+				enemy_draw.draw_hound(self,d.targets[i],sp_pos+Vector2(0,22),0.66,time,enemy_flash[i],sp_wind,d.matron_fuse_state=="fused")
+			elif is_furnace and d.creatures[i]==1:
+				enemy_draw.draw_sentinel(self,d.targets[i],sp_pos,0.68,time,enemy_flash[i],sp_wind)
+			elif is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],sp_pos,0.78,d.targets[i].shell<=0,enemy_flash[i],sp_wind)
 			else:creature(d.creatures[i],sp_pos,0.80,d.targets[i].shell<=0,enemy_flash[i],sp_wind)
 			overhead_positions[i]=sp_pos
 	else:
@@ -806,28 +871,47 @@ func draw_targets():
 					if j!=i and d.active(j) and int(d.targets[j].get("row",0))==0:
 						cord(point(i),point(j),72,ROSE if is_furnace else (H if is_bell else LIME),2.2,(d.clock%400)/400.)
 						break
-		for i in range(d.creatures.size()-1,-1,-1):
-			if not d.active(i):continue
-			var p=point(i)+camera+Vector2(0,6*sin(time*3+i))
+		# 严格按 squad.html 景深：先画所有后排（row==1），再画所有前排（row==0）
+		var draw_order=[]
+		for i in d.targets.size():
+			if d.active(i) and int(d.targets[i].get("row",0))==1:draw_order.append(i)
+		for i in d.targets.size():
+			if d.active(i) and int(d.targets[i].get("row",0))==0:draw_order.append(i)
+		for i in draw_order:
+			var p=point(i)+camera+Vector2(0,5*sin(time*3+i))
 			var lunge=flash("wound",.4)+flash("guard",.4)
 			var w_cur=int(d.targets[i].get("windup",0))
 			var w_max=maxi(1,int(d.targets[i].get("windup_max",1)))
 			var wind=(1.0-float(w_cur)/float(w_max)) if w_cur>0 else 0.0
 			p.x+=wind*22-lunge*54+enemy_flash[i]*14.0
-			var sc=0.96 if int(d.targets[i].get("row",0))==0 else 0.78
-			if d.creatures.size()>=4:sc*=.84
+			var row_i=int(d.targets[i].get("row",0))
+			var sc=0.90 if row_i==0 else 0.72
+			if d.targets.size()>=4:sc*=.88
 			overhead_positions[i]=p
-			if d.victim()==i:glow(p,160*sc,Color("ffbb525e"))
-			if is_furnace:glow(p,110*sc,Color(EMBER,.16))
-			elif is_spire:glow(p,110*sc,Color("8d7eff2e"))
-			if is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
-			else:creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
-			if d.victim()==i:
-				var foot=p+Vector2(0,116*sc)
-				glow(foot,142*sc,Color("ffad3499"),.18)
+			var foot=p+Vector2(0,92*sc)
+			# squad.html 嫁接体紫环识别
+			if _is_unit_grafted(i):
 				draw_set_transform(foot,0,Vector2(1,.18))
-				ring(Vector2.ZERO,96*sc,H,3)
+				ring(Vector2.ZERO,90*sc,Color("ae91efcc"),2.6)
 				draw_set_transform(Vector2.ZERO)
+			# squad.html 锁定目标双层金环
+			if d.victim()==i:
+				glow(p,148*sc,Color("ffbb5248"))
+				glow(foot,134*sc,Color("ffad3488"),.18)
+				draw_set_transform(foot,0,Vector2(1,.18))
+				ring(Vector2.ZERO,108*sc,H,3.0)
+				ring(Vector2.ZERO,99*sc,Color(H,0.38),2.0)
+				draw_set_transform(Vector2.ZERO)
+			if is_furnace:glow(p,106*sc,Color(EMBER,.14))
+			elif is_spire:glow(p,106*sc,Color("8d7eff28"))
+			if d.zone=="reef" and d.creatures[i]==1:
+				enemy_draw.draw_crab(self,d.targets[i],p+Vector2(0,12),0.56*sc,time,enemy_flash[i],wind)
+			elif is_furnace and d.creatures[i]==0:
+				enemy_draw.draw_hound(self,d.targets[i],p+Vector2(0,18),0.82*sc,time,enemy_flash[i],wind,false)
+			elif is_furnace and d.creatures[i]==1:
+				enemy_draw.draw_sentinel(self,d.targets[i],p+Vector2(0,10),0.84*sc,time,enemy_flash[i],wind)
+			elif is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
+			else:creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
 	# 飞脱的可破拆器官与打击粒子
 	for fl in flying_limbs:
 		var alpha=clampf(fl.life*1.4,0.0,1.0)
@@ -912,7 +996,7 @@ func reef_hud():
 		if selected:
 			glow(Vector2(x+card_w*.5,69),card_w*.8,Color("edb34a38"),.53)
 			ln(Vector2(x,145),Vector2(x+card_w,145),H,2.2)
-		var nm=d.species_name(d.creatures[i])
+		var nm=_unit_display_name(i)
 		if show_n<=2:nm+="   /   "+d.limb_name(d.part_at(i))
 		txt(nm,x,40,20 if show_n<=2 else 16,tint)
 		txt(str(maxi(0,t.hp)),x+card_w,40,17,P,2)
@@ -1022,8 +1106,8 @@ func reef_hud():
 			if d.active(ei) and d.creatures[ei]==3 and d.targets[ei].shell>0:
 				txt(("调律修复  %.1f 秒" if d.zone=="bell" else "母虫修复  %.1f 秒")%(maxf(0,float(d.targets[ei].get("pipe_cd",0)))*.01),1138,183,17,H if d.zone=="bell" else LIME)
 				break
-	if ago("banner")<1.3:txt(banner,800,235,25,H,1)
-	elif d.clock<320 and demo<0:txt(dispatch,800,235,21,P,1)
+	if ago("banner")<1.3:txt(banner,385,296,21,H,1)
+	elif d.clock<320 and demo<0:txt(dispatch,385,296,17,P,1)
 	for j in d.messages.size():txt(d.messages[j],36,190+31*j,16,P if j==0 else MUTED)
 	if demo>=0:
 		btn("lab",40,338,230,55,"退出试样 · %.1f"%((1200-d.clock)*.01),H)

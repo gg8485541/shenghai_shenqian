@@ -123,6 +123,15 @@ var boss_bud_shell=0
 var boss_bud_max_shell=45
 var boss_cauterize_count=0
 var boss_bud_breaks=0
+# --- 切片 3B：泵房圣母半血抓取融合状态（承接 matron-rig-v1 与 14 号 §3） ---
+var matron_fuse_state="idle" # idle / waiting / grabbing / fused / cancelled
+var matron_hound_uid=""
+var matron_wait_cd=0
+var matron_grab_tick=0
+var matron_shoulder_jaw=false
+var matron_shoulder_broken=false
+var matron_shoulder_shell=0
+var matron_core_exposed_end=0
 # --- Phase C3：四层灵视菌塔、孢雾神经潮汐与 10 条三阶敌方特性 ---
 var next_tide=-1
 var tide_interval=550
@@ -240,18 +249,29 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 	var limb_sp=side if is_boss_unit else species
 	var sock_id=socket_for(zone,limb_sp)
 	var drop_p=int(part_table_for(zone)[clampi(limb_sp,0,part_table_for(zone).size()-1)])
+	var l_part="%s:%d"%[zone,limb_sp]
+	var l_grafted=false
+	var l_fv=faction_variant
+	# 切片 3A（10 号 §2.5）：加压肉渠中的首只清理蟹嫁接「修会六联发条蜂巢」
+	if zone=="reef" and species==1 and high and not is_summon and idx==0 and room in ["B","D","F","G"]:
+		l_part="back_hive"
+		drop_p=7
+		l_grafted=true
+		l_fv="brass_order"
+		faction_variant="brass_order"
+	u.faction_variant=l_fv
 	u.limbs=[{
 		"origin_uid":uid,
 		"origin_socket":sock_id,
 		"socket_id":sock_id,
-		"limb_part":"%s:%d"%[zone,limb_sp],
+		"limb_part":l_part,
 		"drop_part":drop_p,
 		"species":limb_sp,
 		"host_species":species,
 		"is_boss":is_boss_unit,
 		"is_summon":is_summon,
-		"faction_variant":faction_variant,
-		"grafted":false,
+		"faction_variant":l_fv,
+		"grafted":l_grafted,
 		"reward_eligible":not is_summon,
 		"broken":false,
 		"broken_tick":-1,
@@ -505,6 +525,14 @@ func enter(run):
 	boss_bud_shell=0
 	boss_cauterize_count=0
 	boss_bud_breaks=0
+	matron_fuse_state="idle"
+	matron_hound_uid=""
+	matron_wait_cd=0
+	matron_grab_tick=0
+	matron_shoulder_jaw=false
+	matron_shoulder_broken=false
+	matron_shoulder_shell=0
+	matron_core_exposed_end=0
 	if room=="D":
 		if zone=="bell":
 			if run.path=="B":
@@ -859,6 +887,11 @@ func _interrupt_enemy(i:int):
 		boss_shock_hit_at=0
 		boss_shock_cd=1100
 		announce("循环破韧 · 打断首领震荡！")
+	# 14 号 §3：抓取中破韧打断圣母 -> 猎犬落回原位，本战不重试抓取
+	if zone=="furnace" and room=="H" and i==0 and matron_fuse_state=="grabbing":
+		matron_fuse_state="cancelled"
+		matron_grab_tick=0
+		announce("破韧打断抓取 · 沸血猎犬落回原位，本战不再重试！")
 
 func _on_stasis_spasm(i:int):
 	if not active(i):return
@@ -1300,6 +1333,15 @@ func _resolve_enemy_skill(i:int):
 			t.shield=90.0*(1.2 if high else 1.0)
 			t.shield_end=clock+420
 			note("enemy_shield",-1,i,roundi(t.shield),"清理蟹 · 蜕壳凝膜")
+		"hive_volley":
+			# 切片 3A：嫁接修会蜂巢蟹 -> 6 连微弹齐射（取代蜕壳凝膜）
+			for _k in 6:
+				_deliver_enemy_attack(1.8*scale_d,true,1.0)
+			note("blast",-1,i,6,"修会蜂巢蟹 · 六联微弹齐射！")
+		"matron_shoulder_bite":
+			if matron_shoulder_jaw and not matron_shoulder_broken:
+				_deliver_enemy_attack(12.0*scale_d,false,1.1)
+				note("bite",-1,i,12,"圣母肩颚 · 喉缝追咬！")
 		"toad_mist":
 			_deliver_enemy_attack(5.0*scale_d,false,1.0)
 			apply_player_status("blight",2,500)
@@ -1483,6 +1525,10 @@ func _step_boss_mechanics():
 		elif zone=="furnace":
 			pool_interval=320 if high else 360
 			_summon_ally(0,"二阶段 · 泵房圣母唤出沸血猎犬！")
+			if targets.size()>1 and str(targets.back().get("species",0))=="0":
+				matron_hound_uid=str(targets.back().uid)
+				matron_fuse_state="waiting"
+				matron_wait_cd=260
 		elif zone=="bell":
 			bell_interval=360 if high else 380
 			_summon_ally(3,"二阶段 · 监工召唤发条调律虫！")
@@ -1637,7 +1683,39 @@ func enemy_step():
 				_resolve_enemy_skill(i)
 				if over():return
 			continue
-		# 2. 精英管路技（修复母虫 / 发条调律虫）
+		# 2.5 切片 3B：泵房圣母半血抓取融合时序（14 号 §3）
+		if zone=="furnace" and room=="H" and i==0 and matron_fuse_state in ["waiting","grabbing"]:
+			var h_idx=-1
+			for hj in targets.size():
+				if str(targets[hj].get("uid",""))==matron_hound_uid:
+					h_idx=hj
+					break
+			var h_valid=(h_idx>=0 and active(h_idx) and not bool(targets[h_idx].get("swallowed",false)) and int(targets[h_idx].shell)>0)
+			if not h_valid:
+				matron_fuse_state="cancelled"
+				matron_grab_tick=0
+				announce("合法供体缺失 · 圣母不再抓取")
+			elif matron_fuse_state=="waiting":
+				matron_wait_cd-=dec
+				if matron_wait_cd<=0:
+					matron_fuse_state="grabbing"
+					matron_grab_tick=200
+					if next_pool>0:next_pool=maxi(next_pool,clock+260) # 抓取窗口避开地池喷发
+					note("windup",-1,0,200,"圣母抓取猎犬 · 破韧或拆颚打断")
+					announce("泵房圣母伸爪抓取猎犬（2.0s）· 破韧或拆颚可阻止！")
+			elif matron_fuse_state=="grabbing":
+				matron_grab_tick=maxi(0,matron_grab_tick-dec)
+				if matron_grab_tick==0:
+					var h_shell_left=int(targets[h_idx].shell)
+					if transfer_limb(h_idx,0,"shoulder_socket"):
+						matron_fuse_state="fused"
+						matron_shoulder_jaw=true
+						matron_shoulder_broken=false
+						matron_shoulder_shell=h_shell_left
+						announce("抓取融合完成 · 肩颚继承剩余耐久 %d！"%h_shell_left)
+						note("graft",-1,0,h_shell_left,"肩颚嫁接 · 拆颚取消追咬")
+					else:
+						matron_fuse_state="cancelled"
 		if sp==3 and t.shell>0 and t.drag<=clock:
 			t.pipe_cd=maxi(0,int(t.get("pipe_cd",0))-dec)
 			if t.pipe_cd==0:
@@ -1707,7 +1785,13 @@ func enemy_step():
 				elif zone=="reef":
 					match sp:
 						0:_start_windup(i,180,"double_slash","交叉双镰")
-						1:_start_windup(i,160,"crab_shell","蜕壳凝膜")
+						1:
+							var has_hive=false
+							for hl in t.get("limbs",[]):
+								if str(hl.get("limb_part",""))=="back_hive" and not bool(hl.get("broken",false)):
+									has_hive=true
+							if has_hive:_start_windup(i,190,"hive_volley","六联微弹齐射")
+							else:_start_windup(i,160,"crab_shell","蜕壳凝膜")
 						2:_start_windup(i,200,"toad_mist","鼓囊腐雾")
 						3:
 							if targets.size()<MAX_ENTITIES:_start_windup(i,210,"brood_hatch","催卵吐虱")

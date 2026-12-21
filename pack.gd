@@ -2,11 +2,22 @@ extends SceneTree
 # Use the Windows release template matching the Godot version running this script.
 func _init():
 	var pack=PCKPacker.new()
-	var paths=["ward_layers.gd","reef.tscn","reef.gd","reef_fight.gd","reef_run.gd","organ_gen.gd","organ_draw.gd","ribbon_draw.gd","engine_room.tscn","circuit.gd","engine_room.gd","arena.tscn","arena.gd","vault.gd","ink.gd","anatomy.gd","duel.gd","sound.gd","lab.tscn","lab.gd","lab_data.gd"]
+	var paths=["ward_layers.gd","enemy_draw.gd","reef.tscn","reef.gd","reef_fight.gd","reef_run.gd","organ_gen.gd","organ_draw.gd","ribbon_draw.gd","engine_room.tscn","circuit.gd","engine_room.gd","arena.tscn","arena.gd","vault.gd","ink.gd","anatomy.gd","duel.gd","sound.gd","lab.tscn","lab.gd","lab_data.gd"]
 	paths.append_array(["menu.tscn","menu.gd","preferences.gd","docs/art-v1/0.png"])
 	paths.append_array(["canal.gd","art/gate/canal.png","art/gate/parts.png"])
 	paths.append_array(["diver.gd","art/rig/workbench.png","art/rig/base.png","art/rig/organs.png","art/lab/specimens.png","art/reef/enemies.png","art/bell/workshop_bg.png","art/bell/enemies.png","art/bell/overseer.png","art/culture/jaw_parts.png","art/culture/micro_organs.png","art/culture/forbidden_parts.png","art/culture/ribbon_flesh.png","art/culture/ribbon_insect.png","art/culture/ribbon_sacred.png","art/culture/ribbon_demon.png","art/culture/ribbon_biomech.png","art/culture/ribbon_spine.png"])
 	paths.append_array(["art/lab/conservatory.png","art/lab/vessel.png","art/lab/grafts.png","art/lab/stations.png"])
+	# 模块化拆件美术（crab / sentinel / hound / matron / shared-kit）
+	for sub in ["crab","sentinel","hound","matron","shared"]:
+		var dir=DirAccess.open("res://art/rigs/"+sub)
+		if dir:
+			dir.list_dir_begin()
+			var fn=dir.get_next()
+			while fn!="":
+				if not dir.current_is_dir() and fn.ends_with(".png"):
+					paths.append("art/rigs/"+sub+"/"+fn)
+				fn=dir.get_next()
+			dir.list_dir_end()
 	var cfg="user://project.binary"
 	if ProjectSettings.save_custom(cfg)!=OK:
 		quit(1)
