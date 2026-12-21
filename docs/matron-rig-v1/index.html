@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>泵房圣母 · 半血融合试战</title>
+<style>
+*{box-sizing:border-box}body{background:radial-gradient(ellipse at 50% 10%,#272021,#0a1014 72%);margin:0;color:#f5ddb5;font:14px "Microsoft YaHei",sans-serif}
+main{width:min(96vw,1380px,max(850px,calc((100vh - 234px)*1.778)));margin:auto;padding:12px 0}
+header,section,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+h1{font:600 23px SimSun,serif;margin:0;letter-spacing:3px}
+small,a{color:#b39574;letter-spacing:1px}a{margin-left:auto}
+canvas{width:100%;display:block;border:1px solid #836344;box-shadow:0 15px 46px #0007}
+button{font:inherit;cursor:pointer;border:1px solid #594836;color:#d6c1a4;background:#17181b;padding:7px 13px;border-radius:3px}
+button:hover:enabled,button.on{background:#562923;border-color:#e59961;color:#fff4cf}
+button:disabled{opacity:.38;cursor:default}
+input{flex:1;accent-color:#e68e57;min-width:100px}output{font:14px monospace}
+#actions button{color:#a2ede1;border-color:#396265;background:#0e252b}
+footer{color:#9caeae;font-size:13px}#status{color:coral}
+</style>
+<main>
+<header><h1>泵房圣母</h1><small>半血融合试战　/　01</small><a href="../shared-kit-v1/squad.html">群战对照 ↗</a></header>
+<section id="cases"></section>
+<div id="status">装配泵臂与兽颚…</div>
+<canvas width="1600" height="900" aria-label="半血召唤猎犬，泵房圣母尝试捕获并嫁接裂骨兽颚"></canvas>
+<section><button id="play">暂停</button><button id="reset">重放</button><input type="range" id="seek" min="0" max="1400" value="0" aria-label="战斗时间"><output id="time"></output><button id="speed">1×</button><button id="sound">开启声音</button></section>
+<section id="actions"></section>
+<footer>按空格暂停，数字键对应操作。手动出招会接管当前回放，拖回过去可改写后续。抓取在 5–7 秒，追咬在 11.60 秒命中。</footer>
+</main>
+<script src="../hound-rig-v1/engine.js"></script>
+<script src="battle.js"></script>
+<script src="sound.js"></script>
+<script src="scene.js"></script>
+<script src="player.js"></script>
+</html>

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 阵营变异试装</title>
+<link rel="stylesheet" href="shared.css">
+<main>
+<header>
+<h1>圣骸深潜 · 变异试装　<small>SHARED KIT　/　01</small></h1><a href="squad.html">五怪战斗 ↗</a>
+<a href="mix.html">随机试装 ↗</a><a href="organs.html">通用器官 ↗</a><nav id="batch"></nav><nav id="mode"></nav>
+<label><input type="checkbox" id="ink"> 纯剪影</label>
+</header>
+<section id="controls" hidden>
+<div class="row" id="host"><span>底盘</span></div>
+<div class="row" id="faction"><span>变异</span></div>
+<div class="row" id="layers"><label><input type="checkbox" id="crest" checked> 背脊</label><label><input type="checkbox" id="cap" checked> 肩甲</label><label><input type="checkbox" id="seam" checked> 遮缝</label></div>
+</section>
+<figure data-mode="all"><canvas width="1920" height="1290" aria-label="怪物试装画面"></canvas><div id="status">正在装配三个底盘…</div></figure>
+<section id="transport" hidden>
+<div class="row" id="arm"><span>腕位</span></div>
+<div class="row" id="motion"></div>
+<div class="row" id="playback"><button id="pause">暂停</button><input id="seek" type="range" min="0" max="6.5" step=".01" value="0" aria-label="动作进度"><small id="clock"></small></div>
+</section>
+<footer><span id="hint"></span><a href="atlas.png" target="_blank">图集 01 ↗</a><a href="overview.png" target="_blank">对照 01 ↗</a><a href="atlas-b.png" target="_blank">图集 02 ↗</a><a href="overview-b.png" target="_blank">对照 02 ↗</a><a href="shared_arms.png" target="_blank">臂器图集 ↗</a></footer>
+</main>
+<script src="../crab-rig-v1/rig.js"></script>
+<script src="../sentinel-rig-v1/engine.js"></script>
+<script src="../hound-rig-v1/engine.js"></script>
+<script src="arms.js"></script>
+<script src="kit.js"></script>
+<script src="viewer.js"></script>
+</html>
+

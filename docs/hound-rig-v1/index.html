@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>炼血熔炉 · 沸血猎犬与可转移兽颚</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--amber:#ffd28b;--crimson:#ff7c68;--cyan:#7fdfd6;--low:#adc4c4;--line:#314448}
+body{margin:0;background:radial-gradient(ellipse at 32% 0,#14383a,transparent 60%),#060f14;color:#f3eedf;font:15px/1.6 "Microsoft YaHei",sans-serif;min-height:100vh}
+main{width:min(96%,1750px,calc(128vh + 270px));margin:auto;padding:20px 0 40px}
+header,header div,.row,footer,nav,.line,.controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header div{gap:20px}
+h1,h2{margin:0;font:700 28px/1.4 SimSun,serif;letter-spacing:.1em}
+small,summary{color:var(--amber);letter-spacing:.14em}
+a{color:var(--amber);text-decoration:none}a:hover{text-decoration:underline}
+section{margin:18px auto 12px;display:grid;grid-template-columns:minmax(0,1fr) 312px;border:1px solid var(--line);background:#08161b}
+article{min-width:0;align-self:center}
+figure{position:relative;margin:0;line-height:0}
+canvas{width:100%;display:block;aspect-ratio:16/9}
+figure:fullscreen{display:grid;place-items:center;background:#010608}
+figure:fullscreen canvas{max-height:100vh;object-fit:contain}
+.check{background:repeating-conic-gradient(#223840 0 25%,#152930 0 50%) 50% / 24px 24px}
+#state{position:absolute;top:14px;left:15px;padding:4px 13px;background:#041118d4;color:var(--amber);border-left:2px solid var(--amber);font-size:14px;line-height:1.65}
+aside{display:flex;flex-direction:column;gap:11px;border-left:1px solid var(--line);padding:18px 20px}
+nav{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+nav button:last-child{grid-column:span 2}
+button{font:inherit;background:#0e2429;color:#ebeee9;cursor:pointer;padding:8px;border:1px solid var(--line)}
+button:hover:not(:disabled),button[aria-pressed=true]{border-color:var(--amber);color:var(--amber);background:#302820}
+button:disabled{opacity:.43;cursor:default}
+p,footer,.time{color:var(--low);margin:0;font-size:14px}
+.row{border-top:1px solid var(--line);padding-top:9px;font-size:14px}
+strong{font-size:16px;color:var(--cyan);font-variant-numeric:tabular-nums;text-align:right}
+.line{margin-top:auto;gap:8px}
+aside .line button{flex:1;font-size:15px;font-weight:bold;color:#0d2124}
+.controls button{white-space:nowrap}
+#cutJaw{background:var(--amber)}
+#showTransfer{background:var(--cyan)}
+.time{padding:10px 18px 16px;background:#0a1c20;display:flex;align-items:center;gap:18px;line-height:1.6}
+output{font-variant-numeric:tabular-nums;min-width:64px;font-size:16px;color:var(--amber)}
+.track{position:relative;flex:1;margin:0 6px 18px}
+.track span{position:absolute;top:21px;transform:translateX(-50%);color:#e3b87b;white-space:nowrap;font-size:12px;pointer-events:none}
+.track span.bite{color:var(--crimson)}
+.track span.slit{color:var(--amber)}
+.track span:before{content:'';position:absolute;height:6px;bottom:103%;width:1px;background:currentColor;left:50%}
+input{width:100%;margin:0;height:18px;accent-color:var(--amber);cursor:ew-resize}
+.controls{justify-content:flex-start;gap:6px}
+.controls button{font-size:14px;padding:5px 12px}
+details{border-top:1px solid var(--line);margin-top:16px}
+summary{padding:15px 0;cursor:pointer}
+#parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(156px,1fr));gap:9px}
+#parts a{background:#0f2227;text-align:center;font-size:14px;padding-bottom:8px}
+#parts img{display:block;width:100%;height:136px;object-fit:contain;margin-bottom:5px}
+footer{margin-top:8px}
+@media(max-width:1000px){section{grid-template-columns:1fr}aside{padding:13px;gap:10px;border:0}aside small{display:none}nav{display:flex;flex-wrap:wrap}nav button{flex:auto;padding:6px}}
+@media(max-width:620px){header div{gap:4px}h1{font-size:21px}main{padding-top:8px}#state{font-size:11px;top:5px;left:5px;padding:2px 6px}.time{padding:7px 6px 12px;gap:4px}output{font-size:13px;min-width:51px}.track span{font-size:10px}section{margin:10px 0}nav{gap:5px}nav button{font-size:13px}.controls button{padding:5px 8px}}
+</style>
+<main>
+<header><div><small>圣骸深潜　/　炼血熔炉 · 供体怪样板</small><h1>沸血猎犬 · 狂兽挥爪与撕咬转移兽颚</h1></div><a href="preview.mp4">观看 26 秒有声演示 ↗</a></header>
+<section>
+<article>
+<figure><canvas id="stage" width="1600" height="900" aria-label="沸血猎犬狂兽挥爪、撕咬与可转移兽颚实时分件动画"></canvas><div id="state">载入部件…</div></figure>
+<div class="time"><output id="stamp">-0.70 s</output><div class="track">
+<input aria-label="技能时间" id="seek" type="range" min="-0.7" max="5.8" step="0.005" value="-0.7">
+<span class="bite" style="left:10.77%">起立</span>
+<span class="bite" style="left:21.85%">挥爪</span>
+<span class="slit" style="left:31.54%">缝①</span>
+<span class="slit" style="left:36.92%">缝②</span>
+<span class="slit" style="left:42.31%">缝③</span>
+<span style="left:48.00%">扑袭</span>
+<span class="bite" style="left:53.54%">撕咬</span>
+<span style="left:70.46%">落回</span>
+</div></div>
+</article>
+<aside>
+<small>技能试演　/　第三层</small>
+<nav><button>完整狂暴连击</button><button>喉缝亮起拆颚</button><button>腾跃空中拆颚</button><button>撕咬后拆颚</button><button>自由试招</button></nav>
+<p id="info"></p>
+<div class="row"><span>狂兽挥爪（前肢）</span><strong id="clawSt">待命</strong></div>
+<div class="row"><span>裂骨撕咬（兽颚）</span><strong id="biteSt">待命</strong></div>
+<div class="row"><span>裂骨兽颚</span><strong id="jawSt">完好 · 三喉缝就绪</strong></div>
+<div class="row"><span>圣母转移资格</span><strong id="xferSt">完好（可转移至圣母肩环）</strong></div>
+<div class="row"><span>累计受到伤害</span><strong id="damage">0</strong></div>
+<div class="line"><button id="cutJaw">拆颚 D</button><button id="showTransfer">转移颚 T</button></div>
+<p id="tip">按下拆颚 D 可接手自由试招；按 T 检视转移至泵房圣母肩环的兽颚挂件。</p>
+</aside>
+</section>
+<div class="line">
+<div class="controls"><button id="pause">暂停</button><button id="again">重播</button><button id="slow">慢放 ¼×</button><button id="step">下一帧</button><button id="sound">开启声音</button></div>
+<div class="controls"><button id="combat">战斗尺寸</button><button id="transferBtn">转移颚检视</button><button id="pins">关节点</button><button id="blank">透明底</button><button id="wide">全屏</button></div>
+</div>
+<details><summary>17 张透明切片　·　点击查看原始 PNG</summary><div id="parts"></div></details>
+<footer><span>1–5 切换演示　·　D 拆颚　·　T 转移颚检视　·　空格暂停　·　R 重播　·　拖动时间轴逐帧检查</span><a href="notes.md">装配说明与生成记录 ↗</a></footer>
+</main>
+<script src="engine.js"></script><script src="sound.js"></script>
+<script>
+const $=q=>document.querySelector(q),menu=[...document.querySelectorAll('nav button')],stage=$('#stage'),g=stage.getContext('2d')
+const make=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h})
+const descriptions=[
+ '0.00s 人立扬爪暴烈下劈挥斩 (0.72s 命中 5 伤)，随后压身磨爪、1.35/1.70/2.05s 三喉缝炽亮，2.42s 贴地狂暴扑袭，2.78s 锁喉撕咬并猛甩撕扯 (10 伤)，共 15 伤。',
+ '挥爪 (5) 后于 1.85s 喉缝②拆颚：兽颚飞脱露断颈，永久取消撕咬 (0 咬伤)；断颈猎犬暴怒起立发动残缺双爪狂斩（不长回兽颚），共 5 伤。',
+ '挥爪 (5) 后于 2.42s 腾跃扑出，2.58s 咬合前空中拆颚：兽颚半空飞脱，躯干猛砸水面掀起巨浪滑停，极限打断撕咬 (0 咬伤)，共 5 伤。',
+ '挥爪 (5) 与 2.78s 锁喉撕咬 (10) 均已结算后，于 3.35s 回跃期拆颚：已结算的 15 点伤害保留不回滚，兽颚剥离并阻断圣母完整融合。',
+ '自由试招：按 D 任意时刻拆颚（前肢挥爪不受拆颚影响，2.78s 同帧拆颚优先于咬合命中）；按 T 切换转移用兽颚双视角检视。'
+]
+const buttons=[...document.querySelectorAll('button')]
+let rig,index=0,t=Hound.tMin,plan=Hound.scenarios[0],paused=false,last=0,slow=false,blank=false,pins=false,combat=false,transfer=false,ctx,sound=false
+const buffers={}
+function press(id,v){$('#'+id).setAttribute('aria-pressed',String(v))}
+function pause(v){paused=v;$('#pause').textContent=v?'继续':'暂停';press('pause',v)}
+function play(type){
+ if(!sound)return
+ if(!buffers[type]){const buf=HoundSound.synth(type),clip=ctx.createBuffer(1,buf.length,HoundSound.rate);clip.getChannelData(0).set(buf);buffers[type]=clip}
+ const src=ctx.createBufferSource();src.buffer=buffers[type];src.connect(ctx.destination);src.start()
+}
+function put(id,v){const el=$('#'+id);if(el.textContent!==String(v))el.textContent=v}
+function draw(){
+ if(!rig)return
+ const st=rig.paint(g,t,plan,{pins,blank,combat,transfer})
+ put('state',transfer?'跨宿主转移检视 · 兽颚 + 三道喉缝 + 肩环接口':st.label)
+ put('stamp',t.toFixed(2)+' s');$('#seek').value=t
+ put('clawSt',st.clawState);put('biteSt',st.biteState);put('jawSt',st.jawState);put('xferSt',st.transferState)
+ put('damage',st.damage)
+ $('#damage').style.color=st.damage?'#ff9e77':''
+ $('#jawSt').style.color=st.jawBroken?'#ff7c68':'#7fdfd6'
+ $('#xferSt').style.color=st.jawBroken?'#ffd28b':'#7fdfd6'
+ $('#cutJaw').disabled=st.jawBroken||transfer
+ put('tip',transfer?'再次按 T 退出转移颚检视。':index!==4?'按下拆颚 D 可接手自由试招，按 T 检视圣母肩环试挂。':t>=Hound.tMax?'试招结束，按 R 重播。':st.jawBroken?'兽颚已剥离，按 R 重播。':'暂停或拖时间轴时也可操作，按空格继续。')
+}
+function select(n,reset=true){
+ index=n
+ if(reset){plan={...Hound.scenarios[n]};t=Hound.tMin;pause(false)}
+ menu.forEach((b,i)=>b.setAttribute('aria-pressed',String(n===i)))
+ put('info',descriptions[n]);draw()
+}
+function actJaw(){
+ if(!rig||transfer||plan.jaw<=t)return
+ plan={jaw:t}
+ select(4,false);play('cut')
+}
+function toggleTransfer(){
+ transfer=!transfer
+ press('transferBtn',transfer);press('showTransfer',transfer)
+ draw()
+}
+menu.forEach((b,i)=>b.onclick=()=>select(i))
+$('#cutJaw').onclick=actJaw
+$('#showTransfer').onclick=toggleTransfer
+$('#transferBtn').onclick=toggleTransfer
+$('#pause').onclick=()=>{if(t>=Hound.tMax)select(index);else pause(!paused)}
+$('#again').onclick=()=>select(index)
+$('#step').onclick=()=>{pause(true);t=Math.min(Hound.tMax,+(t+.025).toFixed(4));draw()}
+$('#slow').onclick=()=>{slow=!slow;press('slow',slow)}
+$('#sound').onclick=()=>{
+ if(!ctx)ctx=new AudioContext()
+ sound=!sound;press('sound',sound);$('#sound').textContent=sound?'关闭声音':'开启声音'
+ if(sound){ctx.resume();play('roar')}else ctx.suspend()
+}
+$('#seek').oninput=e=>{pause(true);t=+e.target.value;draw()}
+$('#combat').onclick=()=>{combat=!combat;press('combat',combat);if(combat&&transfer)toggleTransfer();else draw()}
+$('#blank').onclick=()=>{blank=!blank;press('blank',blank);stage.classList.toggle('check',blank);draw()}
+$('#pins').onclick=()=>{pins=!pins;press('pins',pins);draw()}
+$('#wide').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('figure').requestFullscreen()}
+document.addEventListener('keydown',e=>{
+ if(!rig||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return
+ const key=e.key.toLowerCase()
+ if(/^[1-5]$/.test(key))select(+key-1)
+ const id=({' ':'pause',d:'cutJaw',t:'transferBtn',r:'again'})[key]
+ if(id){e.preventDefault();$('#'+id).click()}
+})
+function tick(ts){
+ if(!paused){
+  const prev=t;t+=last?Math.min(.09,(ts-last)/1000)*(slow?.25:1):0
+  if(sound&&!transfer)for(const [at,type] of HoundSound.cues(plan))if(prev<at&&at<=t)play(type)
+  if(t>=Hound.tMax){if(index===4||transfer){t=Hound.tMin}else select((index+1)%4)}
+  draw()
+ }
+ last=ts;requestAnimationFrame(tick)
+}
+for(const [key,[file,label]] of Object.entries(Hound.regions)){
+ const link=document.createElement('a');link.href='parts/'+key+'.png';link.target='_blank';link.rel='noopener'
+ const img=new Image();img.src=link.href;img.alt=label;img.className='check'
+ link.append(img,label);$('#parts').append(link)
+}
+buttons.forEach(b=>b.disabled=true)
+Promise.all(Hound.images.map(async k=>{const im=new Image();im.src='art/'+k+'.png';await im.decode();return [k,im]})).then(list=>{
+ rig=Hound.create(Object.fromEntries(list),make)
+ buttons.forEach(b=>b.disabled=false);select(0);requestAnimationFrame(tick)
+}).catch(e=>{put('state','载入失败，请解压完整目录再打开');console.error(e)})
+</script></html>

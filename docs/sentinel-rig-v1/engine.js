@@ -164,6 +164,8 @@ function create(bank,makeCanvas){
 
  function paint(g,t,plan,opts={}){
   const st=status(plan,t)
+  // Shared-arm art preview retains the arm motion but has no native blood arc or follow-up bite.
+  if(opts.customArm)Object.assign(st,{arcHit:false,biteHit:false,wakeEligible:false,jawAwake:false})
   const blank=!!opts.blank,pins=!!opts.pins,combat=!!opts.combat
   const marks=[]
   const dot=(x,y,col='#78fff3')=>marks.push([x,y,col])
@@ -342,7 +344,7 @@ function create(bank,makeCanvas){
   spr('head',neckX,neckY,.52,.52,headRot)
   // Glowing red visor bar
   const vx=neckX-18*cos(headRot)+50*sin(headRot),vy=neckY-18*sin(headRot)-50*cos(headRot)
-  glow(vx,vy,34,'#ff2f0c',.56+.22*breathe+windup*.35+slash*.3)
+  if(!opts.replaceHead)glow(vx,vy,34,'#ff2f0c',.56+.22*breathe+windup*.35+slash*.3)
   dot(neckX,neckY)
 
   // ---- SHOULDER-JAW PARASITE MOUNT POINT (viewer's right circular shoulder socket) ----
@@ -514,6 +516,7 @@ function create(bank,makeCanvas){
    }
   }else{
    spr('blade',wristX,wristY,bladeScale,bladeScale,bladeRot)
+   if(!opts.customArm){
    function onBlade(ax,ay){
     const lx=(ax-416)*bladeScale,ly=(ay-614)*bladeScale
     const bc=cos(bladeRot),bs=sin(bladeRot)
@@ -545,6 +548,7 @@ function create(bank,makeCanvas){
    }
   }
 
+  }
   // ---- DIVER HERO (LEFT SIDE) ----
   const diverX=122,diverY=766
   const diverBreakAnim=(st.armBroken&&armAge<.44)||(st.jawBroken&&jawAge<.44)

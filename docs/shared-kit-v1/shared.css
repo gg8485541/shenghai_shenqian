@@ -1,0 +1,30 @@
+*{box-sizing:border-box}
+body{margin:0;background:#080f13;color:#eee4cf;font:14px "Microsoft YaHei",sans-serif}
+main{width:min(96vw,1550px);margin:auto;padding:18px 0}
+header,nav,.row,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{font:600 clamp(18px,2vw,26px) "SimSun",serif;letter-spacing:.1em;margin:0}
+small,footer{color:#93a5a7;font-size:13px}
+h1 small{color:#ceaa6c;font:12px Georgia;letter-spacing:.16em}
+button,a{font:inherit;color:inherit;background:none;cursor:pointer;text-decoration:none;border:1px solid #344146;border-radius:4px;padding:7px 14px}
+button:hover,a:hover{background:#182930}
+button[aria-pressed=true]{color:var(--t,#ffdb9a);border-color:var(--t,#b79863);background:#252523}
+button:disabled{opacity:.38;cursor:auto}
+button:focus-visible,a:focus-visible{outline:2px solid #bfe9dd}
+nav{margin-bottom:0} .row{margin:10px 0}
+.row>span{font-size:12px;color:#96abad;margin:0 4px}
+section{display:flex;flex-wrap:wrap;justify-content:space-between}
+[hidden]{display:none!important}
+figure{margin:14px auto;position:relative;max-width:100%}
+canvas{display:block;width:100%;height:auto;border:1px solid #3e413e}
+figure:is([data-mode="all"],[data-mode="arms"]){width:min(100%,max(900px,119vh))}
+figure[data-mode="fit"],figure[data-mode="scale"]{width:min(100%,max(880px,120vh))}
+figure:is([data-mode="all"],[data-mode="arms"]) canvas{cursor:zoom-in}
+figure[data-mode="organs"] canvas{cursor:zoom-in}
+footer{justify-content:center;line-height:1.7;text-align:center}
+a{border:0;color:#ccae80;padding:0 6px}
+input{accent-color:#e2bc80;vertical-align:middle}
+#seek{width:min(26vw,300px)}
+label{cursor:pointer;white-space:nowrap}
+#status{position:absolute;inset:40% 4% auto;text-align:center;color:#e1ba77}
+@media(max-width:850px){header{gap:14px}button{padding:7px 9px}h1 small{display:none}.row{margin:5px 0}}

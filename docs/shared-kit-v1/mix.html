@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 特性与随机试装</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+select,input[type=number]{background:#101c21;color:#efe5cf;border:1px solid #364c52;padding:7px;border-radius:4px;font:inherit}
+input[type=number]{width:82px}
+figure[data-mode=fit]{width:min(100%,max(800px,110vh));margin:5px auto}
+.row{margin:6px 0}
+#random{background:#ae8644;color:#080d12;font-weight:bold}
+#config{justify-content:center}
+label{color:#b7c8ca}
+</style>
+<main>
+<header><h1>圣骸深潜 · 特性试装　<small>MUTATIONS　/　01</small></h1><a href="squad.html">五怪战斗 ↗</a>
+<nav><a href="index.html">臂器与阵营 ↗</a><a href="organs.html">通用器官 ↗</a></nav>
+<nav><label>组合编号 <input id="code" type="number" min="1" max="414" value="1"></label><button id="go">载入</button><button id="random">随机试装</button></nav></header>
+<div id="config" class="row">
+<label>底盘 <select id="host"></select></label>
+<label>阵营 <select id="faction"></select></label>
+<label>器官 <select id="part"></select></label>
+<label>腕位 <select id="arm"></select></label>
+<label>特性 <select id="trait"></select></label>
+</div>
+<figure data-mode="fit"><canvas width="1600" height="900"></canvas><div id="status">正在装配…</div></figure>
+<section>
+<div class="row" id="actions"><button id="demo">触发特性</button><button id="cast">器官释放</button><button id="break">破拆</button><label id="burn"><input type="checkbox" id="block">灼烧 / 腐蚀 ≥ 3 层</label></div>
+<div class="row"><button id="pause">暂停</button><input id="seek" type="range" min="0" max="5" step=".01" aria-label="时间轴"><small id="clock"></small></div>
+</section>
+<footer><span id="hint"></span><a href="traits.png">特性图集 ↗</a><a href="mix-overview.png">组合示例 ↗</a><a href="mix-preview.mp4">演示视频 ↗</a></footer>
+</main>
+<script src="../crab-rig-v1/rig.js"></script><script src="../sentinel-rig-v1/engine.js"></script><script src="../hound-rig-v1/engine.js"></script>
+<script src="arms.js"></script><script src="kit.js"></script><script src="organ-core.js"></script><script src="mix-core.js"></script><script src="mix.js"></script>
+</html>
+

@@ -55,9 +55,9 @@ const legs=[
  [600,532,391,496,222,735,.9],[1020,529,1258,444,1404,724,.85],
  [683,586,458,513,323,781,1],[978,582,1174,502,1320,791,1]
 ]
-function solve([x,y,m,n,fx,fy,k],dx,dy,lift){
+function solve([x,y,m,n,fx,fy,k],dx,dy,lift,step){
  const a=hypot(x-m,y-n),b=hypot(m-fx,n-fy),dir=fx<x?-1:1
- x+=dx;y+=dy;fy-=lift;fx+=dir*lift*.43
+ x+=dx;y+=dy;fy-=lift;fx+=step+dir*lift*.43
  const d=hypot(fx-x,fy-y)
  const angle=atan2(fy-y,fx-x)-dir*acos(Math.max(-1,Math.min(1,(a*a+d*d-b*b)/(2*a*d))))
  return [x,y,x+a*cos(angle),y+a*sin(angle),fx,fy,k,dir]
@@ -67,14 +67,24 @@ function makeRig(img,canvas){
  function paint(g,time,state={}){
   const t=time,{form='hive',attack=-1,breakAt=-1,fade=0,pins=false,blank=false}=state
   const broken=breakAt>=0, armed=form==='drill', onTop=form==='hive'||form==='lung'
-  const action=attack<0||attack>2.2?-1:attack
-  const a=action,b=breakAt
+  // Hold the interrupted pose at the instant of severance, then unload the legs.
+  const stopped=broken&&armed&&attack>=breakAt
+  const a=stopped?attack-breakAt:attack,b=breakAt
+  const melee=!onTop,weapon=state.weapon||form
+  const recover=stopped?1-ramp(b,0,.47):1
+  const wind=melee?recover*pulse(a,0,.48,.53,.69):0
+  const drive=melee?recover*pulse(a,.53,.72,.84,1.56):0
+  const slam=melee?recover*pulse(a,.64,.74,.79,1.03):0
+  const liftOff=melee?recover*pulse(a,.46,.61,.62,.73):0
+  const settle=melee?recover*pulse(a,1.13,1.48,1.54,1.95):0
+  const bell=weapon==='bell', hook=weapon==='hook', lash=weapon==='lash'
+  const pitch=.095*wind-.105*slam+.045*settle
+  const cx=cos(pitch),syaw=sin(pitch)
   const charge=pulse(a,0,.54,.58,.89),blast=pulse(a,.55,.70,.79,1.32)
   const impact=broken?Math.exp(-b*6)*sin(b*32):0
   const breathe=sin(t*2.65)
-  const thrust=armed?blast:form==='native'?blast*.72:0
-  const dx=4*sin(t*1.28)+charge*24-thrust*70+impact*24
-  const dy=8*breathe+charge*26-thrust*17+impact*21
+  const dx=4*sin(t*1.28)+wind*88-drive*(bell?152:198)+24*settle+impact*36+(onTop?charge*24:0)
+  const dy=8*breathe+wind*(bell?12:53)-liftOff*37+slam*38-17*settle+impact*28+(onTop?charge*26:0)
   const points=[]
   const dot=(x,y)=>points.push([x,y])
   function sprite(key,x,y,sx=1,sy=sx,angle=0,opacity=1){
@@ -120,8 +130,14 @@ function makeRig(img,canvas){
   // Vertical reaction is transferred to the two-bone legs. The stance feet stay pinned.
   for(let i=0;i<8;i++){
    const ph=frac(t*.29+i*.375)
-   const lift=ph<.14?sin(ph/.14*PI)**2*(i<4?10:17):0
-   let [x,y,m,n,u,v,k,dir]=solve(legs[i],dx,dy,lift)
+   const delay=(i%2)*.14+(i%4<2 ? .055:0)
+   const stride=ramp(a,.435+delay,.715+delay),backStep=ramp(a,1.01+delay,1.46+delay)
+   const strideLength=(bell?125:166)*(i%2 ? .8:1)
+   const step=melee?-strideLength*recover*(stride-backStep):0
+   const lift=(ph<.14?sin(ph/.14*PI)**2*(i<4?10:17):0)
+     +(melee?recover*(59*sin(PI*stride)+44*sin(PI*backStep)):0)
+   const hx=legs[i][0]-819,hy=legs[i][1]-460
+   let [x,y,m,n,u,v,k,dir]=solve(legs[i],dx+(cx-1)*hx-syaw*hy,dy+syaw*hx+(cx-1)*hy,lift,step)
    if(!blank){
     soft(u,v+lift,80*k,12*k,'#080609',.88)
     let rip=frac(t*.81+seed(i))
@@ -137,12 +153,24 @@ function makeRig(img,canvas){
    sprite('foot',m,n,dir*thick,sy,atan2(v-n,u-m)-atan2(531*sy,298*dir*thick))
    if(i<4)soft(m,n,154,150,'#03202b',.39)
    g.restore();dot(m,n);dot(u,v)
+   // Splash at the actual contact, staggered from front legs to rear push-off.
+   const q=(a-.715-delay)/.36
+   if(melee&&!stopped&&i>=4&&q>0&&q<1){
+    const px=legs[i][4]-strideLength,py=legs[i][5]
+    ring(px,py,24+q*146,.73*(1-q),'#a3eeff',.095)
+    for(let j=0;j<19;j++){
+     const horiz=cos(j*2.7)*(55+seed(j)*168),h=45+98*seed(j+9)
+     const tx=px+horiz*q,ty=py-4*h*q*(1-q)
+     line(tx,ty,tx+horiz*.04,ty-17*(1-2*q),'#b5e9f3',1+j%4,(1-q)*.8)
+    }
+   }
   }
   const ox=819+dx,oy=460+dy
-  g.save();g.translate(ox,oy)
-  const p=(x,y)=>dot(x+ox,y+oy)
+  g.save();g.translate(ox,oy);g.rotate(pitch)
+  const p=(x,y)=>dot(ox+cx*x-syaw*y,oy+syaw*x+cx*y)
   // Far claw is occluded by the left shoulder.
-  sprite('far',-259,-5,.725,.695,.259+.046*sin(t*2.3)-.13*charge+.15*blast)
+  const farSwing=melee?.41*wind+.215*drive-.16*settle:-.13*charge+.15*blast
+  sprite('far',-259,-5,.725,.695,.259+.046*sin(t*2.3)+farSwing)
   sprite('torso',0,0,.655,.536)
   p(-259,-5);p(259,2)
   light(-238,-12,31,'#ff4109',.47+.24*breathe+charge*.4)
@@ -188,31 +216,35 @@ function makeRig(img,canvas){
    }
    light(115,-261,157,'#bbff44',.1+.25*charge)
   }
-  const wx=296+32*charge-126*thrust,wy=104+7*sin(t*2.65+.3)-26*charge-11*thrust
-  const move=.033*sin(t*2.65+.7)+.27*charge-.135*thrust
+  const reach=melee?recover*pulse(a,.545,.716,.82,1.32):0
+  const brace=onTop?charge:0
+  const wx=296+(bell?163:104)*wind-(bell?375:lash?365:428)*reach+28*settle+32*brace
+  const wy=104+7*sin(t*2.65+.3)-(bell?352:lash?169:hook?167:117)*wind
+     -(bell?48:hook?96:lash?88:63)*reach-79*liftOff+20*settle-26*brace
+  const move=.033*sin(t*2.65+.7)+.39*wind+.15*reach-.075*settle+.27*brace
   // Actuated forearm seats over the lateral socket and independently carries a replaceable wrist.
   sprite('thigh',253,-12,.309,.589,1.34)
-  beam('thigh',270,32,wx-46,wy-3,.55,1)
+  beam('thigh',270,32,wx-46+58*reach,wy-3,.55,1)
   soft(wx-37,wy+33,150,117,'#100504',.58)
   if(armed){
    if(!broken){
     sprite('drill',wx,wy,.656,.49,move+.015+.035*blast*sin(a*92))
-    light(wx-188,wy+80,170,'#ff440a',.12+.48*charge)
-    if(blast>0)for(let i=0;i<7;i++){
+    if(!state.customArm)light(wx-188,wy+80,170,'#ff440a',.12+.48*charge)
+    if(!state.customArm&&blast>0)for(let i=0;i<7;i++){
      let q=frac(i*.137+a*3)
      line(wx-112-432*q,wy+182*q+i*21,wx-31-432*q,wy+182*q+i*21-37,'#ffd7ad',2,blast*(1-q)*.6)
     }
    }else sprite('stump',wx,wy,.349,.34,.12)
   }else{
-   const angle=move+.093+.015*thrust
-   const gap=.291+.041*sin(t*3.5)+.128*charge-.393*pulse(a,.546,.685,.94,1.44)*(form==='native'?1:.26)
+   const angle=move+.093
+   const gap=.291+.041*sin(t*3.5)+.46*wind+.128*brace-.393*pulse(a,.546,.685,.94,1.44)*(form==='native'?1:.26)
    sprite('upper',wx,wy,.435,.37,angle)
    sprite('lower',wx,wy,.426,.383,angle-gap)
   }
   p(wx,wy)
   g.restore()
   if(broken){
-   let x=armed?ox+wx:ox+(back==='shell'?5:bx),y=armed?oy+wy:oy+(back==='shell'?-61:by)
+   let x=armed?ox+cx*wx-syaw*wy:ox+(back==='shell'?5:bx),y=armed?oy+syaw*wx+cx*wy:oy+(back==='shell'?-61:by)
    const f=Math.min(1,b/.9),ix=x+(armed?391:490)*f,iy=y-(armed?430:455)*f+f*f*690
    const alpha=1-ramp(b,.58,.9)
    if(alpha>0){

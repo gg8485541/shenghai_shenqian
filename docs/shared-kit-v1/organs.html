@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 通用器官试装</title>
+<link rel="stylesheet" href="shared.css">
+<main>
+<header><h1>圣骸深潜 · 通用器官　<small>SHARED ORGANS　/　01</small></h1><a href="squad.html">五怪战斗 ↗</a>
+<nav id="select"><button id="all">全览</button></nav>
+<a href="mix.html">随机试装 ↗</a><a href="index.html">臂器与阵营 ↗</a></header>
+<figure data-mode="all"><canvas width="2100" height="1140" aria-label="器官与宿主装配"></canvas><div id="status">正在装配…</div></figure>
+<section id="controls" hidden>
+<div class="row" id="ports"><span>挂点</span></div>
+<div class="row" id="actions"></div>
+<div class="row"><button id="pause">暂停</button><input type="range" id="seek" min="0" max="4" step=".01" aria-label="动作时间"><small id="clock"></small></div>
+</section>
+<footer><span id="hint"></span><a href="shared_organs.png">透明图集 ↗</a><a href="organs-overview.png">对照大图 ↗</a><a href="organs-preview.mp4">动作演示 ↗</a></footer>
+</main>
+<script src="../crab-rig-v1/rig.js"></script>
+<script src="../sentinel-rig-v1/engine.js"></script>
+<script src="../hound-rig-v1/engine.js"></script>
+<script src="arms.js"></script><script src="kit.js"></script><script src="organ-core.js"></script><script src="organs.js"></script>
+</html>
+

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 五席遭遇战</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+main{width:min(97vw, max(900px,142vh));padding:12px 0}
+canvas{cursor:crosshair;touch-action:manipulation}
+header,section{gap:8px}
+figure{margin:10px auto}
+input{width:88px;background:#111e25;border:1px solid #42585f;padding:7px 5px;color:#f3dbaf;border-radius:4px;font:inherit}
+#cut{border-color:#e7a345;color:#ffcc86}#shoot{color:#95e9da;border-color:#498a84}
+#start{background:#ebc182;color:#101b1e;font-weight:bold}
+button:disabled{opacity:.62}
+#keys button{padding:7px 10px}
+footer{margin-top:7px}
+</style>
+<main>
+<header><h1>圣骸深潜 · 五席遭遇战　<small>DEPTH　Ⅴ</small></h1>
+<nav><a href="mix.html">随机试装 ↗</a><label>种子 <input id="seed" type="number" min="1" max="999999" value="1357"></label><button id="reset">重开</button><button id="roll">随机换队</button></nav></header>
+<figure><canvas width="1600" height="900" aria-label="五怪战斗，点击敌人或使用数字键锁定"></canvas><div id="status">正在装配五席…</div></figure>
+<section><nav id="keys"></nav>
+<nav><button id="shoot">E　射击</button><button id="cut">Q　破拆</button></nav>
+<nav><button id="auto">自动演示</button><button id="speed">1×</button><button id="start">开始战斗</button></nav></section>
+<footer>点击敌人或按 1–5 锁定，按住 E 连射，Q 拆除招牌部位，空格暂停。自动演示中操作可接管。<a href="squad-preview.mp4">视频 ↗</a></footer>
+</main>
+<script src="../crab-rig-v1/rig.js"></script><script src="../sentinel-rig-v1/engine.js"></script><script src="../hound-rig-v1/engine.js"></script>
+<script src="arms.js"></script><script src="kit.js"></script><script src="organ-core.js"></script><script src="mix-core.js"></script>
+<script src="squad-sim.js"></script><script src="squad.js"></script>
+</html>
