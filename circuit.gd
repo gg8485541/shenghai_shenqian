@@ -88,6 +88,7 @@ var pustules:int=0
 var pustule_timer:int=0
 var furnace_gland_used:bool=false
 var frenzy_heart_used:bool=false
+var resonance_triggers:Dictionary={}
 var self_dmg_total:float=0.0
 var relic_tiers:Dictionary={} # 全身唯一取高稀缺威能
 var payback_end:int=0
@@ -181,6 +182,96 @@ func unit(life):
 func over():
 	return not dummy and (hp<=0 or targets[0].hp<=0)
 
+func _record_resonance(badge_id:String):
+	var cur:Dictionary=resonance_triggers.get(badge_id,{"count":0,"last_tick":-9999})
+	cur["count"]=int(cur.get("count",0))+1
+	cur["last_tick"]=clock
+	resonance_triggers[badge_id]=cur
+
+static func _has_variant(p_effects:Dictionary, vname:String)->bool:
+	for k in p_effects:
+		if str(p_effects[k].get("faction_variant",""))==vname:return true
+	return false
+
+static func _has_innate(p_effects:Dictionary, iname:String)->bool:
+	for k in p_effects:
+		if str(p_effects[k].get("innate",""))==iname:return true
+	return false
+
+static func compute_resonances(p_ids:Array, p_effects:Dictionary={}, p_heart:String="heart_embryo", p_seeds:Dictionary={}, p_linked:bool=true, p_sync:bool=true)->Array:
+	var s0=int(p_ids[0]) if p_ids.size()>0 else -1
+	var s1=int(p_ids[1]) if p_ids.size()>1 else -1
+	var s2=int(p_ids[2]) if p_ids.size()>2 else -1
+	var s3=int(p_ids[3]) if p_ids.size()>3 else -1
+	var s4=int(p_ids[4]) if p_ids.size()>4 else -1
+	var s5=int(p_ids[5]) if p_ids.size()>5 else -1
+	var dermal=str(p_seeds.get("dermal",""))
+	var gland=str(p_seeds.get("gland",""))
+	var out:Array=[]
+
+	# === 一、五大跨系异化共鸣 ===
+	var bf_src=(s0==1 or s1==3 or s2==5 or _has_variant(p_effects,"brood_hive") or _has_variant(p_effects,"heretic_lab"))
+	var bf_dst=(s0==0 or s1==2 or s2==4 or s4==7 or _has_variant(p_effects,"brass_order"))
+	var bf_st="active" if (p_linked and bf_src and bf_dst) else ("near" if ((bf_src and bf_dst and not p_linked) or (bf_src!=bf_dst)) else "off")
+	var bf_hint="管路断开，接通管路即可点亮" if (bf_src and bf_dst and not p_linked) else ("缺血肉/虫族触发件" if bf_dst else "缺机巧接收端")
+	out.append({"id":"blood_fuel","category":"cross","name":"血燃驱动","state":bf_st,"missing_hint":"" if bf_st=="active" else bf_hint,"color":Color("ff7f45")})
+
+	var go_src=(s2==4 or s1==2 or p_heart=="heart_brass" or _has_variant(p_effects,"brass_order"))
+	var go_dst=(s0==1 or s1==3 or s2==5 or s5==9 or _has_variant(p_effects,"brood_hive") or _has_variant(p_effects,"rot_garden"))
+	var go_st="active" if (p_linked and go_src and go_dst) else ("near" if ((go_src and go_dst and not p_linked) or (go_src!=go_dst)) else "off")
+	var go_hint="管路断开，接通管路即可点亮" if (go_src and go_dst and not p_linked) else ("缺机巧超频源" if go_dst else "缺血肉/虫族下游")
+	out.append({"id":"gear_overclock","category":"cross","name":"齿轮超频","state":go_st,"missing_hint":"" if go_st=="active" else go_hint,"color":Color("64d9ff")})
+
+	var bb_src=(s5==9 or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac" or p_heart=="heart_rot")
+	var bb_dst=(s2==4)
+	var bb_st="active" if (bb_src and bb_dst) else ("near" if (bb_src or bb_dst) else "off")
+	var bb_hint="缺孢蚀供给(蛙足/腐生/脓球)" if bb_dst else "缺锅炉引爆出口"
+	out.append({"id":"blight_burn","category":"cross","name":"毒火爆燃","state":bb_st,"missing_hint":"" if bb_st=="active" else bb_hint,"color":Color("c4ec84")})
+
+	var ib_src=(s0==1 or _has_variant(p_effects,"heretic_lab") or p_heart=="heart_frenzy")
+	var ib_dst=(p_heart=="heart_ichor" or _has_variant(p_effects,"bone_court") or dermal=="seed_sacred_porcelain")
+	var ib_st="active" if (ib_src and ib_dst) else ("near" if (ib_src or ib_dst) else "off")
+	var ib_hint="缺流血/自损源(血镰/渎神)" if ib_dst else "缺圣膏载体(圣心/圣庭/圣瓷)"
+	out.append({"id":"ichor_blood","category":"cross","name":"净血祝圣","state":ib_st,"missing_hint":"" if ib_st=="active" else ib_hint,"color":Color("f4d47c")})
+
+	var ni_src=(s5==9 or _has_variant(p_effects,"deep_abyss") or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac")
+	var ni_dst=(s0==0 or s3==6 or p_heart=="heart_abyss")
+	var ni_st="active" if (ni_src and ni_dst) else ("near" if (ni_src or ni_dst) else "off")
+	var ni_hint="缺麻痹/孢蚀供给" if ni_dst else "缺高频破拆(肉钻/复眼)"
+	out.append({"id":"neural_intercept","category":"cross","name":"神经截停","state":ni_st,"missing_hint":"" if ni_st=="active" else ni_hint,"color":Color("7fb8ff")})
+
+	# === 二、四大核心引擎闭环 ===
+	var lb_src=(s0==0 or s4==7 or _has_variant(p_effects,"brass_order"))
+	var lb_dst=(s2==4)
+	var lb_st="active" if (lb_src and lb_dst) else ("near" if (lb_src or lb_dst) else "off")
+	out.append({"id":"loop_boiler","category":"loop","name":"熔炉引爆环","state":lb_st,"missing_hint":"" if lb_st=="active" else ("缺铺火源(肉钻/蜂巢)" if lb_dst else "缺锅炉引爆"),"color":Color("ff9d4a")})
+
+	var has_retract=(p_effects.has(0) and str(p_effects[0].get("branch",""))=="return_rend")
+	var bl_src=(s1==3 or s0==1 or has_retract)
+	var bl_dst=(s0==1)
+	var bl_st="active" if (bl_src and bl_dst) else ("near" if (bl_src or bl_dst) else "off")
+	out.append({"id":"loop_blood","category":"loop","name":"血月收割环","state":bl_st,"missing_hint":"" if bl_st=="active" else ("缺高效叠血源" if bl_dst else "缺血镰螳臂收割"),"color":Color("f07186")})
+
+	var br_src=(s0==1 or s1==3 or _has_variant(p_effects,"brood_hive") or gland=="seed_shoulder_maw")
+	var br_dst=(s2==5)
+	var br_st="active" if (br_src and br_dst) else ("near" if (br_src or br_dst) else "off")
+	out.append({"id":"loop_brood","category":"loop","name":"虫潮吞噬环","state":br_st,"missing_hint":"" if br_st=="active" else ("缺养料产出源" if br_dst else "缺寄生母巢胸腔"),"color":Color("d2b578")})
+
+	var lw_src=(s1==2 or _has_variant(p_effects,"bone_court") or dermal=="seed_sacred_porcelain")
+	var lw_dst=(s1==2 or _has_innate(p_effects,"shatter_ward") or _has_innate(p_effects,"payback") or p_heart=="heart_ichor")
+	var lw_st="active" if (lw_src and lw_dst) else ("near" if (lw_src or lw_dst) else "off")
+	out.append({"id":"loop_ward","category":"loop","name":"厚膜反打环","state":lw_st,"missing_hint":"" if lw_st=="active" else ("缺护膜生成件" if lw_dst else "缺护膜反打出口"),"color":Color("78e6d5")})
+
+	# === 三、双件同步共振 ===
+	var is_pair=((s0==0 and s5==8) or (s0==1 and s5==9))
+	var sp_name="跃月斩" if (s0==1 and s5==9) else "地狱贯地钻"
+	var sp_st="active" if (is_pair and p_sync) else ("near" if is_pair else "off")
+	out.append({"id":"sync_pair","category":"sync","name":sp_name,"state":sp_st,"missing_hint":"" if sp_st=="active" else ("开启同步共振即可点亮" if is_pair else "需肉钻+撞桩或血镰+蛙足"),"color":Color("ffd97a")})
+	return out
+
+func active_resonances()->Array:
+	return compute_resonances(ids,effects,heart,gene_seeds,linked,sync)
+
 func pair():
 	return (ids[0]==0 and ids[5]==8) or (ids[0]==1 and ids[5]==9)
 
@@ -251,6 +342,7 @@ func add_ichor(amount:float):
 			# 跨系共鸣：净血祝圣（圣膏审判命中带【血咒】目标伤害 +35%）
 			if int(targets[v].get("brand_hex_end",0))>clock or float(targets[v].get("brand_hex",0.0))>0.0:
 				dmg=roundi(float(dmg)*1.35)
+				_record_resonance("ichor_blood")
 				note("resonate",2,v,dmg,"净血祝圣  ·  圣膏血咒审判")
 			else:
 				note("ichor",2,v,dmg,"圣膏净蚀审判")
@@ -397,11 +489,13 @@ func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0
 		for sl in effects:
 			if str(effects[sl].get("innate",""))=="payback":
 				payback_end=clock+300
+				_record_resonance("loop_ward")
 				break
 	if ward_broken and not is_dot:
 		for sl in effects:
 			if str(effects[sl].get("innate",""))=="shatter_ward":
 				var blast=maxi(8,roundi(maxf(ward_before,absorbed)*0.60))
+				_record_resonance("loop_ward")
 				note("shatter",sl,0,blast,"碎膜反爆 · 溅射 %d"%blast)
 				for tj in targets.size():
 					if active(tj) and int(targets[tj].get("row",0))==0:
@@ -598,6 +692,12 @@ func resolve():
 				due[i]=-1
 				text+="  就绪"
 			else:text+="  −%.1f 秒"%(step*.01)
+		var src_id=ids[req.src]
+		var dst_id=ids[i]
+		if src_id in [1,3,5] and dst_id in [0,2,4,7,8]:
+			_record_resonance("blood_fuel")
+		elif src_id in [0,2,4,7,8] and dst_id in [1,3,5,9]:
+			_record_resonance("gear_overclock")
 		note("resonate" if req.broadcast else "link",req.src,i,req.kind,text)
 
 func _on_shell_break(i:int, src:int, ctx):
@@ -637,6 +737,7 @@ func _on_shell_break(i:int, src:int, ctx):
 				if int(t.burn)>0:apply_status(j,"burn",mini(3,int(t.burn)))
 				if int(t.blood)>0:apply_status(j,"bleed",mini(3,int(t.blood)))
 				note("resonate",src,j,0,"神经截停  ·  减益传染 + 夺招+40%")
+				_record_resonance("neural_intercept")
 				break
 	# 幼神拟态心：破拆触发全槽 2.5s 1.30x 超频 +1 拟态印
 	if heart=="heart_mimic":
@@ -733,6 +834,7 @@ func slice_target(i,ctx):
 	var variant=str(effects[0].get("faction_variant","")) if effects.has(0) else ""
 	if count>=8:
 		t.blood=0
+		_record_resonance("loop_blood")
 		note("reap",0,i,8,"八层耗尽  ·  血月收割")
 		hit(i,58,0,ctx,24)
 		heal_player(5+(float(max_hp)*0.04 if gene_seeds.gland=="seed_leech_nest" else 0.0))
@@ -741,6 +843,7 @@ func slice_target(i,ctx):
 			eggs=mini(6,eggs+1)
 			note("egg",0,2,eggs,"母群血镰 · 收割产卵 ×%d"%eggs)
 	elif count>=5:
+		_record_resonance("loop_blood")
 		note("moon",0,i,count,"五层贯穿  ·  血月斩")
 		var moon_any=false
 		for j in targets.size():
@@ -780,11 +883,13 @@ func boiler(ctx):
 		if n>0 and int(t.get("blight",0))>=3:
 			var bl=int(t.blight)
 			t.blight=0
+			_record_resonance("blight_burn")
 			note("resonate",2,j,bl,"毒火爆燃  ·  引爆孢蚀 ×%d"%bl)
 			hit(j,10*bl,2,ctx,6)
 		mark(j,true,1)
 	if hit_any:_on_full_row_hit("锅炉引爆清群")
 	if total>0:
+		_record_resonance("loop_boiler")
 		note("ignite",2,0,total,"锅炉引爆  ×%d 层"%total)
 		if ctx!=null and broadcast_enabled:
 			broadcasts+=1
@@ -864,8 +969,10 @@ func perform(slot,ctx,stored=0,joined=false):
 			send_signal(ctx,1,0,120)
 		4:boiler(ctx)
 		5:
-			var swarm=2+mini(4,eggs)
-			eggs=maxi(0,eggs-mini(4,eggs))
+			var used_eggs=mini(4,eggs)
+			var swarm=2+used_eggs
+			eggs=maxi(0,eggs-used_eggs)
+			if used_eggs>0:_record_resonance("loop_brood")
 			note("swarm",2,i,swarm,"母巢破壳  ·  血虱 ×%d"%swarm)
 			for n in swarm:launch(i,2,n,ctx)
 		6:
@@ -922,6 +1029,7 @@ func enemy_step():
 		var ctx=barrier.source
 		barrier=null
 		take_player_damage(13.0)
+		_record_resonance("loop_ward")
 		note("guard",1,0,0,"格挡反锯")
 		if effects.has(1):arm_attack(1,ctx)
 		else:
@@ -1017,6 +1125,7 @@ func tick():
 			pending[i]=null
 			begin(i,NORMAL,ctx)
 		combos+=1
+		_record_resonance("sync_pair")
 		note("pair",5,0,0,"地狱贯地钻" if ids[0]==0 else "跃月斩")
 		perform(5,ctx,0,true)
 		perform(0,ctx,0,true)

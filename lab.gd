@@ -517,6 +517,30 @@ func draw_body_panel():
 		var name_text=custom_nm if custom_nm!="" else (LabStore.NAMES[part] if part>=0 else ("初始短钳" if s==0 else "空槽"))
 		if hover and uid>=0 and tab!="try":name_text="点击卸下"
 		write(name_text,p.x,p.y+83,18,P,1)
+	# 10 号 §3.2：工坊手术台显性引擎共鸣徽章条（只读，最多展示 5 枚 active/near）
+	var res_all=Circuit.compute_resonances(shown_parts,effects,str(lab.data.get("heart","heart_embryo")),pose.gene_seeds,true,true)
+	var shown_res:Array=[]
+	for item in res_all:
+		if str(item.state)=="active":shown_res.append(item)
+	for item in res_all:
+		if str(item.state)=="near" and shown_res.size()<5:shown_res.append(item)
+	if shown_res.size()>5:shown_res=shown_res.slice(0,5)
+	var rx=26.0
+	for item in shown_res:
+		var bw=134.0
+		var box=Rect2(rx,651,bw,25)
+		var is_act=str(item.state)=="active"
+		var bcol:Color=item.color if is_act else Color("9e8a6c")
+		var hov=box.has_point(mouse)
+		rect(box.position.x,box.position.y,bw,25,Color("1a1511ea") if not is_act else Color(bcol.r*0.20,bcol.g*0.20,bcol.b*0.20,0.92))
+		var border=bcol if (is_act or hov) else Color(bcol.r,bcol.g,bcol.b,0.45)
+		ln(box.position,box.position+Vector2(bw,0),border,1.5 if is_act else 1.0)
+		ln(box.position+Vector2(0,25),box.position+Vector2(bw,25),border,1.5 if is_act else 1.0)
+		write(("● " if is_act else "○ ")+str(item.name),rx+bw*.5,669,14,bcol if is_act else Color("cdbda0"),1)
+		if hov:
+			var tip_txt=str(item.name)+(" · 已点亮" if is_act else (" · "+str(item.missing_hint)))
+			notice=tip_txt
+		rx+=bw+9.0
 	_plaque(21,683,718,198)
 	write("营养液  %d"%lab.data.nutrition,46,724,23,H)
 	write("胜场  %d"%lab.data.boss_wins,250,724,21,P)

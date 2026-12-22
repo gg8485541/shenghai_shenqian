@@ -1173,6 +1173,27 @@ func _stage_notes(y):
 		y+=29
 	if store.contract_active():
 		txt("追猎契约  ·  "+Lab.NAMES[int(store.data.hunt_contract.get("part",0))],32,y,16,H)
+		y+=26
+	# 10 号 §3.2：战斗中仅展示当前已激活的共鸣徽章（最多 5 枚，真实触发 0.25s 亮边脉冲）
+	var act_res:Array=[]
+	for item in d.active_resonances():
+		if str(item.state)=="active":
+			act_res.append(item)
+			if act_res.size()>=5:break
+	if not act_res.is_empty():
+		var bx=32.0
+		for item in act_res:
+			var tr:Dictionary=d.resonance_triggers.get(str(item.id),{})
+			var cnt=int(tr.get("count",0))
+			var pulse_on=(cnt>0 and (d.clock-int(tr.get("last_tick",-9999)))<=25)
+			var c:Color=item.color
+			var label=str(item.name)+((" ×%d"%cnt) if cnt>0 else "")
+			var bw=maxf(86.0,float(label.length())*14.5+16.0)
+			rect(bx,y-14,bw,22,Color(c.r*0.24,c.g*0.24,c.b*0.24,0.86) if pulse_on else Color("08151ace"))
+			ln(Vector2(bx,y-14),Vector2(bx+bw,y-14),H if pulse_on else Color(c,.75),2.0 if pulse_on else 1.0)
+			ln(Vector2(bx,y+8),Vector2(bx+bw,y+8),H if pulse_on else Color(c,.75),2.0 if pulse_on else 1.0)
+			txt(label,bx+bw*.5,y+2,13,H if pulse_on else c,1)
+			bx+=bw+8.0
 		y+=29
 	if d.room=="G":
 		for i in d.creatures.size():

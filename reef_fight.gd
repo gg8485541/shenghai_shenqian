@@ -1694,6 +1694,7 @@ func _trigger_saw_counter():
 	var ctx=barrier.source
 	barrier=null
 	umb_tags["block"]=true
+	_record_resonance("loop_ward")
 	note("guard",1,0,0,"反锯")
 	var off_sub=str(effects[1].get("sub_action","")) if effects.has(1) else ""
 	if (sample==1 or off_sub=="molt_shell") and not special:
