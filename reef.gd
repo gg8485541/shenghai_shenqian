@@ -898,6 +898,24 @@ func draw_targets():
 				enemy_draw.draw_hound(self,d.targets[i],p+Vector2(0,18),0.82*sc,time,enemy_flash[i],wind,false)
 			elif is_furnace and d.creatures[i]==1:
 				enemy_draw.draw_sentinel(self,d.targets[i],p+Vector2(0,10),0.84*sc,time,enemy_flash[i],wind)
+			elif is_furnace and d.creatures[i]==2:
+				var u_sp:Dictionary=d.targets[i]
+				var u_uid:=str(u_sp.get("uid",""))
+				var sp_wkind:=str(u_sp.get("windup_kind",""))
+				var sp_wrem:=int(u_sp.get("windup",0))
+				var sp_wmax:=maxi(1,int(u_sp.get("windup_max",200)))
+				var sp_shaking:=(sp_wkind=="spider_swarm" and sp_wrem>0 and (sp_wmax-sp_wrem)<=35)
+				var sp_wind:float=float(wind) if sp_wkind=="spider_swarm" else (0.65 if (bool(d.spider_pending_second.get("active",false)) and str(d.spider_pending_second.get("host_uid",""))==u_uid) else float(wind)*0.3)
+				var sac_states:=[0,0]
+				var sac_ages:=[0.0,0.0]
+				for sw in d.spider_swarms:
+					if str(sw.get("host_uid",""))!=u_uid:continue
+					var wn:=int(sw.get("wave_no",0))
+					if wn>=0 and wn<2:
+						var s_age:=maxf(0.0,float(d.clock-int(sw.get("released_at",d.clock)))*0.01)
+						sac_states[wn]=1 if s_age<0.55 else 2
+						sac_ages[wn]=s_age
+				enemy_draw.draw_spider(self,u_sp,p+Vector2(0,18),0.94*sc,time,{"hit_f":enemy_flash[i],"wind":sp_wind,"shaking":sp_shaking,"sac_states":sac_states,"sac_ages":sac_ages})
 			elif is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
 			else:creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
 	# 飞脱的可破拆器官与打击粒子
@@ -944,6 +962,8 @@ func draw_body():
 		for i in 13:glow(point(0)+Vector2(127*sin(i*17),70+38*sin(time*3+i)),94,Color(LIME,.28),.53)
 	if d.clock-d.flash_tick<52 and d.flash_part in [0,2]:
 		arc(point(0),100+(d.clock-d.flash_tick)*2,2.1,4.1,ROSE if d.flash_part==0 else LIME,9)
+	if not d.spider_swarms.is_empty():
+		enemy_draw.draw_spider_swarm(self,d.spider_swarms,overhead_positions,HERO,time,d.clock,false)
 
 func heads_up():
 	# 绘制于投射物、武器和跳字上方，冲刺期间也能读出蓄力时间。

@@ -132,6 +132,11 @@ var matron_shoulder_jaw=false
 var matron_shoulder_broken=false
 var matron_shoulder_shell=0
 var matron_core_exposed_end=0
+# --- 蛛皇母机「震囊落虱」虫群状态（承接 docs/11 与 spider-rig-v1） ---
+var spider_swarms=[]
+var spider_pending_second={}
+var spider_swarm_seq=0
+var spider_swarm_tutorial_shown=false
 # --- Phase C3：四层灵视菌塔、孢雾神经潮汐与 10 条三阶敌方特性 ---
 var next_tide=-1
 var tide_interval=550
@@ -533,6 +538,10 @@ func enter(run):
 	matron_shoulder_broken=false
 	matron_shoulder_shell=0
 	matron_core_exposed_end=0
+	spider_swarms.clear()
+	spider_pending_second={}
+	spider_swarm_seq=0
+	spider_swarm_tutorial_shown=false
 	if room=="D":
 		if zone=="bell":
 			if run.path=="B":
@@ -581,6 +590,8 @@ func _advance_wave()->bool:
 	if pending_waves.is_empty():return false
 	# 14 号/10 号规则：换波覆盖 targets 前先归档本波实例与破拆记录
 	_archive_wave(targets)
+	spider_swarms.clear()
+	spider_pending_second={}
 	var nxt:Array=pending_waves.pop_front()
 	wave_idx+=1
 	creatures=nxt.duplicate()
@@ -892,6 +903,10 @@ func _interrupt_enemy(i:int):
 		matron_fuse_state="cancelled"
 		matron_grab_tick=0
 		announce("破韧打断抓取 · 沸血猎犬落回原位，本战不再重试！")
+	# 蛛皇母机：破拆/打断取消未离囊的第二拨，已离囊的第一拨继续奔跑
+	if bool(spider_pending_second.get("active",false)) and str(spider_pending_second.get("host_uid",""))==str(t.get("uid","")):
+		spider_pending_second={}
+		note("interrupt",-1,i,0,"截断第二拨幼虫")
 
 func _on_stasis_spasm(i:int):
 	if not active(i):return
@@ -1072,10 +1087,101 @@ func _reverse_surge():
 	announce("信号倒灌成功！真伤 320 · 净化全部减益")
 	note("reverse_surge",2,0,320,"管路倒灌 · 真伤 320")
 
+func has_active_spider_swarm()->bool:
+	if bool(spider_pending_second.get("active",false)):return true
+	for w in spider_swarms:
+		if not bool(w.get("swept",false)) and not bool(w.get("hit",false)):return true
+	for j in targets.size():
+		if active(j) and int(targets[j].get("windup",0))>0 and str(targets[j].get("windup_kind",""))=="spider_swarm":
+			return true
+	return false
+
+func _spawn_spider_wave(host_idx:int, host_uid:String, wave_no:int, dmg:float):
+	spider_swarm_seq+=1
+	spider_swarms.append({
+		"id":spider_swarm_seq,
+		"host_uid":host_uid,
+		"host_idx":host_idx,
+		"wave_no":wave_no,
+		"released_at":clock,
+		"hit_at":clock+180,
+		"dmg":dmg,
+		"swept":false,
+		"swept_at":0,
+		"hit":false,
+		"hit_done_at":0,
+	})
+	note("swarm_release",-1,host_idx,wave_no+1,"震囊落虱 · 第 %d 拨离囊"%(wave_no+1))
+
+func clear_spider_swarms(reason:String="放压清群")->int:
+	var cleared=0
+	for w in spider_swarms:
+		if not bool(w.get("swept",false)) and not bool(w.get("hit",false)):
+			w["swept"]=true
+			w["swept_at"]=clock
+			cleared+=1
+	if cleared>0:
+		note("swarm_clear",-1,0,cleared,"%s · 清除 %d 拨幼虫"%[reason,cleared])
+		announce("%s · 清除 %d 拨幼虫！"%[reason,cleared])
+	return cleared
+
+func _on_full_row_hit(reason:String):
+	clear_spider_swarms(reason)
+
+func _step_spider_swarms():
+	if over():
+		spider_swarms.clear()
+		spider_pending_second={}
+		return
+	# 1. 第二拨离囊（同帧拆足/宿主死亡优先于离囊）
+	if bool(spider_pending_second.get("active",false)):
+		var h_uid=str(spider_pending_second.get("host_uid",""))
+		var h_idx=-1
+		for j in targets.size():
+			if str(targets[j].get("uid",""))==h_uid:
+				h_idx=j
+				break
+		if h_idx<0 or not active(h_idx) or int(targets[h_idx].shell)<=0:
+			spider_pending_second={}
+		elif clock>=int(spider_pending_second.get("release_at",0)):
+			var s_dmg=float(spider_pending_second.get("dmg",5.0))
+			spider_pending_second={}
+			_spawn_spider_wave(h_idx,h_uid,1,s_dmg)
+	# 2. 虫群扑击（同帧防御与满压自动放压优先于命中）
+	var has_due=false
+	for w in spider_swarms:
+		if not bool(w.get("swept",false)) and not bool(w.get("hit",false)) and clock>=int(w.get("hit_at",0)):
+			has_due=true
+			break
+	if has_due:
+		var vent_len=125 if heart=="heart_brass" else 250
+		if pressure>=100 and not (clock<until+vent_len and until>0):
+			discharge()
+	for w in spider_swarms:
+		if bool(w.get("swept",false)) or bool(w.get("hit",false)):continue
+		if clock>=int(w.get("hit_at",0)):
+			w["hit"]=true
+			w["hit_done_at"]=clock
+			note("swarm_hit",-1,int(w.get("host_idx",-1)),roundi(float(w.get("dmg",5.0))),"黑甲幼虫扑击")
+			_deliver_enemy_attack(float(w.get("dmg",5.0)),false,1.0)
+			if over():
+				spider_swarms.clear()
+				spider_pending_second={}
+				return
+	# 3. 清理已播完退场动画的波次
+	for k in range(spider_swarms.size()-1,-1,-1):
+		var w:Dictionary=spider_swarms[k]
+		if bool(w.get("swept",false)) and clock-int(w.get("swept_at",clock))>=80:
+			spider_swarms.remove_at(k)
+		elif bool(w.get("hit",false)) and clock-int(w.get("hit_done_at",clock))>=30:
+			spider_swarms.remove_at(k)
+
 func discharge():
-	var had_pressure=pressure>=33
+	var vent_len=125 if heart=="heart_brass" else 250
+	var can_vent=pressure>=33 and not (clock<until+vent_len and until>0)
 	super.discharge()
-	if not had_pressure:return
+	if not can_vent:return
+	clear_spider_swarms("放压清群")
 	if zone=="chamber" and room=="H" and active(0):
 		if grafted_active:
 			grafted_shell=maxi(0,grafted_shell-28)
@@ -1393,6 +1499,14 @@ func _resolve_enemy_skill(i:int):
 			apply_player_status("burn",1,400)
 		"spider_hatch":
 			_summon_ally(0,"蛛皇母机 · 熔丝产卵")
+		"spider_swarm":
+			var h_uid=str(t.get("uid",""))
+			var s_dmg=5.0*scale_d
+			_spawn_spider_wave(i,h_uid,0,s_dmg)
+			spider_pending_second={"active":true,"host_idx":i,"host_uid":h_uid,"release_at":clock+45,"dmg":s_dmg}
+			if not spider_swarm_tutorial_shown:
+				spider_swarm_tutorial_shown=true
+				announce("震囊落虱 · 拆步足阻止产虫 · 落地后放压清虫")
 		"pump_curse":
 			_deliver_enemy_attack(8.0*scale_d,false,1.0)
 			apply_player_status("fragile",1,350)
@@ -1582,7 +1696,10 @@ func _step_boss_mechanics():
 				note("windup",-1,0,240,"失律钟鸣蓄力" if zone=="bell" else "闸门震荡蓄力")
 
 func enemy_step():
-	if over():return
+	if over():
+		spider_swarms.clear()
+		spider_pending_second={}
+		return
 	var any_alive=false
 	for ti in targets.size():
 		if active(ti):
@@ -1590,7 +1707,11 @@ func enemy_step():
 			break
 	if not any_alive:
 		if _advance_wave():return
+		spider_swarms.clear()
+		spider_pending_second={}
 		return
+	_step_spider_swarms()
+	if over():return
 	if zone=="chamber" and room=="H" and active(0) and 4 in torn and boss_swap_count<2 and boss_phase==1:
 		boss_swap_count+=1
 		boss_swap_kind="bio" if boss_swap_kind=="mech" else "sacred"
@@ -1780,7 +1901,10 @@ func enemy_step():
 						0:_start_windup(i,170,"hound_bite","撕喉狂咬")
 						1:_start_windup(i,190,"arc_blade","高压血弧")
 						2:
-							if targets.size()<MAX_ENTITIES:_start_windup(i,200,"spider_hatch","熔丝产卵")
+							if has_active_spider_swarm():
+								t.sk_cd=60
+							else:
+								_start_windup(i,200,"spider_swarm","震囊落虱")
 						3:_start_windup(i,190,"pump_curse","血咒献祭")
 				elif zone=="reef":
 					match sp:

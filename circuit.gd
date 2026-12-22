@@ -511,8 +511,10 @@ func arm_attack(slot,ctx,joined=false):
 		if j!=chosen:order.append(j)
 	var b5=str(fx.get("branch5",""))
 	var hit_burning=false
+	var hit_any=false
 	for j in order:
 		if not active(j):continue
+		hit_any=true
 		if drill and targets[j].burn>0:hit_burning=true
 		if drill:mark(j,true,6 if fx.branch=="pierce_burn_3" else 3)
 		var impact=36 if joined and j==0 else force
@@ -523,6 +525,7 @@ func arm_attack(slot,ctx,joined=false):
 			targets[j].mech_vuln=clock+300
 		if expanded and j!=chosen and active(j):hit(j,base*buff*.5,slot,null,5)
 		if not active(j):killed=true
+	if drill and hit_any:_on_full_row_hit("钻阵贯穿清群")
 	if b5=="burn_tag_haste" and hit_burning and boiler_bonus<50:
 		boiler_bonus=50
 		effect_note(slot,chosen,"+5 余烬提速")
@@ -739,7 +742,12 @@ func slice_target(i,ctx):
 			note("egg",0,2,eggs,"母群血镰 · 收割产卵 ×%d"%eggs)
 	elif count>=5:
 		note("moon",0,i,count,"五层贯穿  ·  血月斩")
-		for j in targets.size():hit(j,14,0,ctx,6)
+		var moon_any=false
+		for j in targets.size():
+			if active(j):
+				moon_any=true
+				hit(j,14,0,ctx,6)
+		if moon_any:_on_full_row_hit("血月贯穿清群")
 		if variant=="brood_hive" and ids[2]==5:
 			eggs=mini(6,eggs+1)
 			note("egg",0,2,eggs,"母群血镰 · 血月产卵 ×%d"%eggs)
@@ -758,9 +766,11 @@ func slice_target(i,ctx):
 
 func boiler(ctx):
 	var total=0
+	var hit_any=false
 	var old=targets[victim()].burn
 	for j in targets.size():
 		if not active(j):continue
+		hit_any=true
 		var t=targets[j]
 		total+=t.burn
 		var n=t.burn
@@ -773,6 +783,7 @@ func boiler(ctx):
 			note("resonate",2,j,bl,"毒火爆燃  ·  引爆孢蚀 ×%d"%bl)
 			hit(j,10*bl,2,ctx,6)
 		mark(j,true,1)
+	if hit_any:_on_full_row_hit("锅炉引爆清群")
 	if total>0:
 		note("ignite",2,0,total,"锅炉引爆  ×%d 层"%total)
 		if ctx!=null and broadcast_enabled:
@@ -829,9 +840,13 @@ func perform(slot,ctx,stored=0,joined=false):
 			if effects.has(slot):
 				arm_attack(slot,ctx,joined)
 				return
+			var drill_any=false
 			for j in targets.size():
-				mark(j,true,3)
-				hit(j,28,0,ctx,36 if joined and j==0 else 21)
+				if active(j):
+					drill_any=true
+					mark(j,true,3)
+					hit(j,28,0,ctx,36 if joined and j==0 else 21)
+			if drill_any:_on_full_row_hit("肉钻贯穿清群")
 		1:slice_target(rear() if joined else i,ctx)
 		2:
 			# 锯盾改造为：分层数值护膜（15 基础，随阶级提升）+ 3.8s 反击姿态
@@ -935,6 +950,9 @@ func discharge():
 		mark(j,ids[2]==4,power)
 		hit(j,18*power,2,ctx,12*power)
 	resolve()
+
+func _on_full_row_hit(_reason:String):
+	pass
 
 func ready(i):
 	if bool(locked_slots.get(i,false)):return false

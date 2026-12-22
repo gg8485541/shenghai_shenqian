@@ -8,7 +8,7 @@ func _init():
 	paths.append_array(["diver.gd","art/rig/workbench.png","art/rig/base.png","art/rig/organs.png","art/lab/specimens.png","art/reef/enemies.png","art/bell/workshop_bg.png","art/bell/enemies.png","art/bell/overseer.png","art/culture/jaw_parts.png","art/culture/micro_organs.png","art/culture/forbidden_parts.png","art/culture/ribbon_flesh.png","art/culture/ribbon_insect.png","art/culture/ribbon_sacred.png","art/culture/ribbon_demon.png","art/culture/ribbon_biomech.png","art/culture/ribbon_spine.png"])
 	paths.append_array(["art/lab/conservatory.png","art/lab/vessel.png","art/lab/grafts.png","art/lab/stations.png"])
 	# 模块化拆件美术（crab / sentinel / hound / matron / shared-kit）
-	for sub in ["crab","sentinel","hound","matron","shared"]:
+	for sub in ["crab","sentinel","hound","matron","spider","shared"]:
 		var dir=DirAccess.open("res://art/rigs/"+sub)
 		if dir:
 			dir.list_dir_begin()
