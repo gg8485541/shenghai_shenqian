@@ -22,12 +22,6 @@ const ENEMY_LIMB=[
 const WARDEN_BODY=Rect2(784,0,752,511)
 const WARDEN_DRILL=Rect2(0,600,766,302)
 const WARDEN_SHIELD=Rect2(898,515,510,494)
-const BELL_ENEMY_RECTS=[
-	Rect2(49,87,408,392),
-	Rect2(543,67,433,412),
-	Rect2(63,570,419,398),
-	Rect2(563,600,390,364),
-]
 const OVERSEER_BODY=Rect2(103,30,593,706)
 const OVERSEER_HAMMER=Rect2(717,65,548,281)
 const OVERSEER_PLATE=Rect2(857,378,282,334)
@@ -47,7 +41,6 @@ var curtain
 var bell_bg:Texture2D
 var enemy_tex:Texture2D
 var boss_tex:Texture2D
-var bell_enemy_tex:Texture2D
 var overseer_tex:Texture2D
 var dispatch=""
 var current_speed=0.6
@@ -62,7 +55,6 @@ var formation_slots=[]
 var formation_wave=-1
 var fx_particles=[]
 var flying_limbs=[]
-var last_torn_count=0
 
 func _ready():
 	setup_stage()
@@ -81,7 +73,6 @@ func _ready():
 	enemy_tex=_load_tex("res://art/reef/enemies.png")
 	boss_tex=_load_tex("res://art/gate/parts.png")
 	bell_bg=_load_tex("res://art/bell/workshop_bg.png")
-	bell_enemy_tex=_load_tex("res://art/bell/enemies.png")
 	overseer_tex=_load_tex("res://art/bell/overseer.png")
 	if demo>=0:
 		trip=trip.duplicate(true)
@@ -117,9 +108,7 @@ func _load_tex(p:String)->Texture2D:
 	if img.load_png_from_buffer(FileAccess.get_file_as_bytes(p))!=OK:return null
 	# 齿轮孔和导管内侧保留了图集的白色底。仅在这些区域做透明度过渡。
 	var holes=[]
-	if p=="res://art/bell/enemies.png":
-		holes=[Rect2i(70,172,196,180),Rect2i(675,154,304,291),Rect2i(190,742,112,96),Rect2i(719,748,202,138)]
-	elif p=="res://art/bell/overseer.png":
+	if p=="res://art/bell/overseer.png":
 		holes=[Rect2i(395,58,190,221),Rect2i(490,263,127,136)]
 	if not holes.is_empty() and img.get_format()==Image.FORMAT_RGBA8:
 		var pixels=img.get_data()
@@ -148,7 +137,6 @@ func fight():
 	hitstop=0.0
 	fx_particles.clear()
 	flying_limbs.clear()
-	last_torn_count=0
 	if demo>=0:
 		parts=Circuit.FIRE.duplicate()
 		if demo==2:parts[5]=9
@@ -206,14 +194,30 @@ func receive(kind,src,dst,value,label):
 	if kind=="graft":
 		callout(label,5)
 		sound.play("link",-9)
-		if d!=null and d.torn.size()>last_torn_count:
-			last_torn_count=d.torn.size()
-			var broken_part=d.torn.back()
-			var origin=point(0) if d.room=="H" or broken_part==d.creatures[0] else point(1)
-			hitstop=0.045
-			_spawn_burst(origin,ROSE,16,340.0)
-			_spawn_burst(origin,H,10,280.0)
-			flying_limbs.append({"part":broken_part,"p":origin,"v":Vector2(randf_range(-90,140),-340),"rot":0.0,"spin":randf_range(-9.0,9.0),"life":0.95})
+		return
+	if kind=="limb_break":
+		var sp:int=d.creatures[dst]
+		var limbs:Array=d.targets[dst].get("limbs",[])
+		var lp:String="" if limbs.is_empty() else str(limbs[0].get("limb_part",""))
+		var origin:Vector2=point(dst)
+		if d.zone=="spire" and d.room=="H" and dst==0 and value in [4,5]:
+			lp="spire:%d"%value
+			origin=SPIRE_FEET+EnemyDraw.PRIEST_JOINTS[value-4]
+		elif d.zone=="furnace" and d.room=="H" and dst==0 and value in [4,5]:
+			lp="furnace:%d"%value
+			origin=matron_joint(value)
+		if d.room!="H" or dst!=0:
+			var sc:float=0.78 if d.room=="H" else (0.72 if _row_slot(dst)[0]==1 else 0.90)*(0.88 if d.targets.size()>=4 else 1.0)
+			var spec:Dictionary=EnemyDraw.CHASSIS_SPECS[EnemyDraw.chassis_id_for(d.zone,sp)]
+			if spec.has("bell_rig") or d.zone=="spire" or (d.zone=="furnace" and sp==3):
+				origin+=Vector2(spec.stump_local)*sc
+			else:
+				origin=enemy_draw.skill_origin(d.zone,sp,d.targets[dst],origin,sc)
+		hitstop=0.045
+		_spawn_burst(origin,ROSE,16,340.0)
+		_spawn_burst(origin,H,10,280.0)
+		flying_limbs.append({"part":value,"zone":d.zone,"species":sp,"limb_part":lp,"p":origin,"v":Vector2(randf_range(-90,140),-340),"rot":0.0,"spin":randf_range(-9.0,9.0),"life":0.95})
+		return
 	else:
 		if kind in ["hit","blast","burn","bleed","guard","blight","stasis"] and dst>=0 and dst<enemy_flash.size():
 			enemy_flash[dst]=1.0
@@ -367,7 +371,7 @@ func act(key):
 				d.assisted=automatic
 			"target":
 				if d.room=="H":
-					if d.torn.is_empty():d.side=9-d.side
+					if not d.boss_native_locked:d.select_boss_side(9-d.side)
 				else:
 					var n_t=d.targets.size()
 					if n_t>0:
@@ -388,8 +392,11 @@ func _input(event):
 			if buttons[key].has_point(pos):
 				act(key)
 				return
-		if page=="fight" and not paused and ended<0 and d.room=="H" and d.torn.is_empty():
-			if pos.distance_to(point(0))<230:d.side=4 if pos.x<1030 else 5
+		if page=="fight" and not paused and ended<0 and d.room=="H" and not d.boss_native_locked:
+			if d.zone in ["spire","furnace"]:
+				var picked_part=spire_part_at(pos-camera) if d.zone=="spire" else matron_part_at(pos-camera)
+				if picked_part>0:d.select_boss_side(picked_part)
+			elif pos.distance_to(point(0))<230:d.select_boss_side(4 if pos.x<1030 else 5)
 		if page=="fight" and not paused and ended<0 and d.room!="H":
 			var nearest=135.0
 			var picked=-1
@@ -647,29 +654,6 @@ func draw_bell_pendulum():
 		draw_texture_rect_region(overseer_tex,Rect2(-518,-138,548,281),OVERSEER_HAMMER,Color("d8c6b4"))
 		draw_set_transform(Vector2.ZERO)
 
-func draw_bell_creature(sp,p,scale_by,damaged=false,hit_f=0.0,wind=0.0):
-	if bell_enemy_tex==null or sp<0 or sp>3:
-		return
-	var wave=sin(time*3.5+p.x*.035)
-	var sx=scale_by*(1.0+0.024*wave+wind*.09-hit_f*.10)
-	var sy=scale_by*(1.0-0.022*wave-wind*.08+hit_f*.09)
-	var rot=hit_f*.13-wind*.07+0.015*wave
-	var tint=Color(1.0+hit_f*.48,1.0+hit_f*.22-wind*.10,1.0+hit_f*.09-wind*.16,1.0)
-	if damaged:tint=tint.darkened(.16)
-	glow(Vector2(p.x,p.y+117*scale_by if sp<2 else 633),160*scale_by,Color(0,.03,.05,.94 if sp<2 else .48),.14)
-	if wind>0.05:glow(p,155*scale_by,Color(R,.42*wind),.7)
-	var br:Rect2=BELL_ENEMY_RECTS[sp]
-	var b_sc=[0.62,0.60,0.62,0.58][sp]
-	draw_set_transform(p,rot,Vector2(sx,sy)*b_sc)
-	draw_texture_rect_region(bell_enemy_tex,Rect2(-br.size*.5,br.size),br,tint)
-	if damaged:
-		var scar=[Vector2(-110,8),Vector2(-105,18),Vector2(45,-40),Vector2(15,0)][sp]
-		glow(scar,58,Color(R,.72+.18*wave))
-		for j in 3:
-			var mark=scar+Vector2(j*10,-j*5)
-			ln(mark+Vector2(-8,-12),mark+Vector2(2,8),INK_LINE,4)
-			ln(mark+Vector2(-8,-12),mark+Vector2(2,8),R,1.5)
-	draw_set_transform(Vector2.ZERO)
 
 func draw_bell_overseer():
 	var high=d.targets[0]
@@ -734,6 +718,67 @@ func draw_bell_overseer():
 	if lunge>0:
 		ln(main,HERO-Vector2(0,125),Color(R,lunge),10*lunge)
 
+const MATRON_FEET=Vector2(1140,672)
+const MATRON_SCALE=0.82
+
+func matron_pose()->Dictionary:
+	var u:Dictionary=d.targets[0]
+	var wind=1.0-float(u.windup)/maxf(1.0,u.windup_max) if u.windup>0 else 0.0
+	var kind=str(u.get("windup_kind",""))
+	return {
+		"hit_f":enemy_flash[0],"wind":wind,"side":d.side,
+		"grab_prog":clampf(1.0-float(d.matron_grab_tick)/200.0,0.0,1.0) if d.matron_fuse_state=="grabbing" else 0.0,
+		"fused":d.matron_fuse_state=="fused" or d.matron_shoulder_jaw,
+		"shoulder_broken":d.matron_shoulder_broken,
+		"pump_broken":4 in d.torn,"heart_broken":5 in d.torn,
+		"shoulder_wind":wind if kind=="matron_shoulder_bite" else 0.0,
+		"pump_wind":wind if kind=="mother_pump" else 0.0,
+		"heart_wind":wind if kind=="mother_furnace" else 0.0,
+		"bud":1.0 if d.boss_bud_active else float(d.boss_regen_tick)/maxf(1,d.boss_regen_max),
+		"sealed":d.boss_cauterize_end>d.clock,
+	}
+
+func matron_joint(part:int,bud:bool=false)->Vector2:
+	var pose=matron_pose()
+	return EnemyDraw.matron_transform(MATRON_FEET,MATRON_SCALE,time,pose)*EnemyDraw.matron_anchor(part,pose,bud)
+
+func matron_part_at(p:Vector2)->int:
+	if p.distance_to(matron_joint(5))<54:return 5
+	var pose=matron_pose()
+	var muzzle=EnemyDraw.matron_transform(MATRON_FEET,MATRON_SCALE,time,pose)*EnemyDraw.matron_muzzle(pose)
+	var elbow=2.0*matron_joint(4)-muzzle
+	if p.distance_to(Geometry2D.get_closest_point_to_segment(p,muzzle,elbow))<41:return 4
+	return -1
+
+const SPIRE_FEET=Vector2(1140,674)
+
+func spire_part_at(p:Vector2)->int:
+	for i in 2:
+		var delta=p-SPIRE_FEET-EnemyDraw.PRIEST_JOINTS[i]
+		if i==0 and absf(delta.x)<103 and delta.y>=-85 and delta.y<21:return 4
+		if i==1 and absf(delta.x)<75 and absf(delta.y)<63:return 5
+	return -1
+
+func draw_spire_priest():
+	var u:Dictionary=d.targets[0]
+	var wind=1.0-float(u.windup)/maxf(1.0,u.windup_max) if u.windup>0 else 0.0
+	var loss=smoothstep(0,.91,time-ended) if ended>=0 and d.hp>0 else 0.0
+	var broken=4 if 4 in d.torn else (5 if 5 in d.torn else -1)
+	var growth=1.0 if d.boss_bud_active else float(d.boss_regen_tick)/maxf(1,d.boss_regen_max)
+	var feet=SPIRE_FEET+camera+Vector2(60,510)*loss
+	enemy_draw.draw_priest(self,feet,1.0,time,{"hit":enemy_flash[0],"wind":wind,"kind":u.windup_kind,
+		"broken":broken,"side":d.side,"bud":growth,"sealed":d.boss_cauterize_end>d.clock})
+	var center=feet+Vector2(-10,-220)
+	if u.marked>d.clock:
+		for j in 4:arc(center,89,1.571*j+.24,1.571*j+.98,A,4)
+	for j in mini(12,u.burn*2):
+		var f=fposmod(time*1.33+j*.178,1.0)
+		glow(center+Vector2(120*sin(j*13.39),120-f*220),44,Color(EMBER,.48*(1-f)))
+	for j in mini(8,u.blood):
+		disk(center+Vector2(128*sin(j*3.75),-10+fposmod(j*37+time*170,160)),5,BLOOD)
+	var lunge=flash("wound",.41)+flash("guard",.41)
+	if lunge>0:ln(feet+Vector2(-184,-351),HERO-Vector2(0,125),Color(R,lunge),10*lunge)
+
 func draw_targets():
 	overhead_positions.clear()
 	var is_bell=d.zone=="bell"
@@ -741,11 +786,19 @@ func draw_targets():
 	var is_spire=d.zone=="spire"
 	var is_chamber=d.zone=="chamber"
 	var is_endless=d.zone=="endless"
-	var stage_bg=bell_bg if ((is_bell or is_furnace or is_spire or is_chamber or is_endless) and bell_bg) else curtain
-	if stage_bg:
-		var bg_tint=Color(1.0,.91,.72,.96) if is_chamber else (Color(.74,.62,.92,.95) if is_endless else (Color(.62,.76,.96,.94) if is_spire else (Color(1.0,.62,.52,.94) if is_furnace else (Color(.86,.88,.90,.94) if is_bell else Color(.82,.81,.76,.88)))))
-		draw_texture_rect(stage_bg,Rect2(0,-130 if (is_bell or is_furnace or is_spire or is_chamber or is_endless) else 0,1600,900),false,bg_tint)
-		rect(0,0,1600,694,Color("24150a44") if is_chamber else (Color("12082064") if is_endless else (Color("0e0b2056") if is_spire else (Color("1c080954") if is_furnace else (Color("0a111738") if is_bell else Color("06141944"))))))
+	var stage_bg=bell_bg if ((is_bell or is_chamber or is_endless) and bell_bg) else curtain
+	if is_spire:
+		var cathedral=enemy_draw.tex(EnemyDraw.SPIRE_BG)
+		if cathedral:draw_texture_rect(cathedral,Rect2(0,-45,1600,900),false,Color("c9d2e6"))
+		rect(0,0,1600,694,Color("09142a40"))
+	elif is_furnace:
+		var foundry=enemy_draw.tex(EnemyDraw.FOUNDRY_BG)
+		if foundry:draw_texture_rect(foundry,Rect2(0,-41,1600,900),false,Color("c9c5c5"))
+		rect(0,0,1600,694,Color("16081238"))
+	elif stage_bg:
+		var bg_tint=Color(1.0,.91,.72,.96) if is_chamber else (Color(.74,.62,.92,.95) if is_endless else (Color(.86,.88,.90,.94) if is_bell else Color(.82,.81,.76,.88)))
+		draw_texture_rect(stage_bg,Rect2(0,-130 if (is_bell or is_chamber or is_endless) else 0,1600,900),false,bg_tint)
+		rect(0,0,1600,694,Color("24150a44") if is_chamber else (Color("12082064") if is_endless else (Color("0a111738") if is_bell else Color("06141944"))))
 	var fog=(Color("f2cf84") if is_chamber else (Color("d46cff") if is_endless else ({"A":Color("7df2d6"),"B":Color("b28cff"),"C":Color("58e0c8"),"D":Color("a086ff"),"F":Color("72f0c4"),"G":Color("c78bff"),"H":Color("9e7cff")}[d.room] if is_spire else ({"A":EMBER,"B":ROSE,"C":Color("ff7c44"),"D":EMBER,"F":R,"G":ROSE,"H":R}[d.room] if is_furnace else ({"A":H,"B":Color("7ab2c4"),"C":ROSE,"D":H,"F":EMBER,"G":Color("c89246"),"H":R}[d.room] if is_bell else {"A":A,"B":EMBER,"C":LIME,"D":A,"F":ROSE,"G":LIME,"H":R}[d.room])))))
 	if is_chamber:
 		# 失重圣殿黄金光轮与同心齿轮背景
@@ -766,8 +819,8 @@ func draw_targets():
 		glow(Vector2(760,90),680,Color(.78,.86,.94,.11+.03*sin(time*.8)),.55)
 		draw_bell_pendulum()
 	elif is_spire:
-		glow(Vector2(820,210),760,Color("6be8cf26"),.32)
-		rect(0,636,1600,58,Color("1a143266"))
+		var surge=clampf(1.0-float(d.next_tide-d.clock)/120.0,0.0,1.0) if d.next_tide>=0 else 0.0
+		glow(Vector2(805,356),640,Color("71ffe8",.055+.19*surge),.40)
 		for bi in 14:
 			var bx=85+bi*110+sin(time*1.4+bi)*22
 			var bf=fposmod(time*.55+bi*.21,1.0)
@@ -775,13 +828,14 @@ func draw_targets():
 			glow(Vector2(bx,by),16,Color("7ef5d8",(1.0-bf)*.35))
 			disk(Vector2(bx,by),3.2,Color("d8b8ff",(1.0-bf)*.7))
 	elif is_furnace:
-		glow(Vector2(820,665),780,Color(EMBER,.22+.06*sin(time*2.2)),.22)
-		rect(0,632,1600,62,Color("3c0c1266"))
-		for bi in 14:
-			var bx=90+bi*108+sin(time*1.8+bi)*18
-			var bf=fposmod(time*.7+bi*.19,1.0)
-			var by=676-bf*42
-			ring(Vector2(bx,by),5+bf*11,Color(EMBER,(1.0-bf)*.55),1.8)
+		var surge=clampf(1.0-float(d.next_pool-d.clock)/120.0,0.0,1.0) if d.next_pool>=0 else 0.0
+		glow(Vector2(810,592),760,Color(EMBER,.10+.48*surge),.16)
+		for stream in [625,744,875,984]:
+			glow(Vector2(stream,581),86,Color(EMBER,.18+surge*.55),.48)
+			for bi in 5:
+				var bf=fposmod(time*.86+bi*.21+stream*.03,1.0)
+				var spark=Vector2(stream+sin(bi*3.4+stream+time)*bf*56,581-bf*(38+surge*94))
+				disk(spark,1.5+surge,Color(H,(1.0-bf)*.78))
 	else:
 		glow(Vector2(760,90),620,Color(1,.92,.72,.11+.04*sin(time*.8)),.55)
 	glow(Vector2(1176,540),650,Color(fog,.20),.44)
@@ -793,24 +847,16 @@ func draw_targets():
 	glow(HERO,205,Color(BLACK,.9),.105)
 	if d.room=="H":
 		if is_furnace:
-			var b0=d.targets[0]
-			var b_wind=clampf(1.0-float(b0.get("windup",0))/maxf(1.0,float(b0.get("windup_max",1))),0.0,1.0) if int(b0.get("windup",0))>0 else 0.0
-			var grab_p=clampf(1.0-float(d.matron_grab_tick)/200.0,0.0,1.0) if d.matron_fuse_state=="grabbing" else 0.0
-			enemy_draw.draw_matron(self,b0,Vector2(1140,672)+camera,0.82,time,{
-				"hit_f":enemy_flash[0],
-				"wind":b_wind,
-				"grab_prog":grab_p,
-				"fused":d.matron_fuse_state=="fused" or d.matron_shoulder_jaw,
-				"shoulder_broken":d.matron_shoulder_broken,
-				"pump_broken":4 in d.torn,
-				"shoulder_wind":b_wind if str(b0.get("windup_kind",""))=="matron_shoulder_bite" else 0.0,
-			})
+			var pose=matron_pose()
+			enemy_draw.draw_matron(self,d.targets[0],MATRON_FEET+camera,MATRON_SCALE,time,pose)
 			if d.matron_fuse_state=="grabbing":
+				var grab_p=pose.grab_prog
 				var sock_w=Vector2(1140,665)+camera+Vector2(105,-360)
 				cut(sock_w.x-120,sock_w.y-46,240,42,Color("1a0a06ee"),H,8)
 				meter(sock_w.x-106,sock_w.y-18,212,7,grab_p,H)
 				txt("抓取猎犬 %.1fs · 破韧/拆颚打断"%(d.matron_grab_tick*.01),sock_w.x,sock_w.y-26,14,H,1)
-		elif is_bell or is_spire or is_chamber or is_endless:draw_bell_overseer()
+		elif is_spire:draw_spire_priest()
+		elif is_bell or is_chamber or is_endless:draw_bell_overseer()
 		else:draw_warden_boss()
 		# 五层造物主 · 反向嫁接锁链与管路接管视觉警示
 		if is_chamber and d.grafted_active:
@@ -828,13 +874,19 @@ func draw_targets():
 			txt("管路接管 %.1fs · 放压/破韧/借招倒灌！"%maxf(0,d.hijack_wind*.01),700,320,21,ROSE,1)
 		if (is_furnace or is_spire) and (d.boss_bud_active or d.boss_regen_tick>0 or d.boss_cauterize_end>d.clock):
 			var bud_p=Vector2(1015,435)+camera
+			if is_spire:
+				var joint=SPIRE_FEET+EnemyDraw.PRIEST_JOINTS[0 if 4 in d.torn else 1]+camera
+				bud_p=joint+Vector2(181,36)
+				ln(joint+Vector2(35,0),bud_p-Vector2(54,0),Color(A,.7),1.5)
+			else:
+				var joint=matron_joint(4 if 4 in d.torn else 5,true)+camera
+				bud_p=joint+Vector2(-155,-40)
+				ln(joint-Vector2(32,0),bud_p+Vector2(54,0),Color(EMBER,.7),1.5)
 			var bud_col=Color("9c7cff") if is_spire else ROSE
 			if d.boss_bud_active:
-				glow(bud_p,78,Color(bud_col,.62+.2*sin(time*6)))
-				disk(bud_p,28,Color("261442") if is_spire else Color("5c1220"))
-				ring(bud_p,32,A if is_spire else EMBER,3.2)
-				meter(bud_p.x-54,bud_p.y-46,108,8,float(d.boss_bud_shell)/maxf(1.0,45.0),bud_col)
-				txt("灵视菌芽" if is_spire else "异化再生芽",bud_p.x,bud_p.y-54,15,H,1)
+				var bar_y=bud_p.y
+				meter(bud_p.x-54,bar_y,108,8,float(d.boss_bud_shell)/maxf(1.0,d.boss_bud_max_shell),bud_col)
+				txt("灵视菌芽" if is_spire else "异化再生芽",bud_p.x,bar_y-8,15,H,1)
 			elif d.boss_cauterize_end>d.clock:
 				glow(bud_p,64,Color(EMBER,.52))
 				txt("残肢焦封 %.1fs"%((d.boss_cauterize_end-d.clock)*.01),bud_p.x,bud_p.y-36,15,EMBER,1)
@@ -848,20 +900,34 @@ func draw_targets():
 			if not d.active(i):continue
 			var sp_pos=point(i)+camera+Vector2(0,6*sin(time*3+i))
 			var sp_wind=clampf(1.0-float(d.targets[i].get("windup",0))/maxf(1.0,float(d.targets[i].get("windup_max",1))),0.0,1.0) if int(d.targets[i].get("windup",0))>0 else 0.0
-			if is_furnace and d.creatures[i]==0:
+			if d.zone=="reef" and d.creatures[i]==1:
+				enemy_draw.draw_crab(self,d.targets[i],sp_pos+Vector2(0,10),0.50,time,enemy_flash[i],sp_wind)
+			elif d.zone=="reef" and d.creatures[i] in [0,2,3]:
+				enemy_draw.draw_split_reef(self,d.creatures[i],d.targets[i],sp_pos,0.80,time,enemy_flash[i],sp_wind)
+			elif is_furnace and d.creatures[i]==0:
 				enemy_draw.draw_hound(self,d.targets[i],sp_pos+Vector2(0,22),0.66,time,enemy_flash[i],sp_wind,d.matron_fuse_state=="fused")
 			elif is_furnace and d.creatures[i]==1:
 				enemy_draw.draw_sentinel(self,d.targets[i],sp_pos,0.68,time,enemy_flash[i],sp_wind)
-			elif is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],sp_pos,0.78,d.targets[i].shell<=0,enemy_flash[i],sp_wind)
-			else:creature(d.creatures[i],sp_pos,0.80,d.targets[i].shell<=0,enemy_flash[i],sp_wind)
+			elif is_furnace and d.creatures[i]==2:
+				enemy_draw.draw_spider(self,d.targets[i],sp_pos+Vector2(0,18),0.72,time,{"hit_f":enemy_flash[i],"wind":sp_wind})
+			elif is_furnace and d.creatures[i]==3:
+				enemy_draw.draw_pump_priest(self,d.targets[i],sp_pos,0.78,time,enemy_flash[i],sp_wind)
+			elif is_spire:
+				enemy_draw.draw_spire(self,d.creatures[i],d.targets[i],sp_pos,0.78,time,enemy_flash[i],sp_wind)
+			elif (is_chamber or is_endless) and d.creatures[i]==2:
+				enemy_draw.draw_sacred_seraph(self,d.creatures[i],d.targets[i],sp_pos,0.78,time,enemy_flash[i],sp_wind)
+			else:
+				enemy_draw.draw_bell_chassis(self,d.creatures[i],d.targets[i],sp_pos,0.78,time,enemy_flash[i],sp_wind)
 			overhead_positions[i]=sp_pos
 	else:
-		# 精英修复/调律管路连线
+		# 精英修复/调律管路连线（从底盘实际挂点出发）
 		for i in d.creatures.size():
 			if d.active(i) and d.creatures[i]==3 and d.targets[i].shell>0:
 				for j in d.creatures.size():
 					if j!=i and d.active(j) and int(d.targets[j].get("row",0))==0:
-						cord(point(i),point(j),72,ROSE if is_furnace else (H if is_bell else LIME),2.2,(d.clock%400)/400.)
+						var sc_i:float=(0.72 if _row_slot(i)[0]==1 else 0.90)*(0.88 if d.targets.size()>=4 else 1.0)
+						var src_p:Vector2=enemy_draw.skill_origin(d.zone,d.creatures[i],d.targets[i],point(i),sc_i)
+						cord(src_p,point(j),72,ROSE if is_furnace else (H if is_bell else LIME),2.2,(d.clock%400)/400.)
 						break
 		# 严格按 squad.html 景深：先画所有后排（row==1），再画所有前排（row==0）
 		var draw_order=[]
@@ -926,27 +992,35 @@ func draw_targets():
 						sac_states[wn]=1 if s_age<0.55 else 2
 						sac_ages[wn]=s_age
 				enemy_draw.draw_spider(self,u_sp,p+Vector2(0,18),0.94*sc,time,{"hit_f":enemy_flash[i],"wind":sp_wind,"shaking":sp_shaking,"sac_states":sac_states,"sac_ages":sac_ages})
-			elif is_bell or is_furnace or is_spire or is_chamber or is_endless:draw_bell_creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
-			else:creature(d.creatures[i],p,sc,d.targets[i].shell<=0,enemy_flash[i],wind)
-	# 飞脱的可破拆器官与打击粒子
+			elif is_furnace and d.creatures[i]==3:
+				enemy_draw.draw_pump_priest(self,d.targets[i],p,sc,time,enemy_flash[i],wind)
+			elif is_spire:
+				enemy_draw.draw_spire(self,d.creatures[i],d.targets[i],p,sc,time,enemy_flash[i],wind)
+			elif (is_chamber or is_endless) and d.creatures[i]==2:
+				enemy_draw.draw_sacred_seraph(self,d.creatures[i],d.targets[i],p,sc,time,enemy_flash[i],wind)
+			elif is_bell or is_furnace or is_spire or is_chamber or is_endless:
+				enemy_draw.draw_bell_chassis(self,d.creatures[i],d.targets[i],p,sc,time,enemy_flash[i],wind)
+			else:
+				enemy_draw.draw_split_reef(self,d.creatures[i],d.targets[i],p,sc,time,enemy_flash[i],wind)
+	# 飞脱的可破拆器官与打击粒子（统一按 layer/species/graft 路由）
 	for fl in flying_limbs:
 		var alpha=clampf(fl.life*1.4,0.0,1.0)
 		var bp=int(fl.part)
-		if is_bell and bp in [4,5] and overseer_tex:
-			var r=OVERSEER_HAMMER if bp==4 else OVERSEER_PLATE
-			draw_set_transform(fl.p,fl.rot,Vector2.ONE*.36)
-			draw_texture_rect_region(overseer_tex,Rect2(-r.size*.5,r.size),r,Color(1,1,1,alpha))
-			draw_set_transform(Vector2.ZERO)
-		elif not is_bell and bp>=0 and bp<4 and enemy_tex:
-			var lr:Rect2=ENEMY_LIMB[bp]
-			draw_set_transform(fl.p,fl.rot,Vector2.ONE*.55)
-			draw_texture_rect_region(enemy_tex,Rect2(-lr.size*.5,lr.size),lr,Color(1,1,1,alpha))
-			draw_set_transform(Vector2.ZERO)
-		elif not is_bell and bp in [4,5] and boss_tex:
-			var r=WARDEN_DRILL if bp==4 else WARDEN_SHIELD
-			draw_set_transform(fl.p,fl.rot,Vector2.ONE*.34)
-			draw_texture_rect_region(boss_tex,Rect2(-r.size*.5,r.size),r,Color(1,1,1,alpha))
-			draw_set_transform(Vector2.ZERO)
+		if bp in [4,5]:
+			if is_spire or is_furnace:
+				enemy_draw.draw_flying_limb(self,fl)
+			elif (is_bell or is_chamber or is_endless) and overseer_tex:
+				var r=OVERSEER_HAMMER if bp==4 else OVERSEER_PLATE
+				draw_set_transform(fl.p,fl.rot,Vector2.ONE*.36)
+				draw_texture_rect_region(overseer_tex,Rect2(-r.size*.5,r.size),r,Color(1,1,1,alpha))
+				draw_set_transform(Vector2.ZERO)
+			elif boss_tex:
+				var r=WARDEN_DRILL if bp==4 else WARDEN_SHIELD
+				draw_set_transform(fl.p,fl.rot,Vector2.ONE*.34)
+				draw_texture_rect_region(boss_tex,Rect2(-r.size*.5,r.size),r,Color(1,1,1,alpha))
+				draw_set_transform(Vector2.ZERO)
+		else:
+			enemy_draw.draw_flying_limb(self,fl)
 	for pt in fx_particles:
 		var al=clampf(pt.life/pt.max,0.0,1.0)
 		glow(pt.p,pt.r*2.8,Color(pt.c.r,pt.c.g,pt.c.b,al*.5))
@@ -1132,6 +1206,8 @@ func _combat_header():
 	txt("%d / %d"%[maxi(t.hp,0),t.maximum],1478,35,22,Color("ff9d87"),2)
 	gauge(1030,46,448,13,float(t.hp)/t.maximum,Color("f46654"),10)
 	var defense="已锁定 · 已夺他部" if (d.room=="H" and i==0 and d.boss_native_locked) else ("已破拆" if t.shell<=0 else ("韧性 %d"%t.shell if t.shell_stage>=2 else "甲壳 %d"%t.shell))
+	if d.zone in ["spire","furnace"] and d.room=="H" and i==0 and d.boss_native_locked:
+		defense="已破拆 · 已锁定"
 	txt(d.limb_name(d.part_at(i)),1030,83,16,H)
 	gauge(1132,72,236,7,float(t.shell)/maxf(1,t.max_shell),G,5 if d.room=="H" else (4 if d.creatures[i]==3 else 3))
 	txt(defense,1478,84,16,H,2)
@@ -1181,7 +1257,7 @@ func _stage_notes(y):
 	elif (d.zone=="spire" or d.echo_mode=="spire") and d.next_tide>=0:
 		txt(("神经潮汐已逆转  %.1f 秒  ·  清孢蚀震敌排" if d.tide_break_armed else "孢雾神经潮汐  %.1f 秒  ·  破拆可逆转")%maxf(0,(d.next_tide-d.clock)*.01),32,y,17,A if d.tide_break_armed else Color("d1b9ff"))
 		y+=29
-	if store.contract_active():
+	if d.zone=="endless" and store.contract_active():
 		txt("追猎契约  ·  "+Lab.NAMES[int(store.data.hunt_contract.get("part",0))],32,y,16,H)
 		y+=26
 	# 10 号 §3.2：战斗中仅展示当前已激活的共鸣徽章（最多 5 枚，真实触发 0.25s 亮边脉冲）
@@ -1208,7 +1284,8 @@ func _stage_notes(y):
 	if d.room=="G":
 		for i in d.creatures.size():
 			if d.active(i) and d.creatures[i]==3 and d.targets[i].shell>0:
-				txt(("调律修复  %.1f 秒" if d.zone=="bell" else "母虫修复  %.1f 秒")%(maxf(0,float(d.targets[i].get("pipe_cd",0)))*.01),32,y,17,H if d.zone=="bell" else LIME)
+				var repair_label={"bell":"调律修复","spire":"菌丝修复","furnace":"心泵修复"}.get(d.zone,"母虫修复")
+				txt(repair_label+"  %.1f 秒"%(maxf(0,float(d.targets[i].get("pipe_cd",0)))*.01),32,y,17,H if d.zone=="bell" else LIME)
 				y+=29
 				break
 	var headline=banner if ago("banner")<1.3 else (dispatch if d.clock<320 and demo<0 else "")
@@ -1272,6 +1349,26 @@ func _preview_suffix(rm_key:String)->String:
 	var tag="  [追猎命中]" if bool(pv.get("has_hunt",false)) else ("  [错过追猎]" if bool(pv.get("misses_hunt",false)) else "")
 	return str(pv.get("summary",""))+tag
 
+func map_representative(key:String)->Dictionary:
+	var room=key if key!="F" else ("F_C" if trip.path=="C" else "F_B")
+	var waves:Array=trip.get("formations",{}).get(room,[])
+	var units:Dictionary=trip.get("encounter_units",{})
+	var choice:Dictionary={}
+	var best=-1
+	for wave in waves:
+		for uid in wave:
+			if not units.has(uid):continue
+			var unit:Dictionary=units[uid]
+			if key=="G" and journey.zone_id()=="furnace" and int(unit.species)==3:return unit
+			var priority=1 if int(unit.species)==3 else 0
+			for limb in unit.get("limbs",[]):
+				if limb.get("grafted",false):priority+=2
+				if int(limb.get("drop_part",-1))==int(store.data.get("hunt",-2)):priority+=4
+			if priority>best:
+				choice=unit
+				best=priority
+	return choice
+
 func map_draw():
 	if page in ["start","fork","rest"]:
 		journey.ensure_segment_frozen()
@@ -1294,10 +1391,27 @@ func map_draw():
 		if key=="E":
 			rect(p.x-6,p.y-29,12,58,LIME)
 			rect(p.x-29,p.y-6,58,12,LIME)
+		elif journey.zone_id()=="furnace":
+			if key=="H":
+				enemy_draw.draw_matron(self,{},p+Vector2(-9,50),.16,time,{"miniature":true})
+			else:
+				var unit=map_representative(key)
+				match int(unit.get("species",0)):
+					0:enemy_draw.draw_hound(self,unit,p,.21,time)
+					1:enemy_draw.draw_sentinel(self,unit,p,.24,time)
+					2:enemy_draw.draw_spider(self,unit,p,.26,time)
+					3:enemy_draw.draw_pump_priest(self,unit,p,.41,time,0,0,true)
+		elif journey.zone_id()=="spire":
+			if key=="H":
+				enemy_draw.draw_priest(self,p+Vector2(0,51),.21,time,{"miniature":true})
+			else:
+				var unit=map_representative(key)
+				var species=int(unit.get("species",{"A":0,"B":1,"C":2,"D":0,"F":2,"G":3}.get(key,0)))
+				enemy_draw.draw_spire(self,species,unit,p,.39,time,0,0,true)
 		elif key=="H":
-			if journey.zone_id() in ["bell","furnace"] and overseer_tex:
+			if journey.zone_id()=="bell" and overseer_tex:
 				draw_set_transform(p+Vector2(0,4),0,Vector2.ONE*.145)
-				draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_BODY.size*.5,OVERSEER_BODY.size),OVERSEER_BODY,Color(1.0,.68,.62,1.0) if journey.zone_id()=="furnace" else Color.WHITE)
+				draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_BODY.size*.5,OVERSEER_BODY.size),OVERSEER_BODY,Color.WHITE)
 				draw_set_transform(Vector2.ZERO)
 			elif boss_tex:
 				draw_set_transform(p+Vector2(2,6),0,Vector2.ONE*.145)
@@ -1305,8 +1419,8 @@ func map_draw():
 				draw_set_transform(Vector2.ZERO)
 			else:auger(p+Vector2(40,0),PI,87,.42,elapsed,0,false)
 		else:
-			var sp_idx=({"A":0,"B":0,"C":1,"D":1,"F":2 if trip.path=="C" else 0,"G":3}[key] if journey.zone_id() in ["bell","furnace"] else {"A":0,"B":1,"C":2,"D":0,"F":2 if trip.path=="C" else 1,"G":3}[key])
-			if journey.zone_id() in ["bell","furnace"]:draw_bell_creature(sp_idx,p,.36,key in trip.visited)
+			var sp_idx=({"A":0,"B":0,"C":1,"D":1,"F":2 if trip.path=="C" else 0,"G":3}[key] if journey.zone_id()=="bell" else {"A":0,"B":1,"C":2,"D":0,"F":2 if trip.path=="C" else 1,"G":3}[key])
+			if journey.zone_id()=="bell":enemy_draw.draw_bell_chassis(self,sp_idx,{"shell":0 if key in trip.visited else 1},p,.36,time)
 			else:creature(sp_idx,p,.34,key in trip.visited)
 		txt(journey.room_name(key),p.x,p.y+95,23,tint,1,true)
 		if active:buttons[key]=Rect2(p-Vector2(77,72),Vector2(154,177))
@@ -1335,8 +1449,10 @@ func _draw():
 		super._draw()
 		return
 	buttons.clear()
-	var map_bg=bell_bg if (journey.zone_id() in ["bell","furnace","spire","chamber","endless"] and bell_bg) else curtain
-	if map_bg:draw_texture_rect(map_bg,Rect2(0,0,1600,900),false,Color(1.0,.91,.72,1.0) if journey.zone_id()=="chamber" else (Color(.74,.62,.92,1.0) if journey.zone_id()=="endless" else (Color(1.0,.68,.60,1.0) if journey.zone_id()=="furnace" else Color.WHITE)))
+	var map_bg=bell_bg if (journey.zone_id() in ["bell","chamber","endless"] and bell_bg) else curtain
+	if journey.zone_id()=="furnace":map_bg=enemy_draw.tex(EnemyDraw.FOUNDRY_BG)
+	if journey.zone_id()=="spire":map_bg=enemy_draw.tex(EnemyDraw.SPIRE_BG)
+	if map_bg:draw_texture_rect(map_bg,Rect2(0,0,1600,900),false,Color(1.0,.91,.72,1.0) if journey.zone_id()=="chamber" else (Color(.74,.62,.92,1.0) if journey.zone_id()=="endless" else Color.WHITE))
 	rect(0,0,1600,900,Color("24150ac4") if journey.zone_id()=="chamber" else (Color("120820ce") if journey.zone_id()=="endless" else (Color("1a090cc8") if journey.zone_id()=="furnace" else (Color("0a1118c8") if journey.zone_id()=="bell" else Color("07151ace")))))
 	rect(0,0,1600,129,Color("081015e9"))
 	txt(journey.zone_title(),68,67,40,H,0,true)

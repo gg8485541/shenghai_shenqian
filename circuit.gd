@@ -18,17 +18,26 @@ const MAX_HP=1390
 const DMG_TAKEN_CAP=0.80
 const DMG_DEALT_CAP=1.00
 const HASTE_CAP=1.50
-# 10 号 §4.4：首测 9 张深渊代谢畸变卡
+# 10 号 §4.4：完整 18 张深渊代谢畸变卡
 const MUTATION_POOL=[
 	{"id":"mut_ember_spill","name":"过热外泄","slot_type":"catalyst","tag":"burn","desc":"引爆灼烧时随机给1件非火未就绪器官 -1.2s CD，焦封延长 +1.5s","drawback":""},
 	{"id":"mut_blood_siphon","name":"血月反刍","slot_type":"catalyst","tag":"bleed","desc":"触发 5/8 层血月时获 14 点护膜，下次主臂附加 1 层脆化","drawback":""},
 	{"id":"mut_spore_bloom","name":"腐毯蔓生","slot_type":"catalyst","tag":"blight","desc":"≥3层孢蚀目标每秒额外受 4 伤；带孢蚀阵亡 +1 养料并回 4% 血","drawback":""},
+	{"id":"mut_stasis_snap","name":"神经折跃","slot_type":"catalyst","tag":"stasis","desc":"触发 5 层麻痹痉挛或打断红条时，全槽获 2.5s 1.25×超频并延后敌方全体读条 0.6s","drawback":""},
+	{"id":"mut_ward_echo","name":"铸膜余震","slot_type":"catalyst","tag":"ward","desc":"生成护膜或消费圣膏时，向前排震荡造成 18 伤与 20 破韧（每 2.0s 限 1 次）","drawback":""},
+	{"id":"mut_sync_surge","name":"同步谐振","slot_type":"catalyst","tag":"sync","desc":"触发同步合招或超频态自然出手时，伤害与破韧 +25% 并额外 +6 压力","drawback":""},
 	{"id":"mut_graft_surge","name":"神经过载接驳","slot_type":"tactic","tag":"","desc":"借招威力 +45%，使用借招获 18 护膜并令主臂 -1.0s CD","drawback":""},
 	{"id":"mut_shell_shatter","name":"裂甲穿透","slot_type":"tactic","tag":"","desc":"自然出手破韧 +30%；每波首次破甲令副臂立刻就绪","drawback":""},
 	{"id":"mut_molt_reflex","name":"应急蜕皮","slot_type":"tactic","tag":"","desc":"每波开场获 1 层蜕壳；首次跌破 35% 血补 1 层蜕壳与 12 护膜","drawback":""},
+	{"id":"mut_backrow_pierce","name":"跨排穿刺","slot_type":"tactic","tag":"","desc":"前排掩护减伤减半（30%→15%）；自然出手命中后排使其当前读条延后 0.3s","drawback":""},
+	{"id":"mut_field_suture","name":"战地缝合","slot_type":"tactic","tag":"","desc":"每波胜利回 8% 血，按修正后实际溢出转下波/下房开场护膜（最多 20，不计入圣膏）","drawback":""},
+	{"id":"mut_poise_execute","name":"破口处刑","slot_type":"tactic","tag":"","desc":"对瘫痪/破口/破甲敌人直伤 +25%（计入易伤上限）；过房保留 50% 剩余护膜","drawback":""},
 	{"id":"mut_pact_overload","name":"三箍失控契约","slot_type":"pact","tag":"","desc":"暴走阈值降至 80，暴走期间直伤 +20%","drawback":"暴走期每秒自损 1.5% 生命，泄压时间 +0.8s"},
 	{"id":"mut_pact_greed","name":"贪婪解剖契约","slot_type":"pact","tag":"","desc":"完整件掉率 ×1.25，样本 +1，段尾营养液 +4","drawback":"精英与首领甲壳韧性 +20%"},
+	{"id":"mut_pact_bloodclock","name":"血泵换时契约","slot_type":"pact","tag":"","desc":"全身 6 槽常驻 +15% 自然冷却流速（计入 1.50× 上限）","drawback":"立即扣除 15% 当前生命（至少留 1 血），本趟回复效率 -25%"},
+	{"id":"mut_pact_incubate","name":"高压催育契约","slot_type":"pact","tag":"","desc":"每波胜利与首领里程碑胚胎进度 ×1.5，脐带塑形只需 2 波","drawback":"后续所有敌方攻击伤害 +18%"},
 	{"id":"mut_pact_glass","name":"脆骨重锤契约","slot_type":"pact","tag":"","desc":"自然出手伤害 +35%、破韧 +25%","drawback":"护膜上限降至 80%，禁用上房护膜结转"},
+	{"id":"mut_pact_reclaim","name":"疯癫夺肢契约","slot_type":"pact","tag":"","desc":"破拆敌方任意部位后，借招卡自动额外保留 1 次强化余震释放","drawback":"无法获得蜕壳次挡，敌方招牌技读条速度 +15%"},
 ]
 
 var ids=[]
@@ -105,8 +114,15 @@ var resonance_triggers:Dictionary={}
 var active_mutations:Array=[]
 var mut_next_main_fragile:bool=false
 var mut_shell_shatter_used:bool=false
+var exp_heal_mode:String="off" # "off" | "dr_source" | "partial_ward"
+var heal_source_ticks:Dictionary={}
 var mut_molt_low_used:bool=false
 var mut_ember_used_roots:Dictionary={}
+var mut_ward_echo_cd_until:int=0
+var mut_ward_echo_busy:bool=false
+var mut_sync_surge_active:bool=false
+var mut_backrow_delay_roots:Dictionary={}
+var mut_bloodclock_applied:bool=false
 var self_dmg_total:float=0.0
 var relic_tiers:Dictionary={} # 全身唯一取高稀缺威能
 var payback_end:int=0
@@ -203,6 +219,15 @@ func over():
 func has_mutation(mid:String)->bool:
 	return mid in active_mutations
 
+func add_molt(n:int=1)->bool:
+	if has_mutation("mut_pact_reclaim"):
+		molt_stacks=0
+		molted=false
+		return false
+	molt_stacks=mini(2,molt_stacks+n)
+	molted=molt_stacks>0
+	return true
+
 func apply_mutations(mut_ids:Array):
 	active_mutations.clear()
 	for m in mut_ids:
@@ -213,11 +238,20 @@ func apply_mutations(mut_ids:Array):
 	mut_shell_shatter_used=false
 	mut_molt_low_used=false
 	mut_ember_used_roots.clear()
+	mut_ward_echo_cd_until=0
+	mut_ward_echo_busy=false
+	mut_sync_surge_active=false
+	mut_backrow_delay_roots.clear()
 	if has_mutation("mut_pact_glass"):
 		ward_cap_ratio=0.80
+	if has_mutation("mut_pact_bloodclock") and not mut_bloodclock_applied:
+		base_haste_bonus+=0.15
+		mut_bloodclock_applied=true
+	if has_mutation("mut_pact_reclaim"):
+		molt_stacks=0
+		molted=false
 	if has_mutation("mut_molt_reflex"):
-		molt_stacks=mini(2,molt_stacks+1)
-		molted=molt_stacks>0
+		add_molt(1)
 
 static func mutation_def(mid:String)->Dictionary:
 	for d in MUTATION_POOL:
@@ -348,7 +382,24 @@ func effect_note(slot,target,label):
 	note("growth",slot,target,0,SHORT[ids[slot]]+" · "+label)
 
 # --- 统一分层护膜与玩家承伤接口 ---
-func add_ward(amount:float, source:String="", duration_cs:int=0, dr:float=0.0, cap_source:bool=true)->float:
+func _trigger_ward_echo():
+	if not has_mutation("mut_ward_echo") or mut_ward_echo_busy or clock<mut_ward_echo_cd_until:return
+	var hits_list:Array=[]
+	for j in targets.size():
+		if active(j) and int(targets[j].get("row",0))==0:
+			hits_list.append(j)
+	if hits_list.is_empty():
+		for j in targets.size():
+			if active(j):hits_list.append(j)
+	if hits_list.is_empty():return
+	mut_ward_echo_busy=true
+	mut_ward_echo_cd_until=clock+200
+	for j in hits_list:
+		hit(j,18,-1,null,20)
+	note("mutation",-1,hits_list[0],18,"铸膜余震 · 前排震荡")
+	mut_ward_echo_busy=false
+
+func add_ward(amount:float, source:String="", duration_cs:int=0, dr:float=0.0, cap_source:bool=true, feed_ichor:bool=true)->float:
 	var eff_amt=amount*(1.10 if heart=="heart_embryo" else 1.0)
 	# 玩家带孢蚀时护膜效率降低（最高 -30%）
 	var p_blight=int(player_statuses.get("blight",0))
@@ -357,8 +408,10 @@ func add_ward(amount:float, source:String="", duration_cs:int=0, dr:float=0.0, c
 	var use_dr=maxf(dr,ward_passive_dr)
 	var res=WardLayers.add(ward_ledger,eff_amt,float(max_hp),clock,source,duration_cs,use_dr,cap_source,ward_cap_ratio)
 	ward=float(res.total)
-	if ichor_enabled and float(res.overflow)>0.0:
+	if feed_ichor and ichor_enabled and float(res.overflow)>0.0:
 		add_ichor(float(res.overflow))
+	if float(res.added)>0.0:
+		_trigger_ward_echo()
 	return float(res.added)
 
 func sync_ward():
@@ -389,6 +442,7 @@ func add_ichor(amount:float):
 			else:
 				note("ichor",2,v,dmg,"圣膏净蚀审判")
 			hit(v,dmg,-1)
+		_trigger_ward_echo()
 
 func grant_overclock(rate:float, duration_cs:int, label:String=""):
 	var clamped=clampf(rate,1.0,HASTE_CAP)
@@ -441,18 +495,57 @@ func apply_player_status(kind:String, stacks:int, duration_cs:int):
 	player_statuses[kind]=mini(cap,cur+stacks)
 	player_statuses[kind+"_end"]=clock+duration_cs
 
-func heal_player(amount:float)->float:
+func _record_heal_stat(_source:String, _raw_eff:float, _gained:float, _over_heal:float):
+	pass
+
+func heal_player(amount:float, source:String="other")->float:
 	if amount<=0.0:return 0.0
 	var p_blight=int(player_statuses.get("blight",0))
 	var eff=amount*maxf(0.4,1.0-0.12*p_blight)
 	if gene_seeds.dermal=="seed_magma_hide":eff*=0.80
+	if has_mutation("mut_pact_bloodclock"):eff*=0.75
+	if exp_heal_mode=="dr_source":
+		var raw_arr:Array=heal_source_ticks.get(source,[])
+		var kept:Array=[]
+		for ts in raw_arr:
+			if int(ts)>=clock-400:
+				kept.append(int(ts))
+		var mult:float=1.0 if kept.size()==0 else (0.75 if kept.size()==1 else 0.55)
+		eff*=mult
+		kept.append(clock)
+		heal_source_ticks[source]=kept
+	if exp_heal_mode=="partial_ward":
+		var ward_part:float=eff*0.35
+		var hp_part:float=eff*0.65
+		var before_pw=hp
+		hp=mini(max_hp,hp+roundi(hp_part))
+		var gained_pw=float(hp-before_pw)
+		var over_pw=maxf(0.0,hp_part-gained_pw)
+		if ward_part>0.0 and not has_mutation("mut_pact_glass"):
+			add_ward(ward_part,"heal_ward",350,0.0,false)
+		if ichor_enabled and over_pw>0.0:
+			add_ichor(over_pw)
+		_record_heal_stat(source,eff,gained_pw,over_pw)
+		return gained_pw
 	var before=hp
 	hp=mini(max_hp,hp+roundi(eff))
 	var gained=float(hp-before)
 	var over_heal=maxf(0.0,eff-gained)
 	if ichor_enabled and over_heal>0.0:
 		add_ichor(over_heal)
+	_record_heal_stat(source,eff,gained,over_heal)
 	return gained
+
+func apply_field_suture()->Dictionary:
+	var p_blight:int=int(player_statuses.get("blight",0))
+	var eff:float=float(max_hp)*0.08*maxf(0.4,1.0-0.12*float(p_blight))
+	if gene_seeds.dermal=="seed_magma_hide":eff*=0.80
+	if has_mutation("mut_pact_bloodclock"):eff*=0.75
+	var before:int=hp
+	hp=mini(max_hp,hp+roundi(eff))
+	var gained:float=float(hp-before)
+	var overflow_ward:float=minf(20.0,maxf(0.0,eff-gained))
+	return {"healed":gained,"overflow_ward":overflow_ward}
 
 func _trigger_shoulder_maw():
 	if gene_seeds.gland!="seed_shoulder_maw":return
@@ -476,12 +569,11 @@ func _check_low_hp_triggers():
 		note("heart",2,0,4,"狂战双生心 · 濒死狂化！")
 	if gene_seeds.gland=="seed_furnace_gland" and not furnace_gland_used and hp*4<=max_hp:
 		furnace_gland_used=true
-		heal_player(float(max_hp)*0.22)
+		heal_player(float(max_hp)*0.22,"seed")
 		grant_overclock(1.35,350,"过载炉腺 · 肾上腺爆发！")
 	if has_mutation("mut_molt_reflex") and not mut_molt_low_used and hp*100<=max_hp*35:
 		mut_molt_low_used=true
-		molt_stacks=mini(2,molt_stacks+1)
-		molted=molt_stacks>0
+		add_molt(1)
 		add_ward(12.0,"mut_molt",350,0.0,false)
 		note("mutation",2,0,12,"应急蜕皮 · +1蜕壳 +12护膜")
 
@@ -489,7 +581,7 @@ func _pop_pustule():
 	if gene_seeds.dermal!="seed_pustule_sac" or pustules<=0:return
 	pustules-=1
 	if pustule_timer<=0:pustule_timer=600
-	heal_player(float(max_hp)*0.03)
+	heal_player(float(max_hp)*0.03,"seed")
 	note("pustule",4,0,pustules,"脓球爆破 · 溅射孢蚀 (余%d)"%pustules)
 	for j in targets.size():
 		if active(j) and int(targets[j].get("row",0))==0:
@@ -806,6 +898,7 @@ func hit(i,damage,src,ctx=null,force=0):
 	if clock<t.weak:taken_bonus+=0.20
 	if int(t.get("fragile",0))>0:taken_bonus+=0.10*int(t.fragile)
 	if src>=0 and src<6 and is_mech_slot(src) and clock<t.mech_vuln:taken_bonus+=0.35
+	if has_mutation("mut_poise_execute") and src>=0 and (int(t.get("stagger_cd",0))>0 or clock<t.weak or t.shell==0):taken_bonus+=0.25
 	var taken_mul=1.0+minf(DMG_TAKEN_CAP,taken_bonus)
 	# 我方增伤乘区（加算硬帽 +100%）
 	var dealt_bonus=0.0
@@ -813,6 +906,7 @@ func hit(i,damage,src,ctx=null,force=0):
 	if clock<until:dealt_bonus+=0.25
 	if clock<until and has_mutation("mut_pact_overload"):dealt_bonus+=0.20
 	if has_mutation("mut_pact_glass") and src>=0:dealt_bonus+=0.35
+	if has_mutation("mut_sync_surge") and src>=0 and (mut_sync_surge_active or clock<overclock_end):dealt_bonus+=0.25
 	if eff_f>0:dealt_bonus+=0.06*eff_f
 	if heart=="heart_abyss" and src>=0:dealt_bonus+=0.25
 	if heart=="heart_mimic" and mimic_stacks>0:dealt_bonus+=0.05*float(mimic_stacks)
@@ -866,6 +960,7 @@ func hit(i,damage,src,ctx=null,force=0):
 		if gene_seeds.frame=="seed_fetal_coil":p_mult*=0.90
 		if has_mutation("mut_shell_shatter") and src>=0:p_mult*=1.30
 		if has_mutation("mut_pact_glass") and src>=0:p_mult*=1.25
+		if has_mutation("mut_sync_surge") and src>=0 and (mut_sync_surge_active or clock<overclock_end):p_mult*=1.25
 		t.shell=maxi(0,t.shell-roundi(force*p_mult))
 		if t.shell==0:
 			_on_shell_break(i,src,ctx)
@@ -880,12 +975,12 @@ func hit(i,damage,src,ctx=null,force=0):
 		note("blight",src,i,spread,"孢蚀传染 ×%d"%spread)
 	if has_mutation("mut_spore_bloom") and int(t.get("blight",0))>0:
 		eggs=mini(6,eggs+1)
-		heal_player(float(max_hp)*0.04)
+		heal_player(float(max_hp)*0.04,"mutation")
 		note("mutation",2,i,1,"腐毯蔓生 · +1养料 +4%血")
 	if ids[2]==5 and t.blood>0:
 		eggs=mini(6,eggs+1)
 		note("egg",src,2,eggs,"流血击杀  →  母巢储卵 ×%d"%eggs)
-	if src==1 and ids[1]==3:heal_player(6)
+	if src==1 and ids[1]==3:heal_player(6,"tentacle")
 	_trigger_shoulder_maw()
 	note("kill",src,i,0)
 
@@ -905,7 +1000,7 @@ func slice_target(i,ctx):
 			note("mutation",0,i,14,"血月反刍 · +14护膜 +脆化")
 		note("reap",0,i,8,"八层耗尽  ·  血月收割")
 		hit(i,58,0,ctx,24)
-		heal_player(5+(float(max_hp)*0.04 if gene_seeds.gland=="seed_leech_nest" else 0.0))
+		heal_player(5+(float(max_hp)*0.04 if gene_seeds.gland=="seed_leech_nest" else 0.0),"harvest")
 		if ichor_enabled:add_ichor(29.0)
 		if variant=="brood_hive" and ids[2]==5:
 			eggs=mini(6,eggs+1)
@@ -1013,7 +1108,7 @@ func begin(slot,kind,source):
 					apply_status(v,"brand_judge",1,350)
 				elif fv=="rot_garden":
 					apply_status(v,"blight",1,600)
-					heal_player(float(max_hp)*0.02)
+					heal_player(float(max_hp)*0.02,"variant")
 				elif fv=="deep_abyss":
 					apply_status(v,"stasis",1,500)
 			if str(effects[slot].get("innate",""))=="overflow":
@@ -1050,7 +1145,7 @@ func perform(slot,ctx,stored=0,joined=false):
 			targets[j].weak=clock+250
 			mark(j,false,1)
 			hit(j,11,1,ctx,6)
-			heal_player(4)
+			heal_player(4,"tentacle")
 			send_signal(ctx,1,0,120)
 		4:boiler(ctx)
 		5:
@@ -1207,6 +1302,10 @@ func tick():
 	var joint=pair() and sync and ready(0) and ready(5) and absi(due[0]-due[5])<=25
 	if joint:
 		var ctx=root_event()
+		var joint_surge:bool=has_mutation("mut_sync_surge")
+		if joint_surge:
+			mut_sync_surge_active=true
+			if clock>=until:pressure=mini(100,pressure+6)
 		for i in [5,0]:
 			pending[i]=null
 			begin(i,NORMAL,ctx)
@@ -1215,14 +1314,20 @@ func tick():
 		note("pair",5,0,0,"地狱贯地钻" if ids[0]==0 else "跃月斩")
 		perform(5,ctx,0,true)
 		perform(0,ctx,0,true)
+		if joint_surge:mut_sync_surge_active=false
 	for i in [3,5,0,1,2,4]:
 		if clock-last[i]<35:continue
 		if ready(i):
 			if sync and pair() and i in [0,5] and clock-due[i]<25 and cd[5-i]<=25-(clock-due[i]) and pending[5-i]==null:continue
 			pending[i]=null
 			var ctx=root_event()
+			var surge_now:bool=has_mutation("mut_sync_surge") and clock<overclock_end
+			if surge_now:
+				mut_sync_surge_active=true
+				if clock>=until:pressure=mini(100,pressure+6)
 			begin(i,NORMAL,ctx)
 			perform(i,ctx)
+			if surge_now:mut_sync_surge_active=false
 		elif pending[i]!=null:
 			var req=pending[i]
 			pending[i]=null
@@ -1243,7 +1348,7 @@ func tick():
 		if heart=="heart_brass" and pressure>=50 and pressure<100:
 			self_inflict_damage(float(max_hp)*0.005)
 		if heart=="heart_rot" and total_blight>0:
-			heal_player(float(max_hp)*minf(0.035,0.004*float(total_blight)))
+			heal_player(float(max_hp)*minf(0.035,0.004*float(total_blight)),"heart")
 		if int(player_statuses.get("burn",0))>0:
 			take_player_damage(float(player_statuses["burn"]),false,1.0,true)
 		if int(player_statuses.get("blight",0))>0:

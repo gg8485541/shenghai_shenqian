@@ -185,6 +185,191 @@ func _init():
 	r_eb.settle(f_eb)
 	ok(int(s3.data.endless_best)==3 and int(s3.data.nutrition)==nut_before+20, "Endless depth 3 win records endless_best=3 and awards +20 nutrition")
 
+	# 8. P0 Hunt Contract zone isolation, legacy post-G endless H fallback, boss replacement & reload idempotency
+	_test_contract_p0()
+
 	if FileAccess.file_exists(path):DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("D2_TESTS: passed=", passed, " failed=", fails)
 	quit(1 if fails>0 else 0)
+
+func _count_organs(store, origin:String, part:int=-1)->int:
+	var n=0
+	for o in store.data.organs:
+		if str(o.get("origin",""))!=origin:continue
+		if part>=0 and int(o.get("part",-1))!=part:continue
+		n+=1
+	return n
+
+func _has_contract_organ(store, part:int, faction:String, relic:String, min_tier:int=2)->bool:
+	for o in store.data.organs:
+		if str(o.get("origin",""))=="contract" and int(o.get("part",-1))==part and str(o.get("faction_variant",""))==faction and str(o.get("relic_power",""))==relic and int(o.get("relic_tier",0))>=min_tier:
+			return true
+	return false
+
+func _test_contract_p0():
+	var p0_path="user://test_d2_contract_p0.json"
+	if FileAccess.file_exists(p0_path):DirAccess.remove_absolute(ProjectSettings.globalize_path(p0_path))
+	var s=Lab.new(p0_path,true)
+	s.load_save()
+	s.data.boss_wins=1
+	s.data.bell_unlocked=true
+	s.data.furnace_unlocked=true
+	s.data.spire_unlocked=true
+	s.data.chamber_unlocked=true
+	s.data.endless_unlocked=true
+	s.data.nutrition=200
+	s.save()
+	var st=Lab.new(p0_path,true)
+	st.load_save()
+
+	# 8.1 普通肉渠 G 获胜：不消耗契约、不生成契约宿主、不替换常规掉落
+	ok(st.sign_hunt_contract(3,"heretic_lab","relic_neural_steal"), "p0: sign contract part=3")
+	st.data.dive_zone="reef"
+	st.data.reef={}
+	var r_rg=Run.new(st)
+	r_rg.r.seed=101
+	r_rg.ensure_segment_frozen()
+	var any_reef_host=false
+	var eu_map:Dictionary=r_rg.r.get("encounter_units",{})
+	for uid in eu_map:
+		if bool(eu_map[uid].get("contract_host",false)):
+			any_reef_host=true
+	ok(not any_reef_host, "p0: reef segment does not assign contract_host")
+	r_rg.start_room("G")
+	var f_rg=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_rg.enter(r_rg.r)
+	var sp3_drop_part=-1
+	for u in f_rg.targets:
+		if int(u.species)==3 and not u.limbs.is_empty():
+			sp3_drop_part=int(u.limbs[0].get("drop_part",-1))
+		u.hp=0
+	f_rg.pending_waves.clear()
+	f_rg.hp=85
+	ok(sp3_drop_part==3, "p0: reef room G seed 101 species 3 drops native part 3 (got %d)"%sp3_drop_part)
+	var rg_c_before=_count_organs(st,"contract")
+	var rg_p3_before=_count_organs(st,"drop",3)
+	var rg_s3_before=st.samples_of(3)
+	r_rg.settle(f_rg)
+	ok(st.contract_active(), "p0: reef G win does NOT consume contract")
+	ok(_count_organs(st,"contract")==rg_c_before and r_rg.r.claimed_contracts.is_empty(), "p0: reef G win issues no contract organ and claims nothing")
+	var rg_normal_logged=false
+	for entry in r_rg.r.reward_log:
+		if int(entry.get("part",-1))==3 and str(entry.get("kind",""))!="contract":
+			rg_normal_logged=true
+	ok((_count_organs(st,"drop",3)>rg_p3_before or st.samples_of(3)>rg_s3_before) and rg_normal_logged, "p0: reef G win still grants normal part 3 reward without replacement")
+
+	# 8.2 普通肉渠 H 获胜：不消耗契约、不替换首领常规掉落
+	ok(st.sign_hunt_contract(0,"bone_court","relic_ichor_leech"), "p0: sign contract part=0")
+	st.data.dive_zone="reef"
+	st.data.reef={}
+	var r_rh=Run.new(st)
+	r_rh.r.side=4
+	r_rh.start_room("H")
+	var f_rh=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_rh.enter(r_rh.r)
+	f_rh.targets[0].hp=0
+	f_rh.pending_waves.clear()
+	f_rh.hp=90
+	var rh_c_before=_count_organs(st,"contract")
+	var rh_boss0_before=_count_organs(st,"boss",0)
+	r_rh.settle(f_rh)
+	ok(st.contract_active(), "p0: reef H win does NOT consume contract")
+	ok(_count_organs(st,"contract")==rh_c_before, "p0: reef H win issues no contract organ")
+	ok(_count_organs(st,"boss",0)==rh_boss0_before+1, "p0: reef H win still grants normal boss part 0 organ")
+
+	# 8.3 无尽 G 正常兑现 + 重载 & 后续无尽 H 获胜不重复发放
+	st.data.dive_zone="endless"
+	st.data.reef={}
+	var r_eg=Run.new(st)
+	r_eg.ensure_segment_frozen()
+	r_eg.start_room("G")
+	var f_eg=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_eg.enter(r_eg.r)
+	for u in f_eg.targets:u.hp=0
+	f_eg.pending_waves.clear()
+	f_eg.hp=85
+	r_eg.settle(f_eg)
+	ok(not st.contract_active(), "p0: endless G win fulfills contract")
+	ok(_count_organs(st,"contract")==1 and _has_contract_organ(st,0,"bone_court","relic_ichor_leech",2), "p0: endless G win grants exact contract organ")
+	var st_rel=Lab.new(p0_path,true)
+	st_rel.load_save()
+	ok(not st_rel.contract_active(), "p0: fulfilled contract stays inactive after reload")
+	var r_eh_after=Run.new(st_rel)
+	r_eh_after.start_room("H")
+	var f_eh_after=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_eh_after.enter(r_eh_after.r)
+	f_eh_after.targets[0].hp=0
+	f_eh_after.pending_waves.clear()
+	f_eh_after.hp=88
+	r_eh_after.settle(f_eh_after)
+	ok(_count_organs(st_rel,"contract")==1, "p0: endless H win after G fulfillment does not duplicate contract organ")
+
+	# 8.4 已过 G 的旧档在无尽 H 补发一次（兜底分支），战败和重载不重复发放
+	ok(st_rel.sign_hunt_contract(5,"rot_garden","relic_dual_port"), "p0: sign fallback contract part=5")
+	st_rel.data.dive_zone="endless"
+	st_rel.data.reef={"zone":"endless","phase":"H","room":"G","hp":88,"ward":0,"cool":[],"charge":0,"depth":1,"path":"B","visited":"ABDFG","side":4,"log":[],"reward_log":[],"amount":0,"points":0,"seed":707,"route":0,"goal":-1,"stop":"","wins":0,"attempt":4,"settled_rooms":[],"claimed_contracts":[]}
+	st_rel.save()
+	var st_fb1=Lab.new(p0_path,true)
+	st_fb1.load_save()
+	var fb_c_before=_count_organs(st_fb1,"contract")
+	var fb_boss0_before=_count_organs(st_fb1,"boss",0)
+	var r_fb_loss=Run.new(st_fb1)
+	r_fb_loss.start_room("H")
+	var f_fb_loss=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_fb_loss.enter(r_fb_loss.r)
+	f_fb_loss.hp=0
+	r_fb_loss.settle(f_fb_loss)
+	ok(st_fb1.contract_active() and _count_organs(st_fb1,"contract")==fb_c_before, "p0: endless H defeat keeps contract active and issues nothing")
+
+	var st_fb2=Lab.new(p0_path,true)
+	st_fb2.load_save()
+	var r_fb_win=Run.new(st_fb2)
+	r_fb_win.start_room("H")
+	var f_fb_win=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_fb_win.enter(r_fb_win.r)
+	f_fb_win.targets[0].hp=0
+	f_fb_win.pending_waves.clear()
+	f_fb_win.hp=85
+	r_fb_win.settle(f_fb_win)
+	ok(not st_fb2.contract_active(), "p0: legacy post-G endless H win fulfills fallback contract")
+	ok(_count_organs(st_fb2,"contract")==fb_c_before+1 and _has_contract_organ(st_fb2,5,"rot_garden","relic_dual_port",2), "p0: legacy post-G endless H fallback grants exact part=5 organ once")
+	ok(_count_organs(st_fb2,"boss",0)==fb_boss0_before+1, "p0: legacy post-G endless H fallback still grants normal boss organ")
+
+	var st_fb3=Lab.new(p0_path,true)
+	st_fb3.load_save()
+	ok(not st_fb3.contract_active(), "p0: fallback fulfilled contract persists inactive after reload")
+	var r_fb_retry=Run.new(st_fb3)
+	r_fb_retry.start_room("H")
+	var f_fb_retry=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_fb_retry.enter(r_fb_retry.r)
+	f_fb_retry.targets[0].hp=0
+	f_fb_retry.pending_waves.clear()
+	f_fb_retry.hp=85
+	r_fb_retry.settle(f_fb_retry)
+	ok(_count_organs(st_fb3,"contract")==fb_c_before+1, "p0: re-entering endless H after reload does not duplicate contract organ")
+	st_fb3.data.hunt_contract["fulfilled"]=false
+	r_fb_retry._fulfill_contract()
+	ok(_count_organs(st_fb3,"contract")==fb_c_before+1, "p0: claimed_contracts blocks duplicate fulfillment even if fulfilled flag cleared")
+
+	# 8.5 已过 G 的旧档在无尽 H 命中首领部位替换分支（不双发）
+	ok(st_fb3.sign_hunt_contract(0,"deep_abyss","relic_neural_steal"), "p0: sign boss-replace contract part=0")
+	st_fb3.data.dive_zone="endless"
+	st_fb3.data.reef={"zone":"endless","phase":"H","room":"G","hp":88,"ward":0,"cool":[],"charge":0,"depth":1,"path":"B","visited":"ABDFG","side":4,"log":[],"reward_log":[],"amount":0,"points":0,"seed":708,"route":0,"goal":-1,"stop":"","wins":0,"attempt":4,"settled_rooms":[],"claimed_contracts":[]}
+	st_fb3.save()
+	var st_rep=Lab.new(p0_path,true)
+	st_rep.load_save()
+	var rep_c_before=_count_organs(st_rep,"contract")
+	var rep_boss0_before=_count_organs(st_rep,"boss",0)
+	var r_rep=Run.new(st_rep)
+	r_rep.start_room("H")
+	var f_rep=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
+	f_rep.enter(r_rep.r)
+	f_rep.targets[0].hp=0
+	f_rep.pending_waves.clear()
+	f_rep.hp=85
+	r_rep.settle(f_rep)
+	ok(not st_rep.contract_active(), "p0: legacy post-G endless H boss-replace fulfills contract")
+	ok(_count_organs(st_rep,"contract")==rep_c_before+1 and _has_contract_organ(st_rep,0,"deep_abyss","relic_neural_steal",2), "p0: endless H boss-replace grants exact part=0 contract organ")
+	ok(_count_organs(st_rep,"boss",0)==rep_boss0_before, "p0: endless H boss-replace does not double-drop boss organ")
+
+	if FileAccess.file_exists(p0_path):DirAccess.remove_absolute(ProjectSettings.globalize_path(p0_path))

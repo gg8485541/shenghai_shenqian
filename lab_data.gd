@@ -931,7 +931,7 @@ func _commit_culture_organ(proj: Dictionary, use_aberrant := false) -> int:
 	proj["organ_uid"] = uid
 	return uid
 
-func advance_culture(event_id: String, delta: int, umbilical_hit := false, umb_tags := {}) -> Dictionary:
+func advance_culture(event_id: String, delta: int, umbilical_hit := false, umb_tags := {}, umb_threshold: int = 3) -> Dictionary:
 	var list := active_cultures()
 	if list.is_empty():
 		return {}
@@ -949,7 +949,7 @@ func advance_culture(event_id: String, delta: int, umbilical_hit := false, umb_t
 		if hit_u and u_key != "":
 			add += 5
 			proj["umbilical_hits"] = int(proj.get("umbilical_hits", 0)) + 1
-			if int(proj.umbilical_hits) >= 3:
+			if int(proj.umbilical_hits) >= maxi(1, umb_threshold):
 				proj.appearance["umbilical"] = u_key
 		proj["progress"] = mini(int(proj.target), int(proj.progress) + add)
 		if int(proj.progress) >= int(proj.target):

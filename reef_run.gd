@@ -666,15 +666,23 @@ func body_mutation_tags()->Dictionary:
 	var fx:Dictionary=lab.combat_effects()
 	var seeds:Dictionary=lab.data.get("gene_seeds",{})
 	var h:String=str(lab.data.get("heart","heart_embryo"))
-	var has_burn=(0 in parts or 4 in parts or 7 in parts or 8 in parts)
-	var has_bleed=(1 in parts or 3 in parts or 5 in parts or (fx.has(0) and str(fx[0].get("branch",""))=="return_rend"))
-	var has_blight=(9 in parts or str(seeds.get("dermal",""))=="seed_pustule_sac" or h=="heart_rot")
+	var has_burn:bool=(0 in parts or 4 in parts or 7 in parts or 8 in parts)
+	var has_bleed:bool=(1 in parts or 3 in parts or 5 in parts or (fx.has(0) and str(fx[0].get("branch",""))=="return_rend"))
+	var has_blight:bool=(9 in parts or str(seeds.get("dermal",""))=="seed_pustule_sac" or h=="heart_rot")
+	var has_stasis:bool=(h=="heart_abyss")
+	var has_ward:bool=(1 in parts or h in ["heart_ichor","heart_frenzy"] or str(seeds.get("dermal",""))=="seed_porcelain")
+	var has_sync:bool=((parts.size()>=6 and ((parts[0]==0 and parts[5]==8) or (parts[0]==1 and parts[5]==9))) or h=="heart_mimic" or str(seeds.get("gland",""))=="seed_furnace_gland" or (fx.has(0) and str(fx[0].get("faction_variant",""))=="brass_order"))
 	for k in fx:
 		var fv=str(fx[k].get("faction_variant",""))
+		var rp=str(fx[k].get("relic_power",""))
 		if fv=="brass_order":has_burn=true
 		elif fv in ["brood_hive","heretic_lab"]:has_bleed=true
 		elif fv=="rot_garden":has_blight=true
-	return {"burn":has_burn,"bleed":has_bleed,"blight":has_blight}
+		elif fv=="deep_abyss":has_stasis=true
+		elif fv=="bone_court":has_ward=true
+		if rp=="relic_neural_steal":has_stasis=true
+		elif rp=="relic_ichor_leech":has_ward=true
+	return {"burn":has_burn,"bleed":has_bleed,"blight":has_blight,"stasis":has_stasis,"ward":has_ward,"sync":has_sync}
 
 func _clear_pending_mutation():
 	r["pending_mutation_offer"]=[]
@@ -784,6 +792,9 @@ func claim_mutation(mut_id:String, replace_idx:int=-1)->bool:
 		if mut_id not in held:
 			held.append(mut_id)
 	r["mutations"]=held
+	if mut_id=="mut_pact_bloodclock":
+		var hp_loss:int=maxi(0,roundi(float(r.hp)*0.15))
+		r.hp=maxi(1,int(r.hp)-hp_loss)
 	var cn:Array=r.get("claimed_nodes",[])
 	cn.append(nid)
 	r["claimed_nodes"]=cn
@@ -1034,17 +1045,32 @@ func settle(f):
 	var win=f.hp>0
 	r.hp=f.hp
 	r.ward=0
+	if win:
+		if f.has_mutation("mut_field_suture"):
+			var s_res:Dictionary=f.apply_field_suture()
+			r.hp=f.hp
+			if not f.has_mutation("mut_pact_glass") and float(s_res.overflow_ward)>0.0:
+				r.ward=minf(150.0,float(r.ward)+float(s_res.overflow_ward))
+		if f.has_mutation("mut_poise_execute") and not f.has_mutation("mut_pact_glass"):
+			f.sync_ward()
+			var carry_w:float=f.ward*0.50
+			if carry_w>0.0:
+				r.ward=minf(150.0,float(r.ward)+carry_w)
+	var has_inc:bool="mut_pact_incubate" in r.get("mutations",[])
+	var umb_thresh:int=2 if has_inc else 3
 	r.cool=f.cd.duplicate()
 	r.charge=f.pressure
 	r.visited+=r.room
+	var is_endless:bool=(zone_id()=="endless")
 	var contract_fulfilled_here=false
-	var c_part=int(lab.data.get("hunt_contract",{}).get("part",-1)) if lab.contract_active() else -1
+	var c_part=int(lab.data.get("hunt_contract",{}).get("part",-1)) if (is_endless and lab.contract_active()) else -1
 	if r.room=="H":
 		var z=zone_id()
 		lab.data.boss_fights+=1
 		var c_delta=10+(20 if f.targets[0].hp*2<=f.targets[0].maximum else 0)
+		if has_inc:c_delta=roundi(float(c_delta)*1.5)
 		r.points+=c_delta
-		var c_res=lab.advance_culture("%s:%d:%d:%s"%[z,int(r.seed),int(r.depth),str(r.room)],c_delta,false,f.umb_tags)
+		var c_res=lab.advance_culture("%s:%d:%d:%s"%[z,int(r.seed),int(r.depth),str(r.room)],c_delta,false,f.umb_tags,umb_thresh)
 		if c_res.get("matured",false):r.log.push_front(lab.message)
 		var boss_cands=_collect_candidates(f,true)
 		var b_key=str(f.get("boss_native_broken_key")) if f.get("boss_native_broken_key")!=null else ""
@@ -1065,7 +1091,7 @@ func settle(f):
 				else:
 					_sort_candidates(boss_cands)
 					picked_boss=boss_cands[0]
-			var replace_c=(win and lab.contract_active() and int(picked_boss.drop_part)==c_part)
+			var replace_c=(win and is_endless and lab.contract_active() and int(picked_boss.drop_part)==c_part)
 			if replace_c:contract_fulfilled_here=true
 			_settle_candidate(picked_boss,false,replace_c)
 		elif win or f.torn.size():
@@ -1132,8 +1158,9 @@ func settle(f):
 			lab.grow(true)
 	else:
 		if win:
+			var c_delta:int=15 if has_inc else 10
 			r.points+=10
-			var c_res=lab.advance_culture("%s:%d:%d:%s"%[zone_id(),int(r.seed),int(r.depth),str(r.room)],10,false,f.umb_tags)
+			var c_res=lab.advance_culture("%s:%d:%d:%s"%[zone_id(),int(r.seed),int(r.depth),str(r.room)],c_delta,false,f.umb_tags,umb_thresh)
 			if c_res.get("matured",false):r.log.push_front(lab.message)
 		var cands=_collect_candidates(f,false)
 		if not cands.is_empty():
@@ -1150,7 +1177,7 @@ func settle(f):
 				var group:Array=by_sp[hsp]
 				_sort_candidates(group)
 				var winner:Dictionary=group[0]
-				var replace_c=(win and not contract_fulfilled_here and r.room=="G" and lab.contract_active() and int(winner.drop_part)==c_part)
+				var replace_c=(win and is_endless and not contract_fulfilled_here and r.room=="G" and lab.contract_active() and int(winner.drop_part)==c_part)
 				if replace_c:contract_fulfilled_here=true
 				_settle_candidate(winner,false,replace_c)
 				for gi in range(1,group.size()):
@@ -1174,8 +1201,8 @@ func settle(f):
 			lab.data.genes[ekey]=true
 			r.stop="首次登记 · 断律钟芯" if zone_id()=="bell" else "首次登记 · 抑制修复"
 			r.log.push_front(r.stop)
-	# 无尽深渊追猎契约结算（精英 G 或首领 H 获胜时兑现一次，战败绝不消耗契约）
-	if win and not contract_fulfilled_here and r.room in ["G","H"] and lab.contract_active():
+	# 无尽深渊追猎契约结算（仅无尽精英 G 或首领 H 获胜时兑现一次，战败绝不消耗契约）
+	if win and is_endless and not contract_fulfilled_here and r.room in ["G","H"] and lab.contract_active():
 		_fulfill_contract()
 	if not win:
 		lab.grow(false)
@@ -1191,6 +1218,7 @@ func settle(f):
 	checkpoint()
 
 func _fulfill_contract(meta:Dictionary={}):
+	if zone_id()!="endless" or not lab.contract_active():return
 	var c:Dictionary=lab.data.get("hunt_contract",{})
 	var cid=str(c.get("id","legacy:%d:%s:%s"%[int(c.get("part",0)),str(c.get("faction","")),str(c.get("relic",""))]))
 	if not r.has("claimed_contracts"):r["claimed_contracts"]=[]

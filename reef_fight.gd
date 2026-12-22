@@ -120,7 +120,12 @@ var boss_native_broken_key:String=""
 var boss_native_broken_part:int=-1
 var boss_native_locked:bool=false
 var combo_used:bool=false
+var desperation_triggered:bool=false
+var active_synergies:Dictionary={}
 var fight_stats:Dictionary={}
+var exp_durability_mode:String="current" # "current" | "fast_only" | "legacy_slow" | "tiered"
+var exp_ward_break_mode:String="off" # "off" | "heavy_fragile" | "heavy_fragile_front_atk"
+var exp_residual_enabled:bool=true
 # --- Phase C2：三层炼血熔炉、2 波连续房、沸腾血池与首领「异化再生芽」 ---
 var wave_idx=1
 var wave_total=1
@@ -248,10 +253,24 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 			life=([380,440,310,640,2600][species] if zone=="bell" else [280,360,240,520,1850][species])
 			sh=([52,44,30,48,110][species] if zone=="bell" else [30,48,26,40,95][species])
 		if room=="G" and species in [0,1]:life=roundi(life*1.12)
-		# doc15 §6：肉渠/骨钟普通房温和抬升耐久（先拉长时长，避免小怪 3 秒蒸发）
-		if zone in ["reef","bell"] and room in ["A","B","C","D","F"] and species<3:
-			life=roundi(life*1.25)
-			sh=roundi(sh*1.15)
+		# doc15 §6：分层耐久对照实验（默认 current 保持现有逻辑不变）
+		if room in ["A","B","C","D","F"] and species<3:
+			if exp_durability_mode=="current":
+				if zone in ["reef","bell"]:
+					life=roundi(life*1.25)
+					sh=roundi(sh*1.15)
+			elif exp_durability_mode=="tiered":
+				if zone=="reef":
+					var rm_bc:bool=(room in ["B","C"])
+					life=roundi(life*(1.30 if rm_bc else 1.18))
+					sh=roundi(sh*(1.18 if rm_bc else 1.10))
+				elif zone=="bell":
+					var bm_bc:bool=(room in ["B","C"])
+					life=roundi(life*(1.22 if bm_bc else 1.10))
+					sh=roundi(sh*(1.12 if bm_bc else 1.06))
+				elif zone=="furnace" and room in ["B","C"]:
+					life=roundi(life*1.10)
+					sh=roundi(sh*1.08)
 	var depth_hp_mul=1.0+0.20*float(maxi(0,run_depth-1)) if zone=="endless" else (1.28 if high else 1.0)
 	var depth_sh_mul=1.0+0.10*float(maxi(0,run_depth-1)) if zone=="endless" else (1.15 if high else 1.0)
 	var scaled_life=roundi(life*depth_hp_mul)
@@ -302,7 +321,12 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 		"broken_tick":-1,
 		"wave":wave_idx,
 		"seat":idx,
+		"shell":scaled_sh,
+		"max_shell":scaled_sh,
 	}]
+	u.active_socket=sock_id
+	u.desperation_used=false
+	u.bleed_chase_armed=false
 	u.shell=scaled_sh
 	u.max_shell=scaled_sh
 	u.row=1 if species in [2,3] else 0
@@ -321,7 +345,7 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 	u.atk_max=base_atk
 	u.atk_cd=180+idx*75
 	u.sk_max=base_sk
-	u.sk_cd=(150+idx*70) if room in ["A","B","C","D","F"] else (320+idx*110)
+	u.sk_cd=(320+idx*110) if exp_durability_mode=="legacy_slow" else ((150+idx*70) if room in ["A","B","C","D","F"] else (320+idx*110))
 	u.sk2_cd=520 if species==4 else 0 # 首领副部位独立冷却
 	u.stagger_cd=0
 	u.broken_at_tick=-1
@@ -338,6 +362,8 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 	u.combo_cancel_uid=""
 	u.rate_acc=0
 	u.phase=1
+	if not is_summon and zone=="furnace" and species==1 and high and room in ["F","G"]:
+		equip_sentinel_dual_parts_unit(u)
 	return u
 
 func _snapshot_unit(u:Dictionary)->Dictionary:
@@ -481,8 +507,14 @@ func _make_enemy_from_spec(spec:Dictionary, idx:int)->Dictionary:
 	if not s_limbs.is_empty():
 		var lc=[]
 		for l in s_limbs:
-			lc.append(l.duplicate(true))
+			var ld:Dictionary=l.duplicate(true)
+			if not ld.has("shell"):ld["shell"]=int(u.shell)
+			if not ld.has("max_shell"):ld["max_shell"]=int(u.max_shell)
+			lc.append(ld)
 		u.limbs=lc
+		u.active_socket=str(lc[0].get("socket_id",socket_for(zone,sp)))
+	if zone=="furnace" and sp==1 and high and room in ["F","G"]:
+		equip_sentinel_dual_parts_unit(u)
 	var s_traits:Dictionary=spec.get("traits",{}).duplicate(true)
 	u.traits=s_traits
 	if s_traits.has("tr_iron_shell"):
@@ -517,6 +549,8 @@ func enter(run):
 	locked_host_uid=""
 	combo_links.clear()
 	combo_used=false
+	desperation_triggered=false
+	active_synergies.clear()
 	boss_native_broken_key=""
 	boss_native_broken_part=-1
 	boss_native_locked=false
@@ -529,6 +563,7 @@ func enter(run):
 	random_pick_uid=""
 	random_pick_rng=RandomNumberGenerator.new()
 	random_pick_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,1,"","target_pick")
+	heal_source_ticks.clear()
 	_reset_fight_stats()
 	boss_shock_hit_at=0
 	high=run_depth>1
@@ -550,6 +585,8 @@ func enter(run):
 	if zone=="endless":
 		echo_mode=["bell","furnace","spire"][(run_depth-1)%3]
 	hp=mini(max_hp,int(run.hp))
+	if not fight_stats.is_empty():
+		fight_stats["min_hp"]=hp
 	pressure=int(run.charge)
 	WardLayers.clear(ward_ledger)
 	apply_mutations(run.get("mutations",[]))
@@ -702,6 +739,7 @@ func enter(run):
 				var c=int(run.cool[i])
 				if zone=="bell" and room=="D" and run.path=="B" and is_mech_slot(i):c=c/2
 				cd[i]=c
+	_refresh_squad_synergies()
 
 func _advance_wave()->bool:
 	if pending_waves.is_empty():return false
@@ -713,9 +751,13 @@ func _advance_wave()->bool:
 	var nxt_specs:Array=pending_wave_specs.pop_front() if not pending_wave_specs.is_empty() else []
 	wave_idx+=1
 	mut_shell_shatter_used=false
+	mut_backrow_delay_roots.clear()
+	if has_mutation("mut_field_suture"):
+		var s_res:Dictionary=apply_field_suture()
+		if float(s_res.overflow_ward)>0.0:
+			add_ward(float(s_res.overflow_ward),"mut_field_suture",0,0.0,false,false)
 	if has_mutation("mut_molt_reflex"):
-		molt_stacks=mini(2,molt_stacks+1)
-		molted=molt_stacks>0
+		add_molt(1)
 	random_pick_uid=""
 	random_pick_rng=RandomNumberGenerator.new()
 	random_pick_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","target_pick")
@@ -739,6 +781,7 @@ func _advance_wave()->bool:
 			var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
 			assign_enemy_traits(targets,tr_rng,max_t,per_u)
 	focus=0
+	_refresh_squad_synergies()
 	announce("第 %d / %d 波增援入场！"%[wave_idx,wave_total])
 	return true
 
@@ -790,17 +833,43 @@ func _reset_fight_stats():
 		"min_hp":hp,
 		"total_hp_lost":0,
 		"ward_absorbed":0.0,
+		"ward_broken_count":0,
+		"heavy_ward_breaks":0,
+		"skills_started":0,
+		"skills_settled":0,
 		"residual_windups":0,
 		"residual_hits":0,
 		"combo_triggered":0,
 		"combo_cancelled":0,
+		"synergy_triggered":0,
+		"synergy_broken":0,
+		"desperation_triggered":0,
+		"desperation_hits":0,
+		"heal_effective":0.0,
+		"heal_overflow":0.0,
+		"heal_by_source":{},
 	}
+
+func _record_heal_stat(source:String, raw_eff:float, gained:float, over_heal:float):
+	if fight_stats.is_empty():return
+	fight_stats["heal_effective"]=float(fight_stats.get("heal_effective",0.0))+gained
+	fight_stats["heal_overflow"]=float(fight_stats.get("heal_overflow",0.0))+over_heal
+	var bs:Dictionary=fight_stats.get("heal_by_source",{})
+	var entry:Dictionary=bs.get(source,{"effective":0.0,"overflow":0.0,"raw":0.0,"count":0})
+	entry["effective"]=float(entry.get("effective",0.0))+gained
+	entry["overflow"]=float(entry.get("overflow",0.0))+over_heal
+	entry["raw"]=float(entry.get("raw",0.0))+raw_eff
+	entry["count"]=int(entry.get("count",0))+1
+	bs[source]=entry
+	fight_stats["heal_by_source"]=bs
 
 func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, is_dot:bool=false)->Dictionary:
 	var res:Dictionary=super.take_player_damage(raw_dmg,multi_hit,ward_mult,is_dot)
 	if not fight_stats.is_empty():
 		fight_stats["total_hp_lost"]=int(fight_stats.get("total_hp_lost",0))+int(res.get("hp_loss",0))
 		fight_stats["ward_absorbed"]=float(fight_stats.get("ward_absorbed",0.0))+float(res.get("absorbed",0.0))
+		if bool(res.get("ward_broken",false)):
+			fight_stats["ward_broken_count"]=int(fight_stats.get("ward_broken_count",0))+1
 		fight_stats["min_hp"]=mini(int(fight_stats.get("min_hp",hp)),hp)
 	return res
 
@@ -810,6 +879,147 @@ func _limb_intact(u:Dictionary)->bool:
 	for l in limbs:
 		if not bool(l.get("broken",false)):return true
 	return false
+
+func _socket_intact(u:Dictionary, socket_id:String)->bool:
+	for l in u.get("limbs",[]):
+		if str(l.get("socket_id",""))==socket_id and not bool(l.get("broken",false)):
+			return true
+	return false
+
+func _active_limb_index(u:Dictionary)->int:
+	var limbs:Array=u.get("limbs",[])
+	var want:=str(u.get("active_socket",""))
+	if want!="":
+		for li in limbs.size():
+			if str(limbs[li].get("socket_id",""))==want and not bool(limbs[li].get("broken",false)):
+				return li
+	for li in limbs.size():
+		if not bool(limbs[li].get("broken",false)):
+			return li
+	return -1
+
+func equip_sentinel_dual_parts_unit(u:Dictionary)->bool:
+	if _socket_intact(u,"shoulder_socket"):
+		return false
+	var limbs:Array=u.get("limbs",[])
+	if limbs.is_empty():
+		return false
+	if not (limbs[0] as Dictionary).has("shell"):
+		limbs[0]["shell"]=int(u.get("shell",50))
+		limbs[0]["max_shell"]=int(u.get("max_shell",50))
+	var j_sh:=maxi(16,roundi(float(u.get("max_shell",50))*0.85))
+	limbs.append({
+		"origin_uid":str(u.get("uid","")),
+		"origin_socket":"shoulder_socket",
+		"socket_id":"shoulder_socket",
+		"limb_part":"shoulder_jaw",
+		"drop_part":1,
+		"species":0,
+		"host_species":int(u.get("species",1)),
+		"is_boss":false,
+		"is_summon":false,
+		"faction_variant":str(u.get("faction_variant","wild")),
+		"grafted":true,
+		"reward_eligible":true,
+		"broken":false,
+		"broken_tick":-1,
+		"wave":int(u.get("wave",wave_idx)),
+		"seat":int(u.get("seat",0)),
+		"shell":j_sh,
+		"max_shell":j_sh,
+	})
+	u["limbs"]=limbs
+	if int(u.get("sk2_cd",0))<=0:
+		u["sk2_cd"]=240
+	return true
+
+func equip_sentinel_dual_parts(i:int)->bool:
+	if not active(i):return false
+	var ok:=equip_sentinel_dual_parts_unit(targets[i])
+	if ok:_refresh_squad_synergies()
+	return ok
+
+func select_enemy_socket(i:int, socket_id:String)->bool:
+	if not active(i):return false
+	var u:Dictionary=targets[i]
+	var limbs:Array=u.get("limbs",[])
+	if limbs.size()<=1:return false
+	var dst_li:=-1
+	for li in limbs.size():
+		if str(limbs[li].get("socket_id",""))==socket_id and not bool(limbs[li].get("broken",false)):
+			dst_li=li
+			break
+	if dst_li<0:return false
+	var cur_li:=_active_limb_index(u)
+	if cur_li>=0 and cur_li!=dst_li:
+		limbs[cur_li]["shell"]=int(u.get("shell",0))
+		limbs[cur_li]["max_shell"]=int(u.get("max_shell",limbs[cur_li].get("max_shell",60)))
+	u["active_socket"]=socket_id
+	u["shell"]=int(limbs[dst_li].get("shell",u.get("shell",50)))
+	u["max_shell"]=int(limbs[dst_li].get("max_shell",u.get("max_shell",50)))
+	u["limbs"]=limbs
+	return true
+
+func _unit_has_intact_limb_part(u:Dictionary, lp:String)->bool:
+	for l in u.get("limbs",[]):
+		if str(l.get("limb_part",""))==lp and not bool(l.get("broken",false)):
+			return true
+	return false
+
+func _is_guard_unit(u:Dictionary)->bool:
+	if int(u.get("row",0))!=0 or not _limb_intact(u):return false
+	var sp:=int(u.get("species",0))
+	return (zone=="reef" and sp==1) or (zone=="bell" and sp==0)
+
+func _is_covered_toad(u:Dictionary)->bool:
+	if int(u.get("row",0))!=1 or not _limb_intact(u):return false
+	return (zone=="reef" and int(u.get("species",0))==2) or _unit_has_intact_limb_part(u,"gland_venom")
+
+func _compute_synergy_map()->Dictionary:
+	var out:Dictionary={}
+	var has_guard:=false
+	var has_toad:=false
+	var has_hound:=false
+	var has_sentinel:=false
+	var has_spider:=false
+	for i in targets.size():
+		if not active(i):continue
+		var u:Dictionary=targets[i]
+		if not _limb_intact(u):continue
+		var sp:=int(u.get("species",0))
+		if _is_guard_unit(u):has_guard=true
+		if _is_covered_toad(u):has_toad=true
+		if zone=="furnace" and not bool(u.get("summon",false)):
+			if sp==0:has_hound=true
+			elif sp==1:has_sentinel=true
+			elif sp==2:has_spider=true
+	if has_guard and has_toad:out["guard_toad"]=true
+	if has_hound and has_sentinel:out["hound_sentinel_bleed"]=true
+	if has_spider and has_hound:out["spider_hound_charge"]=true
+	return out
+
+func _refresh_squad_synergies():
+	active_synergies=_compute_synergy_map()
+
+func _check_synergy_breaks():
+	var nxt:=_compute_synergy_map()
+	var prev_keys:=active_synergies.keys()
+	for k in prev_keys:
+		var ks:=str(k)
+		if not nxt.has(ks):
+			active_synergies.erase(ks)
+			if not fight_stats.is_empty():
+				fight_stats["synergy_broken"]=int(fight_stats.get("synergy_broken",0))+1
+			if ks=="guard_toad":
+				note("synergy_broken",-1,0,0,"联动解除 · 盾卫掩护毒蟾瓦解")
+			elif ks=="hound_sentinel_bleed":
+				for u in targets:
+					u["bleed_chase_armed"]=false
+				note("synergy_broken",-1,0,0,"联动解除 · 猎犬哨兵追击瓦解")
+			elif ks=="spider_hound_charge":
+				note("synergy_broken",-1,0,0,"联动解除 · 虫群猎犬协同瓦解")
+	for nk in nxt.keys():
+		active_synergies[str(nk)]=true
 
 func _limb_category(u:Dictionary)->String:
 	var sp=int(u.get("species",0))
@@ -1161,9 +1371,28 @@ func _summon_ally(species:int, label:String):
 	toughness.append(u.max_shell)
 	announce(label)
 
-func _interrupt_enemy(i:int):
+func apply_windup_delay(i:int, ticks:int)->int:
+	if not active(i) or ticks<=0 or int(targets[i].get("windup",0))<=0:return 0
+	var cap:int=60 if (room=="H" and i==0) else 120
+	var used:int=int(targets[i].get("windup_delay_used",0))
+	var add:int=mini(ticks,maxi(0,cap-used))
+	if add<=0:return 0
+	targets[i].windup=int(targets[i].windup)+add
+	targets[i].windup_max=maxi(int(targets[i].get("windup_max",0)),int(targets[i].windup))
+	targets[i].windup_hit_at=int(targets[i].get("windup_hit_at",clock+int(targets[i].windup)))+add
+	targets[i].windup_delay_used=used+add
+	return add
+
+func _trigger_stasis_snap():
+	grant_overclock(1.25,250,"神经折跃 · 全槽超频 1.25×")
+	for j in targets.size():
+		if active(j) and int(targets[j].get("windup",0))>0:
+			apply_windup_delay(j,60)
+
+func _interrupt_enemy(i:int, from_spasm:bool=false):
 	if not active(i):return
 	var t=targets[i]
+	var interrupted_telegraph:bool=false
 	var cg=str(t.get("combo_group",""))
 	var c_uid=str(t.get("combo_cancel_uid",""))
 	var c_parts:Array=t.get("combo_cancel_parts",[])
@@ -1176,6 +1405,7 @@ func _interrupt_enemy(i:int):
 				break
 	if cg!="" and (part_match or c_uid=="" or c_uid==str(t.get("uid",""))):
 		_cancel_combo(cg)
+		interrupted_telegraph=true
 		note("interrupt",-1,i,0,species_name(creatures[i])+" · 合击打断")
 	elif int(t.get("windup",0))>0:
 		t.windup=0
@@ -1185,11 +1415,13 @@ func _interrupt_enemy(i:int):
 		t.windup_hit_at=0
 		t.combo_group=""
 		t.combo_cancel_uid=""
+		interrupted_telegraph=true
 		note("interrupt",-1,i,0,species_name(creatures[i])+" · 蓄力打断")
 	if room=="H" and i==0 and boss_shock_wind>0:
 		boss_shock_wind=0
 		boss_shock_hit_at=0
 		boss_shock_cd=1100
+		interrupted_telegraph=true
 		announce("循环破韧 · 打断首领震荡！")
 	# 14 号 §3：抓取中破韧打断圣母 -> 猎犬落回原位，本战不重试抓取
 	if zone=="furnace" and room=="H" and i==0 and matron_fuse_state=="grabbing":
@@ -1200,13 +1432,17 @@ func _interrupt_enemy(i:int):
 	if bool(spider_pending_second.get("active",false)) and str(spider_pending_second.get("host_uid",""))==str(t.get("uid","")):
 		spider_pending_second={}
 		note("interrupt",-1,i,0,"截断第二拨幼虫")
+	if not from_spasm and interrupted_telegraph and has_mutation("mut_stasis_snap"):
+		_trigger_stasis_snap()
 
 func _on_stasis_spasm(i:int):
 	if not active(i):return
 	var t=targets[i]
 	t.atk_cd=int(t.get("atk_cd",0))+120
 	t.sk_cd=int(t.get("sk_cd",0))+120
-	_interrupt_enemy(i)
+	_interrupt_enemy(i,true)
+	if has_mutation("mut_stasis_snap"):
+		_trigger_stasis_snap()
 	if t.shell>0:
 		t.shell=maxi(0,t.shell-18)
 
@@ -1221,9 +1457,12 @@ func hit(i,damage,src,ctx=null,force=0):
 		if zone=="reef" and 5 in torn:damage*=1.15
 		elif side==5 and foe.shell>0:damage*=.85
 		if zone=="bell" and 5 in torn:damage*=1.25
-	# 前排盾卫掩护后排（非贯穿/跳跃单体攻击减伤 30%）
+	# 前排盾卫掩护后排（非贯穿/跳跃单体攻击减伤 30%，盾卫掩护毒蟾联动提升至 45%）
 	if int(foe.get("row",0))==1 and foe.drag<=clock and _has_front_guard() and src not in [0,2,5]:
-		damage*=0.70
+		if active_synergies.has("guard_toad") and _is_covered_toad(foe):
+			damage*=(0.70 if has_mutation("mut_backrow_pierce") else 0.55)
+		else:
+			damage*=(0.85 if has_mutation("mut_backrow_pierce") else 0.70)
 	# 敌方特性：残甲蜕皮（首次破壳后获得 1 次 70% 减伤）
 	if int(foe.get("enemy_molt",0))>0 and src>=0:
 		foe.enemy_molt=0
@@ -1235,6 +1474,17 @@ func hit(i,damage,src,ctx=null,force=0):
 		foe["thorns_cd"]=clock+50
 		take_player_damage(float(ENEMY_TRAITS["tr_thorns_shell"][1][thorns_t-1]),false,1.0,false)
 	super.hit(i,damage,src,ctx,force)
+	var sync_limbs:Array=foe.get("limbs",[])
+	if not (room=="H" and i==0) and sync_limbs.size()>1:
+		var ali:=_active_limb_index(foe)
+		if ali>=0:
+			sync_limbs[ali]["shell"]=int(foe.get("shell",0))
+			foe["limbs"]=sync_limbs
+	if active(i) and has_mutation("mut_backrow_pierce") and src>=0 and int(foe.get("row",0))==1 and int(foe.get("windup",0))>0:
+		var dkey:String="%d:%d"%[int(ctx.id) if ctx!=null else (clock*10+src),i]
+		if not mut_backrow_delay_roots.has(dkey):
+			mut_backrow_delay_roots[dkey]=true
+			apply_windup_delay(i,30)
 	# 14 号结算规则 2：同一击同时打空部位耐久和本体生命时，先登记有效拆件，再清理尸体
 	if before>0 and foe.shell==0:
 		_interrupt_enemy(i)
@@ -1253,27 +1503,54 @@ func hit(i,damage,src,ctx=null,force=0):
 				note("boss_locked",-1,i,part,"已锁定 · 本场已夺取另一部位")
 				return
 			var u_limbs:Array=foe.get("limbs",[])
+			var multi_limb:bool=(not is_boss_unit and u_limbs.size()>1)
 			var newly_broken=false
-			for li in u_limbs.size():
-				var l:Dictionary=u_limbs[li]
-				var bkey="%s|%s"%[str(l.get("origin_uid","")),str(l.get("origin_socket",""))]
-				if is_boss_unit and boss_native_locked:break
-				if not broken_limbs.has(bkey):
-					l["broken"]=true
-					l["broken_tick"]=clock
-					broken_limbs[bkey]=l.duplicate(true)
-					newly_broken=true
-					if is_boss_unit:
-						boss_native_broken_key=bkey
-						boss_native_broken_part=part
-						boss_native_locked=true
-						break
+			var broken_part_val:int=part
+			if multi_limb:
+				var ali:=_active_limb_index(foe)
+				if ali>=0:
+					var l:Dictionary=u_limbs[ali]
+					var bkey="%s|%s"%[str(l.get("origin_uid","")),str(l.get("origin_socket",""))]
+					if not broken_limbs.has(bkey):
+						l["broken"]=true
+						l["broken_tick"]=clock
+						l["shell"]=0
+						broken_limbs[bkey]=l.duplicate(true)
+						newly_broken=true
+						broken_part_val=int(l.get("species",part))
+						u_limbs[ali]=l
+						foe["limbs"]=u_limbs
+			else:
+				for li in u_limbs.size():
+					var l:Dictionary=u_limbs[li]
+					var bkey="%s|%s"%[str(l.get("origin_uid","")),str(l.get("origin_socket",""))]
+					if is_boss_unit and boss_native_locked:break
+					if not broken_limbs.has(bkey):
+						l["broken"]=true
+						l["broken_tick"]=clock
+						broken_limbs[bkey]=l.duplicate(true)
+						newly_broken=true
+						if is_boss_unit:
+							boss_native_broken_key=bkey
+							boss_native_broken_part=part
+							boss_native_locked=true
+							break
 			if not newly_broken:
 				return
+			if multi_limb:
+				var next_li:=_active_limb_index(foe)
+				if next_li>=0:
+					foe["active_socket"]=str(u_limbs[next_li].get("socket_id",""))
+					foe["shell"]=int(u_limbs[next_li].get("shell",foe.get("max_shell",50)))
+					foe["max_shell"]=int(u_limbs[next_li].get("max_shell",foe.get("max_shell",50)))
+					foe["shell_stage"]=1
+			part=broken_part_val
 			if int(fight_stats.get("first_break_tick",-1))<0:
 				fight_stats["first_break_tick"]=clock
 			if part not in torn:
 				torn.append(part)
+			# 飞肢按本次拆件的真实席位派发，torn 只用于奖励去重。
+			note("limb_break", -1, i, part)
 			umb_tags["break"]=true
 			# 破壳清敌盾
 			if float(foe.get("shield",0.0))>0.0:
@@ -1285,8 +1562,11 @@ func hit(i,damage,src,ctx=null,force=0):
 				foe["broken_at_tick"]=clock
 				foe["atk_cd"]=maxi(int(foe.get("atk_cd",0)),120)
 				foe["sk_cd"]=135
+			_check_synergy_breaks()
 			var borrow_win=205 if gene_seeds.gland=="seed_ocular_node" else 180
 			grafts.append([part,maxi(clock+1,clock+borrow_win)])
+			if has_mutation("mut_pact_reclaim"):
+				grafts.append([part,maxi(clock+1,clock+borrow_win),true])
 			var is_normal_or_var=(not is_boss_unit and int(foe.get("species",0))!=3)
 			if is_normal_or_var or assisted:
 				borrow()
@@ -1314,6 +1594,7 @@ func hit(i,damage,src,ctx=null,force=0):
 			if oi!=i and active(oi):
 				var bf_t=trait_tier(targets[oi],"tr_blood_frenzy")
 				if bf_t>0:targets[oi].frenzy_mul=minf(1.8,float(targets[oi].get("frenzy_mul",1.0))+float(ENEMY_TRAITS["tr_blood_frenzy"][1][bf_t-1]))
+		_check_synergy_breaks()
 	if zone=="chamber" and room=="H" and i==0 and grafted_active and force>0 and active(0):
 		grafted_shell=maxi(0,grafted_shell-maxi(6,force))
 		if grafted_shell==0:
@@ -1484,6 +1765,15 @@ func _step_spider_swarms():
 			w["hit_done_at"]=clock
 			note("swarm_hit",-1,int(w.get("host_idx",-1)),roundi(float(w.get("dmg",5.0))),"黑甲幼虫扑击")
 			_deliver_enemy_attack(float(w.get("dmg",5.0)),false,1.0)
+			if active_synergies.has("spider_hound_charge"):
+				var w_host:=int(w.get("host_idx",-1))
+				for hj in targets.size():
+					if active(hj) and creatures[hj]==0 and _limb_intact(targets[hj]) and int(targets[hj].get("windup",0))==0 and int(targets[hj].get("stagger_cd",0))==0:
+						targets[hj].sk_cd=mini(int(targets[hj].get("sk_cd",0)),35)
+						if not fight_stats.is_empty():
+							fight_stats["synergy_triggered"]=int(fight_stats.get("synergy_triggered",0))+1
+						note("synergy",w_host,hj,1,"小队联动 · 虫群耗膜触发猎犬蓄力")
+						break
 			if over():
 				spider_swarms.clear()
 				spider_pending_second={}
@@ -1526,10 +1816,14 @@ func borrow():
 	if grafts.is_empty():return
 	var entry=grafts.pop_front()
 	var part=entry[0]
+	var is_echo:bool=(entry.size()>=3 and bool(entry[2]))
 	flash_part=part
 	flash_tick=clock
 	var bm=1.4 if neural_intercept_bonus else 1.0
 	neural_intercept_bonus=false
+	if is_echo:
+		bm*=1.15
+		note("mutation",0,0,part,"疯癫夺肢 · 余震双发借招")
 	if has_mutation("mut_graft_surge"):
 		bm*=1.45
 		add_ward(18.0,"mut_graft_surge",400,0.0,false)
@@ -1560,7 +1854,7 @@ func borrow():
 				grant_overclock(1.30,260,"拟态反制 · 超频")
 				announce(("拟态残臂" if zone=="chamber" else "孢血腺囊")+"  ·  拟态×%d + 超频"%mimic_stacks)
 			3:
-				heal_player(18.0*bm)
+				heal_player(18.0*bm,"borrow")
 				for s in 6:cd[s]=maxi(0,cd[s]-120)
 				announce(("圣骸法印" if zone=="chamber" else "契约印记")+"  ·  回血 + 全槽 -1.2s")
 			4:
@@ -1589,7 +1883,7 @@ func borrow():
 						apply_status(i,"brand_judge",1,350)
 						hit(i,roundi(28*bm),-1)
 			3:
-				heal_player(16.0*bm)
+				heal_player(16.0*bm,"borrow")
 				for s in 6:cd[s]=maxi(0,cd[s]-110)
 				announce("灵视菌囊  ·  回血 + 全槽 -1.1s")
 			4:
@@ -1620,7 +1914,7 @@ func borrow():
 						apply_status(i,"blight",2)
 						hit(i,26,-1)
 			3:
-				heal_player(14)
+				heal_player(14,"borrow")
 				for s in 6:cd[s]=maxi(0,cd[s]-100)
 				announce("心泵腺体  ·  回血 +14 · 全槽 -1.0s")
 			4:
@@ -1644,7 +1938,7 @@ func borrow():
 					if is_mech_slot(s):cd[s]=maxi(0,cd[s]-100)
 				announce("发条撞锤  ·  震晕并加速机巧")
 			2:
-				heal_player(10)
+				heal_player(10,"borrow")
 				announce("骨膜腐翼  ·  撕裂吸血 +10")
 				for i in targets.size():
 					if active(i):hit(i,26,-1)
@@ -1666,9 +1960,8 @@ func borrow():
 	match part:
 		1:
 			add_ward(14.0,"borrow_crab",0,0.0,false)
-			molt_stacks=mini(2,molt_stacks+1)
-			molted=molt_stacks>0
-			announce("蟹壳急接  ·  护膜 +14 + 蜕壳")
+			var got_molt:bool=add_molt(1)
+			announce("蟹壳急接  ·  护膜 +14"+(" + 蜕壳" if got_molt else ""))
 		3:
 			add_ward(14.0,"borrow_gland",0,0.0,false)
 			announce("修复腺  ·  护膜 +14")
@@ -1689,7 +1982,9 @@ func borrow():
 					mark(i,false,2)
 					hit(i,24,-1)
 
-func _deliver_enemy_attack(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0):
+func _deliver_enemy_attack(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, shatter_fragile:bool=false):
+	if has_mutation("mut_pact_incubate"):
+		raw_dmg*=1.18
 	if sample>=0:
 		if not multi_hit and molt_stacks>0:
 			molt_stacks-=1
@@ -1703,7 +1998,12 @@ func _deliver_enemy_attack(raw_dmg:float, multi_hit:bool=false, ward_mult:float=
 	if barrier!=null and clock<=shield_end:
 		countered=true
 		_trigger_saw_counter()
-	take_player_damage(raw_dmg,multi_hit,ward_mult,false)
+	var res:Dictionary=take_player_damage(raw_dmg,multi_hit,ward_mult,false)
+	if shatter_fragile and bool(res.get("ward_broken",false)) and exp_ward_break_mode in ["heavy_fragile","heavy_fragile_front_atk"]:
+		apply_player_status("fragile",1,200)
+		if not fight_stats.is_empty():
+			fight_stats["heavy_ward_breaks"]=int(fight_stats.get("heavy_ward_breaks",0))+1
+		note("ward_break",-1,0,1,"重击破膜 · 脆化 1 层 (2s)")
 	molted=molt_stacks>0
 	if countered and hp<=0:return
 
@@ -1715,10 +2015,9 @@ func _trigger_saw_counter():
 	note("guard",1,0,0,"反锯")
 	var off_sub=str(effects[1].get("sub_action","")) if effects.has(1) else ""
 	if (sample==1 or off_sub=="molt_shell") and not special:
-		molt_stacks=mini(2,molt_stacks+1)
-		molted=true
 		special=true
-		announce("换壳闸盾  ·  留下蜕壳次挡")
+		if add_molt(1):
+			announce("换壳闸盾  ·  留下蜕壳次挡")
 	if effects.has(1):arm_attack(1,ctx)
 	else:hit(victim(),12,1,ctx,6)
 	send_signal(ctx,1,0,150)
@@ -1733,12 +2032,14 @@ func _start_windup(i:int, dur:int, kind:String, label:String):
 	t.windup_kind=kind
 	t.windup_label=label
 	t.windup_hit_at=clock+sched_dur
+	t.windup_delay_used=0
 	t.windup_tier=tr
 	t.windup_heavy=heavy
 	t.combo_group=""
 	t.combo_cancel_uid=""
 	if int(fight_stats.get("first_windup_tick",-1))<0:
 		fight_stats["first_windup_tick"]=clock
+	fight_stats["skills_started"]=int(fight_stats.get("skills_started",0))+1
 	if kind.begins_with("res_"):
 		fight_stats["residual_windups"]=int(fight_stats.get("residual_windups",0))+1
 		if int(fight_stats.get("first_residual_tick",-1))<0:
@@ -1784,12 +2085,16 @@ func _resolve_enemy_skill(i:int):
 	t.combo_cancel_uid=""
 	if cg!="" and kind=="coordinated_combo":
 		_cancel_combo(cg)
-		_deliver_enemy_attack(14.0*((1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)),false,1.15)
+		if int(fight_stats.get("first_skill_tick",-1))<0:
+			fight_stats["first_skill_tick"]=clock
+		fight_stats["skills_settled"]=int(fight_stats.get("skills_settled",0))+1
+		_deliver_enemy_attack(14.0*((1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)),false,1.15,true)
 		return
 	if kind=="combo_member":
 		return
 	if int(fight_stats.get("first_skill_tick",-1))<0 and kind!="combo_member":
 		fight_stats["first_skill_tick"]=clock
+	fight_stats["skills_settled"]=int(fight_stats.get("skills_settled",0))+1
 	if kind.begins_with("res_"):
 		fight_stats["residual_hits"]=int(fight_stats.get("residual_hits",0))+1
 		t["residual_casts"]=int(t.get("residual_casts",0))+1
@@ -1798,14 +2103,14 @@ func _resolve_enemy_skill(i:int):
 		"res_leg_thrust":
 			_deliver_enemy_attack(5.5*scale_d,false,1.0)
 		"res_claw_clamp":
-			_deliver_enemy_attack(6.0*scale_d,false,1.35)
+			_deliver_enemy_attack(6.0*scale_d,false,1.35,true)
 		"res_acid_spit":
 			_deliver_enemy_attack(5.0*scale_d,false,1.0)
 			apply_player_status("blight",1,350)
 		"res_abdomen_lash":
 			_deliver_enemy_attack(6.5*scale_d,false,1.0)
 		"res_shield_ram":
-			_deliver_enemy_attack(6.5*scale_d,false,1.30)
+			_deliver_enemy_attack(6.5*scale_d,false,1.30,true)
 		"res_iron_fists":
 			_deliver_enemy_attack(3.8*scale_d,true,1.0)
 			_deliver_enemy_attack(3.8*scale_d,true,1.0)
@@ -1817,7 +2122,7 @@ func _resolve_enemy_skill(i:int):
 			_deliver_enemy_attack(4.2*scale_d,true,1.0)
 			_deliver_enemy_attack(4.2*scale_d,true,1.0)
 		"res_iron_knee":
-			_deliver_enemy_attack(7.5*scale_d,false,1.35)
+			_deliver_enemy_attack(7.5*scale_d,false,1.35,true)
 		"res_fang_acid":
 			_deliver_enemy_attack(6.0*scale_d,false,1.0)
 			apply_player_status("blight",1,350)
@@ -1857,7 +2162,7 @@ func _resolve_enemy_skill(i:int):
 					targets[j].shield_end=clock+420
 			note("enemy_shield",-1,i,100,"齿轮盾卫 · 发条联盾")
 		"hammer_crush":
-			_deliver_enemy_attack(13.0*scale_d,false,1.5)
+			_deliver_enemy_attack(13.0*scale_d,false,1.5,true)
 			var best_s=0
 			for s in 6:
 				if cd[s]>0 and (cd[best_s]==0 or cd[s]<cd[best_s]):best_s=s
@@ -1872,7 +2177,7 @@ func _resolve_enemy_skill(i:int):
 			apply_player_status("fragile",2,350)
 		"warden_drill":
 			var dmg=(22.0 if boss_phase>=2 else 18.0)*scale_d
-			_deliver_enemy_attack(dmg,false,1.25)
+			_deliver_enemy_attack(dmg,false,1.25,true)
 			apply_player_status("burn",2,400)
 			announce("司闸官 · 暴胀巨钻贯穿！")
 		"warden_shield":
@@ -1880,7 +2185,7 @@ func _resolve_enemy_skill(i:int):
 			t.shield_end=clock+420
 			announce("司闸官 · 折跃闸盾护膜")
 		"overseer_hammer":
-			_deliver_enemy_attack(20.0*scale_d,false,1.2)
+			_deliver_enemy_attack(20.0*scale_d,false,1.2,true)
 			_trigger_bell_chime()
 			announce("钟楼监工 · 肋骨钟槌重砸")
 		"overseer_plate":
@@ -1890,9 +2195,34 @@ func _resolve_enemy_skill(i:int):
 		"hound_bite":
 			_deliver_enemy_attack(10.0*scale_d,false,1.0)
 			apply_player_status("bleed",2,450)
+			if active_synergies.has("hound_sentinel_bleed"):
+				for sj in targets.size():
+					if active(sj) and creatures[sj]==1 and _limb_intact(targets[sj]) and int(targets[sj].get("windup",0))==0 and int(targets[sj].get("stagger_cd",0))==0:
+						targets[sj]["bleed_chase_armed"]=true
+						if _socket_intact(targets[sj],"arm_socket"):
+							targets[sj].sk_cd=mini(int(targets[sj].get("sk_cd",0)),60)
+						else:
+							targets[sj].sk2_cd=mini(int(targets[sj].get("sk2_cd",240)),60)
+						if not fight_stats.is_empty():
+							fight_stats["synergy_triggered"]=int(fight_stats.get("synergy_triggered",0))+1
+						note("synergy",i,sj,1,"小队联动 · 猎犬挂血引导哨兵追击")
+						break
 		"arc_blade":
-			_deliver_enemy_attack(13.0*scale_d,false,1.35)
+			var ab_mul:=1.20 if (bool(t.get("bleed_chase_armed",false)) and int(player_statuses.get("bleed",0))>0) else 1.0
+			t["bleed_chase_armed"]=false
+			_deliver_enemy_attack(13.0*scale_d*ab_mul,false,1.35,true)
 			apply_player_status("burn",1,400)
+		"sentinel_shoulder_bite":
+			var sb_mul:=1.20 if (bool(t.get("bleed_chase_armed",false)) and int(player_statuses.get("bleed",0))>0) else 1.0
+			t["bleed_chase_armed"]=false
+			_deliver_enemy_attack(11.0*scale_d*sb_mul,false,1.15,true)
+			apply_player_status("bleed",1,400)
+			note("bite",-1,i,roundi(11.0*sb_mul),"血电哨兵 · 肩颚追咬！")
+		"desperation_surge":
+			if not fight_stats.is_empty():
+				fight_stats["desperation_hits"]=int(fight_stats.get("desperation_hits",0))+1
+			_deliver_enemy_attack(11.0*scale_d,false,1.2,true)
+			announce(species_name(creatures[i])+" · 濒死反扑结算！")
 		"spider_hatch":
 			_summon_ally(0,"蛛皇母机 · 熔丝产卵")
 		"spider_swarm":
@@ -1907,12 +2237,12 @@ func _resolve_enemy_skill(i:int):
 			_deliver_enemy_attack(8.0*scale_d,false,1.0)
 			apply_player_status("fragile",1,350)
 		"mother_pump":
-			_deliver_enemy_attack(20.0*scale_d,false,1.15)
+			_deliver_enemy_attack(20.0*scale_d,false,1.15,true)
 			var bl_pen=maxf(0.4,1.0-0.12*int(t.get("blight",0)))
 			t.hp=mini(t.maximum,t.hp+roundi(120.0*bl_pen))
 			announce("泵房圣母 · 沸血泵臂抽血")
 		"mother_furnace":
-			_deliver_enemy_attack(18.0*scale_d,false,1.25)
+			_deliver_enemy_attack(18.0*scale_d,false,1.25,true)
 			apply_player_status("burn",2,400)
 			t.shield=280.0*(1.25 if high else 1.0)
 			t.shield_end=clock+420
@@ -1934,7 +2264,7 @@ func _resolve_enemy_skill(i:int):
 			_deliver_enemy_attack(9.0*scale_d,false,1.0)
 			apply_player_status("blight",2,450)
 		"priest_eyes":
-			_deliver_enemy_attack(21.0*scale_d,false,1.2)
+			_deliver_enemy_attack(21.0*scale_d,false,1.2,true)
 			apply_player_status("fragile",2,400)
 			announce("盲眼司祭 · 千眼冠凝视审判")
 		"priest_lung":
@@ -1958,7 +2288,7 @@ func _resolve_enemy_skill(i:int):
 			apply_player_status("blight",2,420)
 		"creator_barrage":
 			var cdmg=(22.0 if boss_swap_kind=="bio" else (24.0 if boss_swap_kind=="sacred" else 20.0))*scale_d
-			_deliver_enemy_attack(cdmg,false,1.25)
+			_deliver_enemy_attack(cdmg,false,1.25,true)
 			apply_player_status("burn" if boss_swap_kind=="mech" else ("bleed" if boss_swap_kind=="bio" else "fragile"),2,400)
 			announce("半苏醒造物主 · %s武装斩击"%{"mech":"机巧","bio":"虫群","sacred":"圣骸"}[boss_swap_kind])
 		"creator_heart":
@@ -2123,7 +2453,7 @@ func enemy_step():
 		next_pool+=pool_interval
 		pool_pulses+=1
 		if ids[2]==5 or ids[0]==1:
-			heal_player(5)
+			heal_player(5,"env")
 			add_frenzy(1)
 			note("pool",-1,0,5,"沸腾血池 · 血肉吸收回血 +5 · 狂怒 +1")
 		else:
@@ -2171,7 +2501,8 @@ func enemy_step():
 		var stasis_n=int(t.get("stasis",0))
 		var fw_t=trait_tier(t,"tr_fast_windup")
 		var fw_bonus=float(ENEMY_TRAITS["tr_fast_windup"][1][fw_t-1]) if fw_t>0 else 0.0
-		var step_rate=roundi(100.0*maxf(0.5,1.0+fw_bonus-0.10*stasis_n))
+		var reclaim_bonus:float=0.15 if (has_mutation("mut_pact_reclaim") and int(t.get("windup",0))>0) else 0.0
+		var step_rate=roundi(100.0*maxf(0.5,1.0+fw_bonus+reclaim_bonus-0.10*stasis_n))
 		t.rate_acc=int(t.get("rate_acc",0))+step_rate
 		var dec=int(t.rate_acc)/100
 		t.rate_acc=int(t.rate_acc)%100
@@ -2238,6 +2569,15 @@ func enemy_step():
 			if int(t.stagger_cd)==0:
 				t.sk_cd=mini(int(t.sk_cd),135)
 			continue
+		# P2 濒死反扑：每场至多触发一次（仅精英或双部位哨兵，生命首次 ≤25%，不抢合击/失衡）
+		if not desperation_triggered and room!="H" and not bool(t.get("summon",false)) and (sp==3 or (zone=="furnace" and sp==1 and (t.get("limbs",[]) as Array).size()>=2)):
+			if t.hp>0 and t.hp*4<=t.maximum and not bool(t.get("desperation_used",false)) and int(t.get("windup",0))==0 and str(t.get("combo_group",""))=="":
+				desperation_triggered=true
+				t["desperation_used"]=true
+				if not fight_stats.is_empty():
+					fight_stats["desperation_triggered"]=int(fight_stats.get("desperation_triggered",0))+1
+				_start_windup(i,190,"desperation_surge","濒死反扑 · 过载裂爆")
+				continue
 		if sp==3 and _limb_intact(t) and t.drag<=clock:
 			t.pipe_cd=maxi(0,int(t.get("pipe_cd",0))-dec)
 			if t.pipe_cd==0:
@@ -2293,52 +2633,69 @@ func enemy_step():
 					else:_start_windup(i,180,"warden_shield","折跃闸盾举盾")
 					continue
 		elif part_ok and not bool(t.get("summon",false)):
-			t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
-			if t.sk_cd==0:
-				t.sk_cd=int(t.sk_max)
-				if zone in ["chamber","endless"]:
-					match sp:
-						0:_start_windup(i,170,"chamber_wing","炽光翼刃" if zone=="chamber" else "畸骨锋刃")
-						1:_start_windup(i,190,"chamber_gear","黄金枢轮" if zone=="chamber" else "重铸甲壳")
-						2:_start_windup(i,190,"chamber_mimic","拟态破绽" if zone=="chamber" else "孢血溅射")
-						3:_start_windup(i,200,"chamber_law","圣骸律印" if zone=="chamber" else "契约审讯")
-				elif zone=="spire":
-					match sp:
-						0:_start_windup(i,170,"spire_guard","菌丝凝盾")
-						1:_start_windup(i,190,"abyss_shock","深海电触")
-						2:_start_windup(i,190,"bone_rite","圣骨审判")
-						3:_start_windup(i,200,"mycelium_link","神经腐雾")
-				elif zone=="furnace":
-					match sp:
-						0:_start_windup(i,170,"hound_bite","撕喉狂咬")
-						1:_start_windup(i,190,"arc_blade","高压血弧")
-						2:
-							if has_active_spider_swarm():
-								t.sk_cd=60
-							else:
-								_start_windup(i,200,"spider_swarm","震囊落虱")
-						3:_start_windup(i,190,"pump_curse","血咒献祭")
-				elif zone=="reef":
-					match sp:
-						0:_start_windup(i,180,"double_slash","交叉双镰")
-						1:
-							var has_hive=false
-							for hl in t.get("limbs",[]):
-								if str(hl.get("limb_part",""))=="back_hive" and not bool(hl.get("broken",false)):
-									has_hive=true
-							if has_hive:_start_windup(i,190,"hive_volley","六联微弹齐射")
-							else:_start_windup(i,160,"crab_shell","蜕壳凝膜")
-						2:_start_windup(i,200,"toad_mist","鼓囊腐雾")
-						3:
-							if targets.size()<MAX_ENTITIES:_start_windup(i,210,"brood_hatch","催卵吐虱")
-				else:
-					match sp:
-						0:_start_windup(i,160,"gear_shield","发条联盾")
-						1:_start_windup(i,210,"hammer_crush","蓄压裂膜锤")
-						2:_start_windup(i,190,"vulture_dive","掠血俯冲")
-						3:_start_windup(i,190,"tuner_pulse","高频共振")
-				continue
-		elif not (room=="H" and i==0) and not bool(t.get("summon",false)):
+			if zone=="furnace" and sp==1 and (t.get("limbs",[]) as Array).size()>=2:
+				var d_arm_ok:=_socket_intact(t,"arm_socket")
+				var d_jaw_ok:=_socket_intact(t,"shoulder_socket")
+				if d_arm_ok:
+					t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
+					if t.sk_cd==0:
+						t.sk_cd=int(t.sk_max)
+						_start_windup(i,190,"arc_blade","高压血弧")
+						continue
+				if d_jaw_ok:
+					if int(t.get("sk2_cd",0))<=0:t.sk2_cd=240
+					t.sk2_cd=maxi(0,int(t.get("sk2_cd",240))-dec)
+					if t.sk2_cd==0:
+						t.sk2_cd=600
+						_start_windup(i,175,"sentinel_shoulder_bite","肩颚追咬")
+						continue
+			else:
+				t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
+				if t.sk_cd==0:
+					t.sk_cd=int(t.sk_max)
+					if zone in ["chamber","endless"]:
+						match sp:
+							0:_start_windup(i,170,"chamber_wing","炽光翼刃" if zone=="chamber" else "畸骨锋刃")
+							1:_start_windup(i,190,"chamber_gear","黄金枢轮" if zone=="chamber" else "重铸甲壳")
+							2:_start_windup(i,190,"chamber_mimic","拟态破绽" if zone=="chamber" else "孢血溅射")
+							3:_start_windup(i,200,"chamber_law","圣骸律印" if zone=="chamber" else "契约审讯")
+					elif zone=="spire":
+						match sp:
+							0:_start_windup(i,170,"spire_guard","菌丝凝盾")
+							1:_start_windup(i,190,"abyss_shock","深海电触")
+							2:_start_windup(i,190,"bone_rite","圣骨审判")
+							3:_start_windup(i,200,"mycelium_link","神经腐雾")
+					elif zone=="furnace":
+						match sp:
+							0:_start_windup(i,170,"hound_bite","撕喉狂咬")
+							1:_start_windup(i,190,"arc_blade","高压血弧")
+							2:
+								if has_active_spider_swarm():
+									t.sk_cd=60
+								else:
+									_start_windup(i,200,"spider_swarm","震囊落虱")
+							3:_start_windup(i,190,"pump_curse","血咒献祭")
+					elif zone=="reef":
+						match sp:
+							0:_start_windup(i,180,"double_slash","交叉双镰")
+							1:
+								var has_hive=false
+								for hl in t.get("limbs",[]):
+									if str(hl.get("limb_part",""))=="back_hive" and not bool(hl.get("broken",false)):
+										has_hive=true
+								if has_hive:_start_windup(i,190,"hive_volley","六联微弹齐射")
+								else:_start_windup(i,160,"crab_shell","蜕壳凝膜")
+							2:_start_windup(i,200,"toad_mist","鼓囊腐雾")
+							3:
+								if targets.size()<MAX_ENTITIES:_start_windup(i,210,"brood_hatch","催卵吐虱")
+					else:
+						match sp:
+							0:_start_windup(i,160,"gear_shield","发条联盾")
+							1:_start_windup(i,210,"hammer_crush","蓄压裂膜锤")
+							2:_start_windup(i,190,"vulture_dive","掠血俯冲")
+							3:_start_windup(i,190,"tuner_pulse","高频共振")
+					continue
+		elif exp_residual_enabled and not (room=="H" and i==0) and not bool(t.get("summon",false)):
 			t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
 			if t.sk_cd==0:
 				t.sk_cd=420
@@ -2360,6 +2717,10 @@ func enemy_step():
 				elif zone=="furnace":base_hit=[4.6,5.2,4.0,4.5,8.8][sp]
 				elif zone=="bell":base_hit=[3.8,4.6,3.4,3.8,7.8][sp]
 				else:base_hit=[3.0,3.6,2.8,3.6,6.8][sp]
+				if exp_ward_break_mode=="heavy_fragile_front_atk" and not bool(t.get("summon",false)) and sp in [0,1]:
+					if zone=="reef":base_hit=[4.5,5.0][sp]
+					elif zone=="bell":base_hit=[5.2,6.0][sp]
+					elif zone=="furnace":base_hit=[5.8,6.5][sp]
 				if sp in [0,1,2] and t.shell==0:base_hit*=0.72
 				var wc_t=trait_tier(t,"tr_ward_crush")
 				var wm=1.0+(float(ENEMY_TRAITS["tr_ward_crush"][1][wc_t-1]) if wc_t>0 else 0.0)

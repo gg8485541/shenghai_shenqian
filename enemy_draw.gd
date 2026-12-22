@@ -14,6 +14,294 @@ const FACTION_REGIONS := {
 	"deep_abyss": {"atlas": "shared/atlas-b.png", "crest": Rect2(834, 0, 420, 425), "cap": Rect2(842, 425, 406, 480), "seam": Rect2(829, 910, 425, 315), "color": Color("69caff")},
 }
 
+# 共享通用臂器图集（art/rigs/shared/shared_arms.png，1536x1024）
+const SHARED_ARM_REGIONS := {
+	"saw": {"rect": Rect2(28, 8, 672, 498), "pivot": Vector2(588, 187)},
+	"bell": {"rect": Rect2(778, 12, 753, 488), "pivot": Vector2(657, 176)},
+	"hook": {"rect": Rect2(10, 517, 733, 500), "pivot": Vector2(645, 116)},
+	"lash": {"rect": Rect2(757, 534, 779, 467), "pivot": Vector2(691, 111)},
+}
+
+# 共享通用器官图集（art/rigs/shared/shared_organs.png，1536x1024）
+const SHARED_ORGAN_REGIONS := {
+	"wing": {"rect": Rect2(15, 0, 495, 472), "pivot": Vector2(56, 415)},
+	"wing_base": {"rect": Rect2(515, 183, 504, 254), "pivot": Vector2(252, 176)},
+	"eye": {"rect": Rect2(1080, 4, 414, 466), "pivot": Vector2(206, 433)},
+	"venom": {"rect": Rect2(12, 505, 489, 465), "pivot": Vector2(260, 411)},
+	"gland": {"rect": Rect2(515, 488, 505, 487), "pivot": Vector2(238, 435)},
+	"clock": {"rect": Rect2(1060, 476, 449, 519), "pivot": Vector2(226, 471)},
+}
+
+# 肉渠拆分底盘与原生部位图集（res://art/reef/enemies.png，1344x756）
+const REEF_BODY_REGIONS := [
+	Rect2(23, 57, 301, 302),
+	Rect2(345, 139, 318, 207),
+	Rect2(682, 95, 315, 263),
+	Rect2(1034, 44, 288, 309),
+]
+const REEF_LIMB_REGIONS := [
+	Rect2(29, 453, 286, 256),
+	Rect2(352, 471, 306, 195),
+	Rect2(711, 454, 260, 240),
+	Rect2(1071, 433, 221, 282),
+]
+
+const FOUNDRY_BG := "res://art/furnace/foundry.png"
+const PUMP_ATLAS := "res://art/furnace/pumps.png"
+const PUMP_BODY := Rect2(50,2,395,507)
+const PUMP_GLAND := {"organ":Rect2(547,30,439,434), "pivot":Vector2(766,269), "size":0.17}
+const MATRON_HEART := {"organ":Rect2(1108,2,338,505), "pivot":Vector2(1272,267), "size":0.42}
+const PUMP_SOCKET := {"organ":Rect2(39,519,430,491), "pivot":Vector2(253,757), "size":0.34}
+const RUPTURE := {"organ":Rect2(529,580,463,418), "pivot":Vector2(906,730), "size":0.46}
+const FIRE_BUD := {"organ":Rect2(1138,523,300,497), "pivot":Vector2(1291,846), "size":0.47}
+
+# 菌塔独立场景、精英编队和盲眼司祭。
+const SPIRE_ATLAS := "res://art/spire/choir.png"
+const SPIRE_BG := "res://art/spire/cathedral.png"
+const PRIEST_BODY := "res://art/spire/body.png"
+const PRIEST_CROWN := "res://art/spire/crown.png"
+const PRIEST_LUNG := "res://art/spire/lung.png"
+const PRIEST_BUD := "res://art/spire/bud.png"
+const PRIEST_JOINTS := [Vector2(-43,-389), Vector2(-5,-303)]
+const SPIRE_IDS := ["ch_fungal_guard", "ch_medusa", "ch_sacred_seraph", "ch_mycelium"]
+# 图集坐标，部件绕自己的根部转动。电触在伞盖后方，盾、法杖和菌囊在前方。
+const SPIRE_RIGS := [
+	{"body":Rect2(4,10,382,475), "center":Vector2(200,247), "scale":0.53,
+	 "organ":Rect2(400,45,370,395), "pivot":Vector2(586,240), "size":0.34},
+	{"body":Rect2(777,96,376,297), "center":Vector2(960,287), "scale":0.50,
+	 "organ":Rect2(1160,8,360,489), "pivot":Vector2(1427,42), "size":0.31},
+	{"body":Rect2(2,523,399,492), "center":Vector2(199,758), "scale":0.44,
+	 "organ":Rect2(492,513,169,502), "pivot":Vector2(579,761), "size":0.40},
+	{"body":Rect2(733,511,420,505), "center":Vector2(944,748), "scale":0.43,
+	 "organ":Rect2(1168,518,360,477), "pivot":Vector2(1364,540), "size":0.224},
+]
+
+# 骨钟拆件图集。中心及关节均使用图集绝对像素，击退和蓄力共用同一变换。
+const BELL_ATLAS := "res://art/bell/split.png"
+const BELL_RIGS := [
+	{"body": Rect2(389, 46, 352, 427), "center": Vector2(532, 260), "scale": 0.59,
+	 "organ": Rect2(30, 68, 315, 377), "pivot": Vector2(190, 254), "size": 0.36},
+	{"body": Rect2(1172, 24, 350, 452), "center": Vector2(1298, 250), "scale": 0.56,
+	 "organ": Rect2(784, 158, 356, 201), "pivot": Vector2(1113, 264), "size": 0.30},
+	{"body": Rect2(389, 615, 376, 337), "center": Vector2(578, 753), "scale": 0.64,
+	 "organ": Rect2(3, 574, 373, 371), "pivot": Vector2(20, 909), "size": 0.36},
+	{"body": Rect2(1141, 581, 393, 419), "center": Vector2(1336, 774), "scale": 0.55,
+	 "organ": Rect2(795, 596, 299, 303), "pivot": Vector2(944, 747), "size": 0.26},
+]
+
+# 10 号方案首轮 10 套非首领底盘权威清单
+const FIRST_ROUND_10 := [
+	"ch_mantis", "ch_crab", "ch_toad", "ch_brood",
+	"ch_gear_guard", "ch_golem", "ch_vulture", "ch_tuner",
+	"ch_abyss_hound", "ch_sacred_seraph",
+]
+
+# 统一底盘登记表（10 套首轮 + 已接入的哨兵、蛛皇）
+# art_mode: full_rig | split_atlas
+const CHASSIS_SPECS := {
+	"ch_mantis": {
+		"name": "血镰螳螂",
+		"art_mode": "split_atlas",
+		"independent_socket": true,
+		"socket_type": "arm_socket",
+		"body_asset": "res://art/reef/enemies.png",
+		"native_limb_asset": "res://art/reef/enemies.png",
+		"stump_asset": "sentinel/arm_stump.png",
+		"skill_origin_local": Vector2(-78, 12),
+		"stump_local": Vector2(-52, 12),
+		"crest_local": Vector2(18, -86),
+		"cap_local": Vector2(-26, -10),
+		"seam_local": Vector2(-52, 12),
+	},
+	"ch_crab": {
+		"name": "清理蟹",
+		"art_mode": "full_rig",
+		"independent_socket": true,
+		"socket_type": "back_socket",
+		"body_asset": "crab/torso.png",
+		"native_limb_asset": "crab/shell.png",
+		"stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-62, -26),
+		"stump_local": Vector2(14, -40),
+		"crest_local": Vector2(14, -56),
+		"cap_local": Vector2(40, -18),
+		"seam_local": Vector2(14, -40),
+	},
+	"ch_toad": {
+		"name": "囊兽毒蟾",
+		"art_mode": "split_atlas",
+		"independent_socket": true,
+		"socket_type": "gland_head_socket",
+		"body_asset": "res://art/reef/enemies.png",
+		"native_limb_asset": "res://art/reef/enemies.png",
+		"stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-72, -32),
+		"stump_local": Vector2(24, -50),
+		"crest_local": Vector2(18, -74),
+		"cap_local": Vector2(-20, -24),
+		"seam_local": Vector2(24, -50),
+	},
+	"ch_brood": {
+		"name": "修复母虫",
+		"art_mode": "split_atlas",
+		"independent_socket": true,
+		"socket_type": "gland_head_socket",
+		"body_asset": "res://art/reef/enemies.png",
+		"native_limb_asset": "res://art/reef/enemies.png",
+		"stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-58, 4),
+		"stump_local": Vector2(15, 7),
+		"crest_local": Vector2(8, -88),
+		"cap_local": Vector2(36, -12),
+		"seam_local": Vector2(15, 7),
+	},
+	"ch_gear_guard": {
+		"name": "齿轮盾卫",
+		"art_mode": "split_atlas",
+		"independent_socket": true,
+		"socket_type": "arm_socket",
+		"body_asset": BELL_ATLAS,
+		"native_limb_asset": BELL_ATLAS,
+		"bell_rig": 0,
+		"stump_asset": "sentinel/arm_stump.png",
+		"skill_origin_local": Vector2(-86, -12),
+		"stump_local": Vector2(-67, -12),
+		"crest_local": Vector2(12, -96),
+		"cap_local": Vector2(-34, -36),
+		"seam_local": Vector2(-67, -12),
+	},
+	"ch_golem": {
+		"name": "撞锤傀儡",
+		"art_mode": "split_atlas",
+		"independent_socket": true,
+		"socket_type": "arm_socket",
+		"body_asset": BELL_ATLAS,
+		"native_limb_asset": BELL_ATLAS,
+		"bell_rig": 1,
+		"stump_asset": "sentinel/arm_stump.png",
+		"skill_origin_local": Vector2(-136, 2),
+		"stump_local": Vector2(-56, -7),
+		"crest_local": Vector2(16, -98),
+		"cap_local": Vector2(-32, -32),
+		"seam_local": Vector2(-56, -7),
+	},
+	"ch_vulture": {
+		"name": "骨翼禽",
+		"art_mode": "split_atlas",
+		"independent_socket": true,
+		"socket_type": "back_socket",
+		"body_asset": BELL_ATLAS,
+		"native_limb_asset": BELL_ATLAS,
+		"bell_rig": 2,
+		"stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-16, -20),
+		"stump_local": Vector2(-16, -20),
+		"crest_local": Vector2(22, -34),
+		"cap_local": Vector2(-18, -12),
+		"seam_local": Vector2(-16, -20),
+	},
+	"ch_tuner": {
+		"name": "发条调律者",
+		"art_mode": "split_atlas",
+		"independent_socket": true,
+		"socket_type": "gland_head_socket",
+		"body_asset": BELL_ATLAS,
+		"native_limb_asset": BELL_ATLAS,
+		"bell_rig": 3,
+		"stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-92, -24),
+		"stump_local": Vector2(44, -37),
+		"crest_local": Vector2(10, -84),
+		"cap_local": Vector2(10, -80),
+		"seam_local": Vector2(44, -37),
+	},
+	"ch_abyss_hound": {
+		"name": "沸血猎犬",
+		"art_mode": "full_rig",
+		"independent_socket": true,
+		"socket_type": "gland_head_socket",
+		"body_asset": "hound/torso.png",
+		"native_limb_asset": "hound/jaw_upper.png",
+		"stump_asset": "hound/neck_stump.png",
+		"skill_origin_local": Vector2(-78, -18),
+		"stump_local": Vector2(-46, -24),
+		"crest_local": Vector2(6, -68),
+		"cap_local": Vector2(28, -26),
+		"seam_local": Vector2(-46, -24),
+	},
+	"ch_sentinel": {
+		"name": "血电哨兵",
+		"art_mode": "full_rig",
+		"independent_socket": true,
+		"socket_type": "arm_socket",
+		"body_asset": "sentinel/torso.png",
+		"native_limb_asset": "sentinel/blade.png",
+		"stump_asset": "sentinel/arm_stump.png",
+		"skill_origin_local": Vector2(-82, 6),
+		"stump_local": Vector2(-54, -8),
+		"crest_local": Vector2(12, -92),
+		"cap_local": Vector2(-28, -44),
+		"seam_local": Vector2(-54, -8),
+	},
+	"ch_spider": {
+		"name": "蛛皇母机",
+		"art_mode": "full_rig",
+		"independent_socket": true,
+		"socket_type": "back_socket",
+		"body_asset": "spider/body.png",
+		"native_limb_asset": "spider/knee.png",
+		"stump_asset": "spider/stump.png",
+		"skill_origin_local": Vector2(-62, 22),
+		"stump_local": Vector2(-42, 24),
+		"crest_local": Vector2(22, -78),
+		"cap_local": Vector2(-18, 6),
+		"seam_local": Vector2(-42, 24),
+	},
+	"ch_pump_priest": {
+		"name": "血泵司祭", "art_mode": "split_atlas", "independent_socket": true,
+		"socket_type": "gland_head_socket", "body_asset": PUMP_ATLAS,
+		"native_limb_asset": PUMP_ATLAS, "stump_asset": PUMP_ATLAS,
+		"skill_origin_local": Vector2(-17,-19), "stump_local": Vector2(-5,-19),
+		"crest_local": Vector2(34,-61), "cap_local": Vector2(56,-28),
+	},
+	"ch_fungal_guard": {
+		"name": "盲视菌卫", "art_mode": "split_atlas", "independent_socket": true,
+		"socket_type": "arm_socket",
+		"body_asset": SPIRE_ATLAS, "native_limb_asset": SPIRE_ATLAS, "stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-99, -13),
+		"stump_local": Vector2(-78, -18),
+		"crest_local": Vector2(30, -70),
+		"cap_local": Vector2(52, -43),
+	},
+	"ch_medusa": {
+		"name": "深海电母", "art_mode": "split_atlas", "independent_socket": true,
+		"socket_type": "arm_socket",
+		"body_asset": SPIRE_ATLAS, "native_limb_asset": SPIRE_ATLAS, "stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-70, 111),
+		"stump_local": Vector2(0, -15),
+		"crest_local": Vector2(24, -56),
+		"cap_local": Vector2(56, -24),
+	},
+	"ch_sacred_seraph": {
+		"name": "圣骸浮体", "art_mode": "split_atlas", "independent_socket": true,
+		"socket_type": "gland_head_socket",
+		"body_asset": SPIRE_ATLAS, "native_limb_asset": SPIRE_ATLAS, "stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-92, -85),
+		"stump_local": Vector2(-71, 4),
+		"crest_local": Vector2(0, -64),
+		"cap_local": Vector2(36, 5),
+	},
+	"ch_mycelium": {
+		"name": "神经菌母", "art_mode": "split_atlas", "independent_socket": true,
+		"socket_type": "back_socket",
+		"body_asset": SPIRE_ATLAS, "native_limb_asset": SPIRE_ATLAS, "stump_asset": "crab/socket.png",
+		"skill_origin_local": Vector2(-8, 28),
+		"stump_local": Vector2(-3, -25),
+		"crest_local": Vector2(18, -55),
+		"cap_local": Vector2(51, -32),
+	},
+}
+
 # 各切片内部支点（= 原 rig.js / engine.js 中的 pivot - rect.pos）
 const CRAB_PIVOTS := {
 	"torso": Vector2(512, 317),
@@ -110,17 +398,16 @@ var _tex_cache := {}
 func tex(rel_path: String) -> Texture2D:
 	if _tex_cache.has(rel_path):
 		return _tex_cache[rel_path]
-	var full := ROOT + rel_path
+	var full := rel_path if rel_path.begins_with("res://") else (ROOT + rel_path)
 	var t: Texture2D = null
 	if ResourceLoader.exists(full):
 		t = load(full)
 	if t == null:
-		var abs_path := ProjectSettings.globalize_path(full)
-		if FileAccess.file_exists(abs_path):
-			var img := Image.load_from_file(abs_path)
-			if img != null and not img.is_empty():
-				img.generate_mipmaps()
-				t = ImageTexture.create_from_image(img)
+		# .gdignore 下的原始 PNG 也要能从独立 PCK 读取。
+		var img := Image.new()
+		if FileAccess.file_exists(full) and img.load_png_from_buffer(FileAccess.get_file_as_bytes(full)) == OK:
+			img.generate_mipmaps()
+			t = ImageTexture.create_from_image(img)
 	_tex_cache[rel_path] = t
 	return t
 
@@ -133,7 +420,7 @@ func _draw_part(ci: CanvasItem, rel_path: String, pivot: Vector2, xform: Transfo
 	ci.draw_set_transform_matrix(xf)
 	ci.draw_texture_rect(t, Rect2(-pivot, sz), false, tint)
 
-func _solve_2bone(a: Vector2, b: Vector2, l1: float, l2: float, bend_dir: float) -> Vector2:
+static func _solve_2bone(a: Vector2, b: Vector2, l1: float, l2: float, bend_dir: float) -> Vector2:
 	var ab := b - a
 	var d := clampf(ab.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.01)
 	var cos_a := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
@@ -285,7 +572,24 @@ func draw_crab(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_s
 func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_sec: float, hit_f: float = 0.0, wind: float = 0.0):
 	var limb := _limb_info(u)
 	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
-	var broken := bool(limb.get("broken", false)) or int(u.get("shell", 1)) <= 0
+	var arm_broken := false
+	var shoulder_broken := false
+	var has_arm := false
+	var has_shoulder := false
+	for l in u.get("limbs", []):
+		var sid := str(l.get("socket_id", ""))
+		if sid == "arm_socket":
+			has_arm = true
+			arm_broken = bool(l.get("broken", false))
+		elif sid == "shoulder_socket":
+			has_shoulder = true
+			shoulder_broken = bool(l.get("broken", false))
+	if not has_arm:
+		arm_broken = bool(limb.get("broken", false)) or int(u.get("shell", 1)) <= 0
+	if not has_shoulder:
+		shoulder_broken = arm_broken
+	var broken := arm_broken and shoulder_broken
+	var jaw_wind: float = wind if str(u.get("windup_kind", "")) == "sentinel_shoulder_bite" else wind
 	var traits: Dictionary = u.get("traits", {})
 	var breathe := sin(t_sec * 2.4)
 	var tint := _tint_for(hit_f, wind)
@@ -326,26 +630,27 @@ func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float,
 	_draw_part(ci, "sentinel/head.png", SENTINEL_PIVOTS.head, head_xf, tint)
 	_draw_soft_glow(ci, Vector2(-28, -140), 22.0, Color(1.0, 0.22, 0.08, 0.42 + 0.28 * wind), head_xf)
 
-	# 肩环与寄生副颚
+	# 肩环与寄生副颚（独立读取 shoulder_broken）
 	var sh_pos := Vector2(54, -38)
-	if not broken:
-		if wind > 0.15:
+	var jaw_open_flag: bool = (str(u.get("windup_kind", "")) == "sentinel_shoulder_bite") or (jaw_wind > 0.15)
+	if not shoulder_broken:
+		if jaw_open_flag:
 			_draw_part(ci, "sentinel/plate_flap.png", SENTINEL_PIVOTS.plate_flap, body_xf * Transform2D(0.02, Vector2(0.22, 0.22), 0.0, sh_pos + Vector2(26, -18)), tint)
-			var jr_xf := body_xf * Transform2D(-0.14 * wind, Vector2(0.24, 0.24), 0.0, sh_pos)
+			var jr_xf := body_xf * Transform2D(-0.14 * jaw_wind, Vector2(0.24, 0.24), 0.0, sh_pos)
 			_draw_part(ci, "sentinel/jaw_root.png", SENTINEL_PIVOTS.jaw_root, jr_xf, tint)
-			_draw_part(ci, "sentinel/slits_glow.png", SENTINEL_PIVOTS.slits_glow, jr_xf * Transform2D(0.0, Vector2(0.95, 0.95), 0.0, Vector2(-15, 2)), Color(1, 0.72, 0.35, 0.45 + 0.55 * wind))
+			_draw_part(ci, "sentinel/slits_glow.png", SENTINEL_PIVOTS.slits_glow, jr_xf * Transform2D(0.0, Vector2(0.95, 0.95), 0.0, Vector2(-15, 2)), Color(1, 0.72, 0.35, 0.45 + 0.55 * jaw_wind))
 			var jh_xf := jr_xf * Transform2D(0.0, Vector2.ONE, 0.0, Vector2(-172, -280))
-			_draw_part(ci, "sentinel/jaw_lower.png", SENTINEL_PIVOTS.jaw_lower, jh_xf * Transform2D(0.25 - 0.38 * wind, Vector2(0.86, 0.86), 0.0, Vector2(6, 34)), tint)
-			_draw_part(ci, "sentinel/jaw_upper.png", SENTINEL_PIVOTS.jaw_upper, jh_xf * Transform2D(0.04 + 0.18 * wind, Vector2(0.88, 0.88), 0.0, Vector2.ZERO), tint)
+			_draw_part(ci, "sentinel/jaw_lower.png", SENTINEL_PIVOTS.jaw_lower, jh_xf * Transform2D(0.25 - 0.38 * jaw_wind, Vector2(0.86, 0.86), 0.0, Vector2(6, 34)), tint)
+			_draw_part(ci, "sentinel/jaw_upper.png", SENTINEL_PIVOTS.jaw_upper, jh_xf * Transform2D(0.04 + 0.18 * jaw_wind, Vector2(0.88, 0.88), 0.0, Vector2.ZERO), tint)
 		else:
 			_draw_part(ci, "sentinel/pauldron_closed.png", SENTINEL_PIVOTS.pauldron_closed, body_xf * Transform2D(0.05 * breathe, Vector2(0.25, 0.25), 0.0, sh_pos + Vector2(4, -2)), tint)
 	else:
 		_draw_part(ci, "sentinel/shoulder_stump.png", SENTINEL_PIVOTS.shoulder_stump, body_xf * Transform2D(0.0, Vector2(0.24, 0.24), 0.0, sh_pos), tint)
 
-	# 主臂与血电骨刃（断臂时露断腕）
+	# 主臂与血电骨刃（独立读取 arm_broken）
 	var arm_xf := body_xf * Transform2D(0.08 * breathe + 0.38 * wind, Vector2(0.30, 0.30), 0.0, Vector2(58, -12))
 	_draw_part(ci, "sentinel/main_arm.png", SENTINEL_PIVOTS.main_arm, arm_xf, tint)
-	if not broken:
+	if not arm_broken:
 		_draw_part(ci, "sentinel/blade.png", SENTINEL_PIVOTS.blade, arm_xf * Transform2D(-0.22 - 0.20 * wind, Vector2(0.82, 0.82), 0.0, Vector2(-38, 222)), tint)
 	else:
 		_draw_part(ci, "sentinel/arm_stump.png", SENTINEL_PIVOTS.arm_stump, arm_xf * Transform2D(0.0, Vector2(0.68, 0.68), 0.0, Vector2(-36, 200)), tint)
@@ -424,6 +729,60 @@ func draw_hound(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_
 # ==============================================================================
 # 4. 泵房圣母首领（含炉心发光、调律钟芯、抓取爪、泵臂与肩环融合猎犬兽颚）
 # ==============================================================================
+func draw_pump_priest(ci: CanvasItem, u: Dictionary, pos: Vector2, sc: float, t: float, hit := 0.0, wind := 0.0, miniature := false):
+	var sheet := tex(PUMP_ATLAS)
+	if not sheet: return
+	var spec: Dictionary = CHASSIS_SPECS.ch_pump_priest
+	var limb := _limb_info(u)
+	var broken := bool(limb.get("broken", int(u.get("shell",1)) <= 0))
+	var fv := str(limb.get("faction_variant", u.get("faction_variant","wild")))
+	var decorated := not miniature and FACTION_REGIONS.has(fv)
+	var wave := sin(t * 3.4 + pos.x * 0.02)
+	var pulse := pow(maxf(0.0, sin(t * 7.2)), 4.0)
+	var tint := _tint_for(hit, wind).darkened(0.14 if broken else 0.0)
+	var base := Transform2D(0.0, Vector2.ONE * sc, 0, pos)
+	if not miniature:
+		_draw_contact_shadow(ci, Vector2(0,113), 94, 13, Color(0.02,0,0,0.58), base)
+	var body := base * Transform2D(0.026 * wave + 0.12 * hit - 0.085 * wind, Vector2(1.0, 1.0 + 0.018 * wave), 0, Vector2(0, 4 * wave - 6 * wind))
+	if decorated:
+		_draw_faction_piece(ci, fv, "crest", body.translated_local(spec.crest_local), Vector2(92,74), Vector2(0.5,0.87), tint)
+	ci.draw_set_transform_matrix(body.scaled_local(Vector2.ONE * 0.426))
+	ci.draw_texture_rect_region(sheet, Rect2(PUMP_BODY.position - Vector2(258,250), PUMP_BODY.size), PUMP_BODY, tint)
+	if decorated:
+		_draw_faction_piece(ci, fv, "cap", body.translated_local(spec.cap_local), Vector2(58,58), Vector2(0.5,0.5), tint)
+	var joint := body.translated_local(spec.stump_local)
+	if broken:
+		_draw_atlas_organ(ci, sheet, PUMP_SOCKET, joint, 0.0, Vector2.ONE * 0.37, tint)
+	elif limb.get("grafted",false):
+		var graft := joint.translated_local(Vector2(-6,29)).scaled_local(Vector2.ONE * 0.72)
+		if _draw_graft_organ(ci, str(limb.get("limb_part","")), graft, tint) and decorated:
+			_draw_faction_piece(ci, fv, "seam", graft, Vector2(67,30), Vector2(0.5,0.5), tint)
+	else:
+		var size := 1.0 + 0.075 * pulse - 0.16 * wind
+		_draw_atlas_organ(ci, sheet, PUMP_GLAND, joint, 0.04 * wave, Vector2(size, 1.0 + 0.06 * pulse + wind * 0.09), tint * Color(1.0 + wind,1.0 + wind * 0.28,1.0))
+	if not miniature:
+		_draw_trait_overlay(ci, u.get("traits",{}), body, spec.stump_local if broken else Vector2(35,-52), Vector2(0.15,0.15), broken, t)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+const MATRON_CORE := Vector2(155,430) - MATRON_PIVOTS.body
+const MATRON_PIPE := Vector2(100,407) - MATRON_PIVOTS.body
+const MATRON_SHOULDER := Vector2(144,408) - MATRON_PIVOTS.body
+const MATRON_MUZZLE := Vector2(-181,825) - MATRON_PIVOTS.body
+
+static func matron_transform(pos: Vector2, sc: float, t: float, opts: Dictionary) -> Transform2D:
+	var rot := -0.14 * float(opts.get("grab_prog",0)) + 0.06 * float(opts.get("hit_f",0)) - 0.08 * float(opts.get("shoulder_wind",0))
+	var offset := Vector2(sin(t * 2.0) * 4.0, 4.0 * sin(t * 2.8))
+	return Transform2D(rot, Vector2.ONE * sc * 0.50, 0.0, pos + offset)
+
+static func matron_muzzle(opts: Dictionary) -> Vector2:
+	return MATRON_MUZZLE - Vector2(140,200) * float(opts.get("pump_wind",0))
+
+static func matron_anchor(part: int, opts: Dictionary, bud := false) -> Vector2:
+	if part == 5: return MATRON_CORE
+	if bud: return MATRON_PIPE + Vector2(-123,28)
+	var muzzle := matron_muzzle(opts)
+	return muzzle.lerp(_solve_2bone(MATRON_SHOULDER,muzzle,350,350,1),0.5)
+
 func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_sec: float, opts: Dictionary = {}):
 	var hit_f := float(opts.get("hit_f", 0.0))
 	var wind := float(opts.get("wind", 0.0))
@@ -433,29 +792,24 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 	var pump_broken := bool(opts.get("pump_broken", false))
 	var shoulder_wind := float(opts.get("shoulder_wind", 0.0))
 	var tint := _tint_for(hit_f, wind)
-	var breathe := sin(t_sec * 2.8)
-	var rot := -0.14 * grab_prog + 0.06 * hit_f - 0.08 * shoulder_wind
-	var base := Transform2D(0.0, Vector2.ONE * scale_by, 0.0, pos + Vector2(sin(t_sec * 2.0) * 4.0, 4.0 * breathe))
-
-	_draw_contact_shadow(ci, Vector2(105, -2), 235.0, 26.0, Color(0, 0.04, 0.05, 0.56), base)
-	var body_s := 0.50
-	var body_xf := base * Transform2D(rot, Vector2.ONE * body_s, 0.0, Vector2.ZERO)
+	var sheet := tex(PUMP_ATLAS)
+	var body_xf := matron_transform(pos,scale_by,t_sec,opts)
+	if not opts.get("miniature",false):
+		_draw_contact_shadow(ci, Vector2(210,-4), 470, 52, Color(0,0.04,0.05,0.56), Transform2D(0,Vector2.ONE * scale_by * 0.5,0,pos))
 
 	# 局部锚点（相对 matron/body.png 左上角）
-	var core_p := Vector2(155, 430) - MATRON_PIVOTS.body
+	var core_p := MATRON_CORE
 	var socket_p := Vector2(394, 489) - MATRON_PIVOTS.body
 	var root_p := Vector2(294, 396) - MATRON_PIVOTS.body
-	var far_p := Vector2(144, 408) - MATRON_PIVOTS.body
+	var far_p := MATRON_SHOULDER
 	var bell_p := Vector2(488, 440) - MATRON_PIVOTS.body
 
 	# 泵臂（远肩）
 	if not pump_broken:
-		var muzzle_p := Vector2(-181 - wind * 140.0, 825 - wind * 200.0) - MATRON_PIVOTS.body
+		var muzzle_p := matron_muzzle(opts)
 		var mid_p := _solve_2bone(far_p, muzzle_p, 350.0, 350.0, 1.0)
 		_draw_bone(ci, "matron/upper.png", MATRON_PIVOTS.upper, far_p, mid_p, 526.0, 0.70, body_xf, tint)
 		_draw_bone(ci, "matron/pump.png", MATRON_PIVOTS.pump, muzzle_p, mid_p, 522.0, 0.74, body_xf, tint)
-	else:
-		_draw_part(ci, "hound/neck_stump.png", HOUND_PIVOTS.neck_stump, body_xf * Transform2D(0.0, Vector2(0.48, 0.48), 0.0, far_p), tint)
 
 	# 调律钟芯（抓取节拍预告）
 	var bell_t := tex("shared/tuning_bell.png")
@@ -468,8 +822,32 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 
 	# 圣母躯体
 	_draw_part(ci, "matron/body.png", MATRON_PIVOTS.body, body_xf, tint)
-	# 胸口炉心发光
-	_draw_soft_glow(ci, core_p, 140.0 + (70.0 if shoulder_broken else 0.0), Color(1.0, 0.36, 0.16, 0.28 + 0.16 * sin(t_sec * 4.0) + (0.42 if shoulder_broken else 0.0)), body_xf)
+	# 空胸座遮住旧躯干的红色核心，远肩断管绘在肩甲之前。
+	var heart_broken := bool(opts.get("heart_broken",false))
+	if sheet:
+		if pump_broken:
+			_draw_atlas_organ(ci, sheet, RUPTURE, body_xf.translated_local(MATRON_PIPE), -0.24, Vector2.ONE, tint)
+		var chest := body_xf.translated_local(core_p)
+		ci.draw_set_transform_matrix(chest)
+		ci.draw_circle(Vector2.ZERO,64,Color("1d1013"))
+		_draw_atlas_organ(ci, sheet, PUMP_SOCKET, chest, 0, Vector2.ONE, tint)
+		if not heart_broken:
+			var heat := float(opts.get("heart_wind",0))
+			var beat := pow(maxf(0.0,sin(t_sec * 6.5)),4.0)
+			var size := 1.0 + 0.07 * beat + 0.18 * heat
+			_draw_atlas_organ(ci, sheet, MATRON_HEART, chest, -0.12, Vector2.ONE * size, tint * Color(1.0+heat,1.0+heat*0.48,1.0))
+		var growth := float(opts.get("bud",0))
+		if growth>0 and (pump_broken or heart_broken):
+			var bud_p := matron_anchor(4 if pump_broken else 5, opts, true)
+			var bud_size := 0.34 + growth * 0.65 + sin(t_sec * 5.0) * 0.04
+			var bud_tint := Color("8e554d") if opts.get("sealed",false) else tint
+			_draw_atlas_organ(ci, sheet, FIRE_BUD, body_xf.translated_local(bud_p), -0.28 if pump_broken else 0, Vector2.ONE * bud_size, bud_tint)
+		var side := int(opts.get("side",-1))
+		if not pump_broken and not heart_broken and side in [4,5]:
+			ci.draw_set_transform_matrix(body_xf)
+			var selected := matron_anchor(side, opts)
+			for angle in [0.0,PI]:
+				ci.draw_arc(selected,95,angle-0.50,angle+0.50,16,Color("ffdc8c"),7.0,true)
 
 	# 抓取机械爪（近肩）
 	var rest_wrist := Vector2(615 + sin(t_sec * 2.2) * 35.0, 926 + sin(t_sec * 3.0) * 40.0) - MATRON_PIVOTS.body
@@ -727,3 +1105,401 @@ func draw_spider_swarm(ci: CanvasItem, waves: Array, host_pos_map: Dictionary, h
 			if not swept and not hit_done and age > 0.32 and age < 1.45:
 				_draw_soft_glow(ci, Vector2(bx + 4.0, by - 9.0), 12.0, Color(1.0, 0.62, 0.08, 0.38), Transform2D.IDENTITY)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+# ==============================================================================
+# 6. 首轮 10 套非首领底盘统一接口：查询、嫁接件绘制、肉渠拆件、骨钟叠层、圣骸浮体、技能起点与飞肢
+# ==============================================================================
+static func chassis_id_for(zone: String, species: int) -> String:
+	var s := clampi(species, 0, 3)
+	match zone:
+		"reef":
+			return ["ch_mantis", "ch_crab", "ch_toad", "ch_brood"][s]
+		"bell":
+			return ["ch_gear_guard", "ch_golem", "ch_vulture", "ch_tuner"][s]
+		"furnace":
+			return ["ch_abyss_hound", "ch_sentinel", "ch_spider", "ch_pump_priest"][s]
+		"spire":
+			return SPIRE_IDS[s]
+		"chamber", "endless":
+			return ["ch_gear_guard", "ch_golem", "ch_sacred_seraph", "ch_tuner"][s]
+		_:
+			return ["ch_gear_guard", "ch_golem", "ch_vulture", "ch_tuner"][s]
+
+func skill_origin(zone: String, species: int, _u: Dictionary, pos: Vector2, scale_by: float = 1.0) -> Vector2:
+	var cid := chassis_id_for(zone, species)
+	var spec: Dictionary = CHASSIS_SPECS.get(cid, {})
+	var off: Vector2 = spec.get("skill_origin_local", Vector2(-56.0, -16.0))
+	return pos + off * scale_by
+
+func _draw_graft_organ(ci: CanvasItem, limb_part: String, socket_xf: Transform2D, tint: Color) -> bool:
+	if limb_part == "back_hive":
+		_draw_part(ci, "crab/hive.png", CRAB_PIVOTS.hive, socket_xf * Transform2D(0.0, Vector2(0.18, 0.17), 0.0, Vector2.ZERO), tint)
+		return true
+	if limb_part == "arm_drill":
+		_draw_part(ci, "crab/drill.png", CRAB_PIVOTS.drill, socket_xf * Transform2D(0.18, Vector2(0.18, 0.18), 0.0, Vector2.ZERO), tint)
+		return true
+	if "lung" in limb_part:
+		_draw_part(ci, "crab/lung.png", CRAB_PIVOTS.lung, socket_xf * Transform2D(0.0, Vector2(0.16, 0.16), 0.0, Vector2.ZERO), tint)
+		return true
+	if limb_part == "arm_blade":
+		var t_arm := tex("shared/shared_arms.png")
+		if t_arm == null: return false
+		var r_hook: Rect2 = SHARED_ARM_REGIONS.hook.rect
+		var p_hook: Vector2 = SHARED_ARM_REGIONS.hook.pivot
+		ci.draw_set_transform_matrix(socket_xf * Transform2D(-0.14, Vector2(0.20, 0.20), 0.0, Vector2.ZERO))
+		ci.draw_texture_rect_region(t_arm, Rect2(-p_hook, r_hook.size), r_hook, tint)
+		return true
+	if limb_part == "arm_shield":
+		var t_arm2 := tex("shared/shared_arms.png")
+		if t_arm2 == null: return false
+		var r_saw: Rect2 = SHARED_ARM_REGIONS.saw.rect
+		var p_saw: Vector2 = SHARED_ARM_REGIONS.saw.pivot
+		ci.draw_set_transform_matrix(socket_xf * Transform2D(-0.12, Vector2(0.20, 0.20), 0.0, Vector2.ZERO))
+		ci.draw_texture_rect_region(t_arm2, Rect2(-p_saw, r_saw.size), r_saw, tint)
+		return true
+	if limb_part == "gland_eye":
+		var t_org := tex("shared/shared_organs.png")
+		if t_org == null: return false
+		var r_eye: Rect2 = SHARED_ORGAN_REGIONS.eye.rect
+		var p_eye: Vector2 = SHARED_ORGAN_REGIONS.eye.pivot
+		ci.draw_set_transform_matrix(socket_xf * Transform2D(-0.08, Vector2(0.22, 0.22), 0.0, Vector2.ZERO))
+		ci.draw_texture_rect_region(t_org, Rect2(-p_eye, r_eye.size), r_eye, tint)
+		return true
+	if limb_part == "gland_venom":
+		var t_org2 := tex("shared/shared_organs.png")
+		if t_org2 == null: return false
+		var r_ven: Rect2 = SHARED_ORGAN_REGIONS.venom.rect
+		var p_ven: Vector2 = SHARED_ORGAN_REGIONS.venom.pivot
+		ci.draw_set_transform_matrix(socket_xf * Transform2D(0.0, Vector2(0.22, 0.22), 0.0, Vector2.ZERO))
+		ci.draw_texture_rect_region(t_org2, Rect2(-p_ven, r_ven.size), r_ven, tint)
+		return true
+	return false
+
+# 肉渠拆分底盘：螳螂(0)、毒蟾(2)、修复母虫(3)
+func draw_split_reef(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale_by: float, t_sec: float, hit_f: float = 0.0, wind: float = 0.0):
+	var t_sheet := tex("res://art/reef/enemies.png")
+	if t_sheet == null or sp < 0 or sp > 3:
+		return
+	var cid := chassis_id_for("reef", sp)
+	var spec: Dictionary = CHASSIS_SPECS[cid]
+	var limb := _limb_info(u)
+	var limb_part := str(limb.get("limb_part", ""))
+	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
+	var grafted := bool(limb.get("grafted", false))
+	var broken := bool(limb.get("broken", false)) or int(u.get("shell", 1)) <= 0
+	var traits: Dictionary = u.get("traits", {})
+	var wave := sin(t_sec * 3.6 + pos.x * 0.04)
+	var b_sc: float = [0.84, 0.88, 0.86, 0.82][sp]
+	var sx := scale_by * b_sc * (1.0 + 0.025 * wave + wind * 0.09 - hit_f * 0.10)
+	var sy := scale_by * b_sc * (1.0 - 0.024 * wave - wind * 0.08 + hit_f * 0.09)
+	var rot := hit_f * 0.14 - wind * 0.07 + 0.015 * wave
+	var tint := _tint_for(hit_f, wind)
+	var base := Transform2D(0.0, Vector2.ONE * scale_by, 0.0, pos)
+
+	_draw_contact_shadow(ci, Vector2(0.0, 82.0), 132.0, 20.0, Color(0, 0.04, 0.04, 0.62), base)
+	if grafted and not broken:
+		_draw_soft_glow(ci, Vector2(0.0, -24.0), 96.0, Color(0.95, 0.68, 0.25, 0.14 + 0.06 * sin(t_sec * 4.0)), base)
+	if wind > 0.05:
+		_draw_soft_glow(ci, Vector2.ZERO, 138.0, Color(1.0, 0.42, 0.16, 0.24 * wind), base)
+
+	var body_xf := Transform2D(rot, Vector2(sx, sy), 0.0, pos)
+	if fv != "wild" and FACTION_REGIONS.has(fv):
+		var cr_p: Vector2 = spec.crest_local
+		_draw_faction_piece(ci, fv, "crest", base * Transform2D(rot * 0.5, Vector2.ONE, 0.0, cr_p), Vector2(108, 96), Vector2(0.5, 0.855), tint)
+
+	var br: Rect2 = REEF_BODY_REGIONS[sp]
+	ci.draw_set_transform_matrix(body_xf)
+	ci.draw_texture_rect_region(t_sheet, Rect2(-br.size * 0.5, br.size), br, tint)
+
+	if fv != "wild" and FACTION_REGIONS.has(fv):
+		var cp_p: Vector2 = spec.cap_local
+		_draw_faction_piece(ci, fv, "cap", base * Transform2D(rot * 0.5, Vector2.ONE, 0.0, cp_p), Vector2(72, 76), Vector2(0.5, 0.5), tint)
+
+	var sock_p: Vector2 = spec.stump_local
+	var sock_xf := base * Transform2D(rot, Vector2.ONE, 0.0, sock_p)
+	if not broken:
+		var drawn_graft := false
+		if grafted:
+			drawn_graft = _draw_graft_organ(ci, limb_part, sock_xf, tint)
+		if not drawn_graft:
+			var lr: Rect2 = REEF_LIMB_REGIONS[sp]
+			var l_sc: float = [0.56, 0.78, 0.62, 0.56][sp]
+			var l_rot: float = [-0.18 + wave * 0.12 - wind * 0.28, wave * 0.03, wave * 0.05, -wave * 0.06][sp]
+			var pulse := 1.0 + 0.05 * sin(t_sec * 5.0 + float(sp)) if sp in [2, 3] else 1.0
+			ci.draw_set_transform_matrix(sock_xf * Transform2D(l_rot, Vector2.ONE * (b_sc * l_sc * pulse), 0.0, Vector2.ZERO))
+			ci.draw_texture_rect_region(t_sheet, Rect2(-lr.size * 0.5, lr.size), lr, tint)
+		if (fv != "wild" or grafted) and FACTION_REGIONS.has(fv):
+			_draw_faction_piece(ci, fv, "seam", base * Transform2D(rot, Vector2.ONE, 0.0, spec.seam_local), Vector2(72, 32), Vector2(0.5, 0.5), tint)
+	else:
+		var st_path := str(spec.stump_asset)
+		var st_piv: Vector2 = SENTINEL_PIVOTS.arm_stump if st_path == "sentinel/arm_stump.png" else CRAB_PIVOTS.socket
+		var st_sc := 0.22 if st_path == "sentinel/arm_stump.png" else 0.11
+		_draw_soft_glow(ci, sock_p, 38.0, Color(0.95, 0.26, 0.22, 0.55 + 0.2 * wave), base)
+		_draw_part(ci, st_path, st_piv, sock_xf * Transform2D(0.0, Vector2.ONE * st_sc, 0.0, Vector2.ZERO), tint)
+
+	var trait_p: Vector2 = sock_p if broken else Vector2(0.0, -48.0)
+	_draw_trait_overlay(ci, traits, base, trait_p, Vector2(0.16, 0.16), broken, t_sec)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _draw_atlas_organ(ci: CanvasItem, sheet: Texture2D, rig: Dictionary, joint: Transform2D, angle: float, stretch: Vector2, tint: Color):
+	var region: Rect2 = rig.organ
+	ci.draw_set_transform_matrix(joint * Transform2D(angle, stretch * float(rig.size), 0.0, Vector2.ZERO))
+	ci.draw_texture_rect_region(sheet, Rect2(region.position - Vector2(rig.pivot), region.size), region, tint)
+
+# 骨钟与跨层复用底盘。骨翼分前后两层，共用一个可破拆部位。
+func draw_bell_chassis(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale_by: float, t_sec: float, hit_f: float = 0.0, wind: float = 0.0):
+	var t_sheet := tex(BELL_ATLAS)
+	if t_sheet == null or sp < 0 or sp > 3:
+		return
+	var cid := chassis_id_for("bell", sp)
+	var spec: Dictionary = CHASSIS_SPECS[cid]
+	var limb := _limb_info(u)
+	var limb_part := str(limb.get("limb_part", ""))
+	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
+	var grafted := bool(limb.get("grafted", false))
+	var broken := bool(limb.get("broken", int(u.get("shell", 1)) <= 0))
+	var traits: Dictionary = u.get("traits", {})
+	var wave := sin(t_sec * 3.5 + pos.x * 0.035)
+	var rig: Dictionary = BELL_RIGS[sp]
+	var sx := scale_by * (1.0 + 0.024 * wave + wind * 0.09 - hit_f * 0.10)
+	var sy := scale_by * (1.0 - 0.022 * wave - wind * 0.08 + hit_f * 0.09)
+	var rot := hit_f * 0.13 - wind * 0.07 + 0.015 * wave
+	var tint := _tint_for(hit_f, wind)
+	if broken:
+		tint = tint.darkened(0.16)
+	var base := Transform2D(rot, Vector2(sx, sy), 0.0, pos)
+
+	_draw_contact_shadow(ci, Vector2(0.0, 114.0 if sp < 2 else 92.0), 148.0, 22.0, Color(0, 0.03, 0.05, 0.68 if sp < 2 else 0.44), base)
+	if grafted and not broken:
+		_draw_soft_glow(ci, Vector2(0.0, -24.0), 104.0, Color(0.95, 0.68, 0.25, 0.055 + 0.025 * sin(t_sec * 4.0)), base)
+	if wind > 0.05:
+		_draw_soft_glow(ci, Vector2.ZERO, 145.0, Color(1.0, 0.42, 0.16, 0.11 * wind), base)
+
+	if fv != "wild" and FACTION_REGIONS.has(fv):
+		var cr_p: Vector2 = spec.crest_local
+		_draw_faction_piece(ci, fv, "crest", base * Transform2D(rot * 0.5, Vector2.ONE, 0.0, cr_p), Vector2(124, 108), Vector2(0.5, 0.855), tint)
+
+	var sock_p: Vector2 = spec.stump_local
+	var sock_xf := base.translated_local(sock_p)
+	# 蓄力时向两侧展翼，避免翼尖伸进后排读条。
+	var flap := 0.10 * sin(t_sec * 5.6 + pos.x * 0.035) + wind * 0.14
+	if sp == 2 and not broken and not grafted:
+		_draw_atlas_organ(ci, t_sheet, rig, sock_xf.translated_local(Vector2(-9, 0)), 0.17 - flap, Vector2(-0.66, 0.65), tint.darkened(0.32))
+
+	var br: Rect2 = rig.body
+	ci.draw_set_transform_matrix(base.scaled_local(Vector2.ONE * float(rig.scale)))
+	ci.draw_texture_rect_region(t_sheet, Rect2(br.position - Vector2(rig.center), br.size), br, tint)
+
+	if fv != "wild" and FACTION_REGIONS.has(fv):
+		_draw_faction_piece(ci, fv, "cap", base.translated_local(spec.cap_local), Vector2(78, 82), Vector2(0.5, 0.5), tint)
+
+	if broken:
+		var st_path := str(spec.stump_asset)
+		var st_piv: Vector2 = SENTINEL_PIVOTS.arm_stump if st_path == "sentinel/arm_stump.png" else CRAB_PIVOTS.socket
+		var st_sc: float = [0.14, 0.12, 0.052, 0.056][sp]
+		_draw_soft_glow(ci, sock_p, 19.0, Color(0.95, 0.24, 0.20, 0.18 + 0.08 * wave), base)
+		_draw_part(ci, st_path, st_piv, sock_xf * Transform2D(-0.48 if sp == 2 else 0.0, Vector2.ONE * st_sc, 0.0, Vector2.ZERO), tint)
+	elif grafted:
+		var graft_xf := sock_xf
+		if sp == 2:
+			graft_xf = sock_xf.translated_local(Vector2(28, 0)).scaled_local(Vector2.ONE * 0.63)
+		elif sp == 3:
+			graft_xf = sock_xf.translated_local(Vector2(0, 25)).scaled_local(Vector2.ONE * 0.68)
+		else:
+			graft_xf = sock_xf.scaled_local(Vector2.ONE * 0.82)
+		if _draw_graft_organ(ci, limb_part, graft_xf, tint) and FACTION_REGIONS.has(fv):
+			_draw_faction_piece(ci, fv, "seam", graft_xf, Vector2(78, 34), Vector2(0.5, 0.5), tint)
+	else:
+		match sp:
+			0: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, wave * 0.04 - wind * 0.16, Vector2.ONE, tint)
+			1: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, wind * 0.12, Vector2(1.0 + wind * 0.16, 1.0), tint)
+			2: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, flap, Vector2(1.0, 0.76), tint)
+			3: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, wave * 0.05, Vector2.ONE * (1.0 + 0.04 * wave + 0.10 * wind), tint)
+
+	var trait_p: Vector2 = sock_p if broken else Vector2(0.0, -54.0)
+	_draw_trait_overlay(ci, traits, base, trait_p, Vector2(0.18, 0.18), broken, t_sec)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func draw_sacred_seraph(ci: CanvasItem, _sp: int, u: Dictionary, pos: Vector2, scale_by: float, t_sec: float, hit_f: float = 0.0, wind: float = 0.0):
+	draw_spire(ci, 2, u, pos, scale_by, t_sec, hit_f, wind)
+
+func draw_spire(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale_by: float, t: float, hit: float = 0.0, wind: float = 0.0, miniature: bool = false):
+	var sheet := tex(SPIRE_ATLAS)
+	if not sheet or sp < 0 or sp >= 4: return
+	var rig: Dictionary = SPIRE_RIGS[sp]
+	var spec: Dictionary = CHASSIS_SPECS[SPIRE_IDS[sp]]
+	var limb := _limb_info(u)
+	var broken := bool(limb.get("broken", int(u.get("shell", 1)) <= 0))
+	var grafted := bool(limb.get("grafted", false))
+	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
+	var decorated := not miniature and FACTION_REGIONS.has(fv)
+	var wave := sin(t * (2.6 + sp * 0.35) + pos.x * 0.02)
+	var tint := _tint_for(hit, wind).darkened(0.14 if broken else 0.0)
+	var base := Transform2D(0.0, Vector2.ONE * scale_by, 0.0, pos)
+	if not miniature:
+		_draw_contact_shadow(ci, Vector2(0, 119), 98, 14, Color(0,0.02,0.05,0.52), base)
+	var bob := 0.0 if sp == 0 else 6.0 * wave - 8.0 * wind
+	var body := base * Transform2D(0.12 * hit - 0.05 * wind + 0.018 * wave, Vector2(1 + 0.022 * wave, 1 - 0.019 * wave), 0, Vector2(0, bob))
+	var joint := body.translated_local(spec.stump_local)
+	var native := not broken and not grafted
+	if decorated:
+		_draw_faction_piece(ci, fv, "crest", body.translated_local(spec.crest_local), Vector2(91,80), Vector2(0.5,0.9), tint)
+	if native and sp == 1:
+		_draw_atlas_organ(ci, sheet, rig, joint, 0.14 * wave + 0.62 * wind, Vector2(1,1 + wind * 0.13), tint)
+	var br: Rect2 = rig.body
+	ci.draw_set_transform_matrix(body.scaled_local(Vector2.ONE * float(rig.scale)))
+	ci.draw_texture_rect_region(sheet, Rect2(br.position - Vector2(rig.center), br.size), br, tint)
+	if decorated:
+		_draw_faction_piece(ci, fv, "cap", body.translated_local(spec.cap_local), Vector2(54,54), Vector2(0.5,0.5), tint)
+	if broken:
+		_draw_part(ci, spec.stump_asset, CRAB_PIVOTS.socket, joint.scaled_local(Vector2(0.053,0.07)), tint)
+	elif grafted:
+		var modifier: Vector2 = [Vector2.ZERO, Vector2(-18,26), Vector2(4,28), Vector2(0,38)][sp]
+		var graft := joint.translated_local(modifier).scaled_local(Vector2.ONE * (0.52 if miniature else 0.74))
+		if _draw_graft_organ(ci, str(limb.get("limb_part","")), graft, tint) and decorated:
+			_draw_faction_piece(ci, fv, "seam", graft, Vector2(74,32), Vector2(0.5,0.5), tint)
+	else:
+		match sp:
+			0: _draw_atlas_organ(ci, sheet, rig, joint, 0.04 * wave - 0.24 * wind, Vector2.ONE * (1 + 0.13 * wind), tint)
+			2:
+				ci.draw_set_transform_matrix(body)
+				ci.draw_arc(Vector2(-44,-2), 27, 0.15, 3.1, 12, Color("edb959"), 1.8, true)
+				_draw_atlas_organ(ci, sheet, rig, joint, -0.16 + 0.07 * wave - 0.55 * wind, Vector2.ONE, tint)
+			3: _draw_atlas_organ(ci, sheet, rig, joint, 0.055 * wave, Vector2.ONE * (1 + 0.06 * wave + 0.25 * wind), tint)
+	if not miniature:
+		_draw_trait_overlay(ci, u.get("traits",{}), body, spec.stump_local if broken else Vector2(24,-38), Vector2(0.15,0.15), broken, t)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+# 司祭以裙摆为原点。千眼冠和孢子肺独立蓄力，破拆后菌芽只从对应断口生长。
+func draw_priest(ci: CanvasItem, feet: Vector2, sc: float, t: float, opts: Dictionary = {}):
+	var wave := sin(t * 2.7)
+	var hit := float(opts.get("hit", 0))
+	var wind := float(opts.get("wind", 0))
+	var kind := str(opts.get("kind",""))
+	var broken := int(opts.get("broken",-1))
+	var base := Transform2D(0, Vector2.ONE * sc, 0, feet)
+	if not opts.get("miniature",false):
+		_draw_contact_shadow(ci, Vector2.ZERO, 212, 21, Color(0.01,0.01,0.04,0.63), base)
+	var xf := base * Transform2D(hit * 0.055 - 0.035 * wind, Vector2(1.0, 1 + 0.01 * wave), 0, Vector2.ZERO)
+	_draw_part(ci, PRIEST_BODY, Vector2(501,1015), xf.scaled_local(Vector2.ONE * 0.42), _tint_for(hit,wind))
+	for i in 2:
+		var joint := xf.translated_local(PRIEST_JOINTS[i])
+		if broken == i+4:
+			_draw_part(ci, "crab/socket.png", CRAB_PIVOTS.socket, joint.scaled_local(Vector2(0.074,0.11)), Color.WHITE)
+			var growth := float(opts.get("bud",0))
+			if growth > 0:
+				var bud_tint := Color("ff8059") if opts.get("sealed",false) else Color.WHITE
+				_draw_part(ci, PRIEST_BUD, Vector2(146,230), joint.scaled_local(Vector2.ONE * (0.10 + growth * 0.19 + 0.012 * wave)), bud_tint)
+			continue
+		var charge := wind if kind == ["priest_eyes","priest_lung"][i] else 0.0
+		var selected := int(opts.get("side",-1)) == i+4 and broken < 0
+		var tint := _tint_for(hit,0) * Color(1 + charge * 0.60, 1 + charge * 0.36, 1 + charge * 0.14)
+		var size := 0.295 + charge * 0.026 if i == 0 else 0.218 + wave * 0.010 + charge * 0.044
+		var pivot := Vector2(322,264) if i == 0 else Vector2(270,222)
+		_draw_part(ci, PRIEST_CROWN if i == 0 else PRIEST_LUNG, pivot, joint.scaled_local(Vector2.ONE * size), tint)
+		if charge > 0.05:
+			ci.draw_set_transform_matrix(joint)
+			if i == 0:
+				var pupil := Vector2(0, -105 * size)
+				for k in 8:
+					var ray := Vector2.from_angle(k * PI / 4 + t * 0.32)
+					ci.draw_line(pupil + ray * 14, pupil + ray * (17 + charge * 24), Color(1,0.8,0.39,charge), 1.6, true)
+			else:
+				for k in 18:
+					var age := fposmod(t * 0.85 + k * 0.618, 1.0)
+					var spore := Vector2((k%2*2-1) * (22 + age * 40), sin(k*1.78)*22 - age * 49)
+					ci.draw_circle(spore, 1.7 + 2 * age, Color(0.33,1,0.87,charge * (1-age)))
+		if selected:
+			ci.draw_set_transform_matrix(joint)
+			var center := Vector2(0,-30 if i == 0 else 0)
+			for side in [0.0, PI]:
+				ci.draw_arc(center, 103 if i == 0 else 72, side-0.31, side+0.31, 14, Color("ffe5a4"), 3.0, true)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+# 全层区/嫁接件统一飞肢解析与渲染
+func flying_limb_spec(zone: String, species: int, limb_part: String = "") -> Dictionary:
+	# 优先按嫁接件匹配
+	if limb_part == "back_hive":
+		return {"path": "crab/hive.png", "region": Rect2(), "scale": 0.17}
+	if limb_part == "arm_drill":
+		return {"path": "crab/drill.png", "region": Rect2(), "scale": 0.17}
+	if limb_part == "arm_blade":
+		return {"path": "shared/shared_arms.png", "region": SHARED_ARM_REGIONS.hook.rect, "scale": 0.20}
+	if limb_part == "arm_shield":
+		return {"path": "shared/shared_arms.png", "region": SHARED_ARM_REGIONS.saw.rect, "scale": 0.20}
+	if limb_part == "gland_eye":
+		return {"path": "shared/shared_organs.png", "region": SHARED_ORGAN_REGIONS.eye.rect, "scale": 0.22}
+	if limb_part == "gland_venom":
+		return {"path": "shared/shared_organs.png", "region": SHARED_ORGAN_REGIONS.venom.rect, "scale": 0.22}
+	if "lung" in limb_part:
+		return {"path": "crab/lung.png", "region": Rect2(), "scale": 0.16}
+	if zone == "spire" and species == 4:
+		return {"path": PRIEST_LUNG if limb_part == "spire:5" else PRIEST_CROWN, "region": Rect2(), "scale": 0.22}
+	if (zone == "spire" and species in [0,1,2,3]) or (zone in ["chamber","endless"] and species == 2):
+		var sr: Dictionary = SPIRE_RIGS[species]
+		return {"path": SPIRE_ATLAS, "region": sr.organ, "scale": sr.size}
+	# 首领泵房圣母泵臂
+	if zone == "furnace" and species == 4:
+		if limb_part == "furnace:5":
+			return {"path": PUMP_ATLAS, "region": MATRON_HEART.organ, "scale": 0.18}
+		return {"path": "matron/pump.png", "region": Rect2(), "scale": 0.26}
+	var sp := clampi(species, 0, 3)
+	var spec: Dictionary = CHASSIS_SPECS[chassis_id_for(zone, sp)]
+	if species == sp and spec.has("bell_rig"):
+		var rig: Dictionary = BELL_RIGS[spec.bell_rig]
+		return {"path": BELL_ATLAS, "region": rig.organ, "scale": rig.size}
+	match zone:
+		"reef":
+			if sp == 1:
+				return {"path": "crab/shell.png", "region": Rect2(), "scale": 0.20}
+			return {"path": "res://art/reef/enemies.png", "region": REEF_LIMB_REGIONS[sp], "scale": 0.55}
+		"furnace":
+			match sp:
+				0: return {"path": "hound/jaw_upper.png", "region": Rect2(), "scale": 0.24}
+				1: return {"path": "sentinel/blade.png", "region": Rect2(), "scale": 0.26}
+				2: return {"path": "spider/knee.png", "region": Rect2(), "scale": 0.24}
+				_: return {"path": PUMP_ATLAS, "region": PUMP_GLAND.organ, "scale": PUMP_GLAND.size}
+	return {"path": "shared/shared_arms.png", "region": SHARED_ARM_REGIONS.saw.rect, "scale": 0.20}
+
+func draw_flying_limb(ci: CanvasItem, fl: Dictionary) -> bool:
+	var z := str(fl.get("zone", "reef"))
+	var sp := int(fl.get("species", fl.get("part", 0)))
+	var lp := str(fl.get("limb_part", ""))
+	var fspec := flying_limb_spec(z, sp, lp)
+	var t := tex(str(fspec.path))
+	if t == null:
+		return false
+	var alpha := clampf(float(fl.get("life", 1.0)) * 1.4, 0.0, 1.0)
+	var sc := float(fspec.scale)
+	var reg: Rect2 = fspec.region
+	var p: Vector2 = fl.get("p", Vector2.ZERO)
+	var rot := float(fl.get("rot", 0.0))
+	ci.draw_set_transform_matrix(Transform2D(rot, Vector2.ONE * sc, 0.0, p))
+	if reg.size != Vector2.ZERO:
+		ci.draw_texture_rect_region(t, Rect2(-reg.size * 0.5, reg.size), reg, Color(1, 1, 1, alpha))
+	else:
+		var sz := t.get_size()
+		ci.draw_texture_rect(t, Rect2(-sz * 0.5, sz), false, Color(1, 1, 1, alpha))
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	return true
+
+func required_pack_paths() -> Array:
+	var out: Array = [
+		"art/reef/enemies.png",
+		BELL_ATLAS.trim_prefix("res://"),
+		FOUNDRY_BG.trim_prefix("res://"), PUMP_ATLAS.trim_prefix("res://"),
+		SPIRE_BG.trim_prefix("res://"), SPIRE_ATLAS.trim_prefix("res://"),
+		PRIEST_BODY.trim_prefix("res://"), PRIEST_CROWN.trim_prefix("res://"),
+		PRIEST_LUNG.trim_prefix("res://"), PRIEST_BUD.trim_prefix("res://"),
+	]
+	for sub in ["crab", "sentinel", "hound", "matron", "spider", "shared"]:
+		var dir := DirAccess.open(ROOT + sub)
+		if dir:
+			dir.list_dir_begin()
+			var fn := dir.get_next()
+			while fn != "":
+				if not dir.current_is_dir() and fn.ends_with(".png"):
+					out.append("art/rigs/%s/%s" % [sub, fn])
+				fn = dir.get_next()
+			dir.list_dir_end()
+	return out
