@@ -290,6 +290,11 @@ func act(key):
 		chain=0
 		timeout=-1
 	elif key=="route":trip.route=(int(trip.route)+1)%3
+	elif key=="break_pref":
+		var cur_i:int=Lab.BREAK_PREFS.find(store.break_pref())
+		var nxt_p:String=Lab.BREAK_PREFS[(cur_i+1)%Lab.BREAK_PREFS.size()]
+		store.set_break_pref(nxt_p)
+		trip["break_pref"]=nxt_p
 	elif key=="goal":trip.goal={-1:1,1:2,2:3,3:-1}[int(trip.goal)]
 	elif key=="prev":log_offset=maxi(0,log_offset-7)
 	elif key=="next":log_offset+=7
@@ -1116,7 +1121,7 @@ func _combat_header():
 	fitted(_unit_display_name(i),1030,35,23,P,250)
 	txt("%d / %d"%[maxi(t.hp,0),t.maximum],1478,35,22,Color("ff9d87"),2)
 	gauge(1030,46,448,13,float(t.hp)/t.maximum,Color("f46654"),10)
-	var defense="已破拆" if t.shell<=0 else ("韧性 %d"%t.shell if t.shell_stage>=2 else "甲壳 %d"%t.shell)
+	var defense="已锁定 · 已夺他部" if (d.room=="H" and i==0 and d.boss_native_locked) else ("已破拆" if t.shell<=0 else ("韧性 %d"%t.shell if t.shell_stage>=2 else "甲壳 %d"%t.shell))
 	txt(d.limb_name(d.part_at(i)),1030,83,16,H)
 	gauge(1132,72,236,7,float(t.shell)/maxf(1,t.max_shell),G,5 if d.room=="H" else (4 if d.creatures[i]==3 else 3))
 	txt(defense,1478,84,16,H,2)
@@ -1321,11 +1326,12 @@ func _draw():
 		if page=="start":
 			card("A",80,"01   开闸下潜","当前六槽配装  ·  自动战斗，Tab 锁定，空格放压",A)
 			card("kit",822,"02   整备身体","切换收藏或从已装实物选择活性目标",H)
-			btn("route",80,780,295,60,"选路 · "+["手动","保命","追猎"][int(trip.route)],P)
-			btn("goal",395,780,300,60,"登记目标 · "+("无" if trip.goal<0 else journey.limb_names()[int(trip.goal)]),LIME)
-			btn("side",715,780,290,60,"首领 · 拆"+journey.limb_names()[int(trip.side)],H)
-			if store.data.deep_clear:btn("chain",1025,780,495,60,["潜钟停留","自动再潜一段 · 不押生长","自动再潜一段 · 允许押注 ≥50%"][chain],G)
-			else:txt("通过加压后可预约自动再潜",1264,818,21,MUTED,1)
+			btn("route",80,780,220,60,"选路 · "+["手动","保命","追猎"][int(trip.route)],P)
+			btn("break_pref",316,780,260,60,"偏好 · "+str(Lab.BREAK_PREF_NAMES.get(store.break_pref(),"智能破拆")),A)
+			btn("goal",592,780,248,60,"登记 · "+("无" if trip.goal<0 else journey.limb_names()[int(trip.goal)]),LIME)
+			btn("side",856,780,236,60,"首领 · 拆"+journey.limb_names()[int(trip.side)],H)
+			if store.data.deep_clear:btn("chain",1108,780,412,60,["潜钟停留","自动再潜 · 不押生长","自动再潜 · 押注 ≥50%"][chain],G)
+			else:txt("通过加压后可预约自动再潜",1314,818,19,MUTED,1)
 		elif page=="fork":
 			var b_sub=_preview_suffix("B")
 			var c_sub=_preview_suffix("C")

@@ -46,8 +46,8 @@ const FACTION_SHORT={
 }
 var lab
 var r={}
-# 掉落规则版本："doc14"（首测提案：普通 15/50、精英 50/100、首领战败仅样本）| "legacy"（旧版对照：18/42、55/85）
-var loot_rules:String="doc14"
+# 掉落规则版本："doc15"（正式下潜唯一首测表：普通 20/35、变异 30/55、精英 50/80、首领胜利 100/100）| "doc14"（14号对照：15/50、50/100）| "legacy"（旧版对照：18/42、55/85）
+var loot_rules:String="doc15"
 func _init(store):
 	lab=store
 	r=lab.data.reef
@@ -124,6 +124,9 @@ func start_room(key):
 		r.path=""
 		r.visited=""
 		freeze_segment(true)
+	r["break_pref"]=lab.break_pref()
+	r["collected_genes"]=lab.data.genes.duplicate()
+	r["hunt_part"]=int(lab.data.hunt)
 	r["attempt"]=int(r.get("attempt",0))+1
 	r.phase="fight"
 	checkpoint()
@@ -631,11 +634,18 @@ func recommended_branch(page_key:String, route_mode:int, hp_val:int, has_tentacl
 	if page_key=="bell":return "deeper"
 	return page_key
 
-func _complete_rate(species:int, broken:bool)->int:
+func _complete_rate(species:int, broken:bool, is_variant:bool=false)->int:
 	var elite=species==3
 	if loot_rules=="legacy":
 		return (85 if broken else 55) if elite else (42 if broken else 18)
-	return (100 if broken else 50) if elite else (50 if broken else 15)
+	if loot_rules=="doc14":
+		return (100 if broken else 50) if elite else (50 if broken else 15)
+	# doc15 §1.4：精英优先于变异标签；普通 20/35、变异 30/55、精英 50/80
+	if elite:
+		return 80 if broken else 50
+	if is_variant:
+		return 55 if broken else 30
+	return 35 if broken else 20
 
 func _candidate_priority(c:Dictionary)->int:
 	var broken=bool(c.get("broken",false))
@@ -734,6 +744,7 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 	var origin_socket=str(cand.get("origin_socket",""))
 	var wave_num=int(cand.get("wave",1))
 	var preset_fv=str(cand.get("faction_variant","wild"))
+	var is_variant=(not elite and not boss) and (bool(cand.get("grafted",false)) or (preset_fv!="" and preset_fv!="wild"))
 	var reason="精准破拆" if broken else "直接击杀"
 	var lnames=limb_names()
 	var part_label=lnames[clampi(species,0,lnames.size()-1)]
@@ -750,12 +761,12 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 		_push_reward_log(_source_label(host_sp,preset_fv),part_label,preset_fv,reason,"额外样本 +1",meta)
 		return
 	_register_gene_and_research(species,broken,killed)
-	var boss_defeat_sample=(boss and not killed and broken and loot_rules=="doc14")
+	var boss_defeat_sample=(boss and not killed and broken and loot_rules in ["doc14","doc15"])
 	var give_complete=false
 	if boss and not boss_defeat_sample:
 		give_complete=true
 	elif not boss_defeat_sample:
-		give_complete=rng.randi_range(1,100)<=_complete_rate(species,broken)
+		give_complete=rng.randi_range(1,100)<=_complete_rate(species,broken,is_variant)
 	if give_complete:
 		var om=_roll_organ_meta(rng,z,part,elite,boss,preset_fv)
 		var first=true
@@ -863,12 +874,27 @@ func settle(f):
 		var c_res=lab.advance_culture("%s:%d:%d:%s"%[z,int(r.seed),int(r.depth),str(r.room)],c_delta,false,f.umb_tags)
 		if c_res.get("matured",false):r.log.push_front(lab.message)
 		var boss_cands=_collect_candidates(f,true)
+		var b_key=str(f.get("boss_native_broken_key")) if f.get("boss_native_broken_key")!=null else ""
+		var picked_boss:Dictionary={}
 		if not boss_cands.is_empty():
-			_sort_candidates(boss_cands)
-			var winner=boss_cands[0]
-			var replace_c=(win and lab.contract_active() and int(winner.drop_part)==c_part)
+			# doc15 §1.3：首领首拆生效且互斥；已锁定原生拆件时只认该 origin_uid|origin_socket
+			if b_key!="":
+				for bc in boss_cands:
+					var ck="%s|%s"%[str(bc.get("origin_uid","")),str(bc.get("origin_socket",""))]
+					if ck==b_key:
+						picked_boss=bc
+						break
+			if picked_boss.is_empty():
+				if b_key=="":
+					var b_rng=RandomNumberGenerator.new()
+					b_rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,int(r.depth),"H",str(r.path),1,"","boss_loot")
+					picked_boss=boss_cands[b_rng.randi_range(0,boss_cands.size()-1)]
+				else:
+					_sort_candidates(boss_cands)
+					picked_boss=boss_cands[0]
+			var replace_c=(win and lab.contract_active() and int(picked_boss.drop_part)==c_part)
 			if replace_c:contract_fulfilled_here=true
-			_settle_candidate(winner,false,replace_c)
+			_settle_candidate(picked_boss,false,replace_c)
 		elif win or f.torn.size():
 			reward(f.side,f.torn.size()>0,win)
 		if win:

@@ -37,7 +37,10 @@ const HIGH_WINDUP_GAP=40
 const LIGHT_SUPPORT_SKILLS=[
 	"crab_shell","gear_shield","brood_hatch","spider_hatch",
 	"warden_shield","overseer_plate","spire_guard","mother_furnace",
-	"priest_lung","creator_heart"
+	"priest_lung","creator_heart",
+	"res_leg_thrust","res_claw_clamp","res_acid_spit","res_abdomen_lash",
+	"res_shield_ram","res_iron_fists","res_stumble_peck","res_overpressure_pulse",
+	"res_frenzy_claws","res_iron_knee","res_fang_acid","res_self_pulse","res_stump_lunge"
 ]
 const ZONE_PARTS={
 	"reef":[1,2,9,3,0,2],
@@ -105,7 +108,19 @@ var boss_shock_hit_at=0
 var locked_origin_uid=""
 var locked_origin_socket=""
 var locked_host_uid=""
-var combo_links=[] # [{"group":id,"leader":idx,"members":[idx...],"cancel_uid":uid,"label":str}]
+var combo_links=[] # [{"group":id,"leader":idx,"members":[idx...],"cancel_uid":uid,"cancel_parts":[],"label":str}]
+# --- Phase doc15：分级破拆偏好、首领单件锁定、残躯技与战斗统计 ---
+var break_pref:String="smart"
+var collected_genes:Dictionary={}
+var hunt_part:int=-1
+var auto_hunt_uid:String=""
+var random_pick_uid:String=""
+var random_pick_rng:RandomNumberGenerator=null
+var boss_native_broken_key:String=""
+var boss_native_broken_part:int=-1
+var boss_native_locked:bool=false
+var combo_used:bool=false
+var fight_stats:Dictionary={}
 # --- Phase C2：三层炼血熔炉、2 波连续房、沸腾血池与首领「异化再生芽」 ---
 var wave_idx=1
 var wave_total=1
@@ -233,6 +248,10 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 			life=([380,440,310,640,2600][species] if zone=="bell" else [280,360,240,520,1850][species])
 			sh=([52,44,30,48,110][species] if zone=="bell" else [30,48,26,40,95][species])
 		if room=="G" and species in [0,1]:life=roundi(life*1.12)
+		# doc15 §6：肉渠/骨钟普通房温和抬升耐久（先拉长时长，避免小怪 3 秒蒸发）
+		if zone in ["reef","bell"] and room in ["A","B","C","D","F"] and species<3:
+			life=roundi(life*1.25)
+			sh=roundi(sh*1.15)
 	var depth_hp_mul=1.0+0.20*float(maxi(0,run_depth-1)) if zone=="endless" else (1.28 if high else 1.0)
 	var depth_sh_mul=1.0+0.10*float(maxi(0,run_depth-1)) if zone=="endless" else (1.15 if high else 1.0)
 	var scaled_life=roundi(life*depth_hp_mul)
@@ -302,8 +321,11 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 	u.atk_max=base_atk
 	u.atk_cd=180+idx*75
 	u.sk_max=base_sk
-	u.sk_cd=320+idx*110
+	u.sk_cd=(150+idx*70) if room in ["A","B","C","D","F"] else (320+idx*110)
 	u.sk2_cd=520 if species==4 else 0 # 首领副部位独立冷却
+	u.stagger_cd=0
+	u.broken_at_tick=-1
+	u.residual_casts=0
 	u.pipe_cd=first_repair if species==3 else 0
 	u.windup=0
 	u.windup_max=0
@@ -472,6 +494,7 @@ func _auto_lock_hunt_uid(hunt_uid:String):
 	if hunt_uid=="":return
 	for i in targets.size():
 		if str(targets[i].get("uid",""))==hunt_uid and active(i):
+			auto_hunt_uid=hunt_uid
 			focus=i
 			locked_host_uid=hunt_uid
 			var limbs:Array=targets[i].get("limbs",[])
@@ -493,6 +516,20 @@ func enter(run):
 	locked_origin_socket=""
 	locked_host_uid=""
 	combo_links.clear()
+	combo_used=false
+	boss_native_broken_key=""
+	boss_native_broken_part=-1
+	boss_native_locked=false
+	break_pref=str(run.get("break_pref","smart"))
+	if break_pref not in ["smart","attack","defense","uncollected","hunt","random"]:
+		break_pref="smart"
+	collected_genes=(run.get("collected_genes",{}) as Dictionary).duplicate()
+	hunt_part=int(run.get("hunt_part",-1))
+	auto_hunt_uid=""
+	random_pick_uid=""
+	random_pick_rng=RandomNumberGenerator.new()
+	random_pick_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,1,"","target_pick")
+	_reset_fight_stats()
 	boss_shock_hit_at=0
 	high=run_depth>1
 	locked_slots.clear()
@@ -669,6 +706,9 @@ func _advance_wave()->bool:
 	var nxt:Array=pending_waves.pop_front()
 	var nxt_specs:Array=pending_wave_specs.pop_front() if not pending_wave_specs.is_empty() else []
 	wave_idx+=1
+	random_pick_uid=""
+	random_pick_rng=RandomNumberGenerator.new()
+	random_pick_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","target_pick")
 	creatures=nxt.duplicate()
 	targets.clear()
 	toughness.clear()
@@ -731,16 +771,142 @@ func lock_limb(origin_uid:String, origin_socket:String="")->bool:
 				return true
 	return false
 
+func _reset_fight_stats():
+	fight_stats={
+		"first_windup_tick":-1,
+		"first_skill_tick":-1,
+		"first_break_tick":-1,
+		"first_residual_tick":-1,
+		"min_hp":hp,
+		"total_hp_lost":0,
+		"ward_absorbed":0.0,
+		"residual_windups":0,
+		"residual_hits":0,
+		"combo_triggered":0,
+		"combo_cancelled":0,
+	}
+
+func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, is_dot:bool=false)->Dictionary:
+	var res:Dictionary=super.take_player_damage(raw_dmg,multi_hit,ward_mult,is_dot)
+	if not fight_stats.is_empty():
+		fight_stats["total_hp_lost"]=int(fight_stats.get("total_hp_lost",0))+int(res.get("hp_loss",0))
+		fight_stats["ward_absorbed"]=float(fight_stats.get("ward_absorbed",0.0))+float(res.get("absorbed",0.0))
+		fight_stats["min_hp"]=mini(int(fight_stats.get("min_hp",hp)),hp)
+	return res
+
+func _limb_intact(u:Dictionary)->bool:
+	var limbs:Array=u.get("limbs",[])
+	if limbs.is_empty():return int(u.get("shell",0))>0
+	for l in limbs:
+		if not bool(l.get("broken",false)):return true
+	return false
+
+func _limb_category(u:Dictionary)->String:
+	var sp=int(u.get("species",0))
+	if zone=="reef":
+		return "defense" if sp==1 else ("support" if sp==3 else "attack")
+	if zone=="bell":
+		return "defense" if sp==0 else ("support" if sp==3 else "attack")
+	if sp==3:return "support"
+	return "attack"
+
+func select_boss_side(new_side:int)->bool:
+	if boss_native_locked:return false
+	if room!="H" or new_side not in [4,5]:return false
+	side=new_side
+	if not targets.is_empty() and active(0):
+		var u:Dictionary=targets[0]
+		var sock_id=socket_for(zone,side)
+		var ptbl=part_table_for(zone)
+		var dp=int(ptbl[clampi(side,0,ptbl.size()-1)])
+		var limbs:Array=u.get("limbs",[])
+		if not limbs.is_empty() and not bool(limbs[0].get("broken",false)):
+			var l:Dictionary=limbs[0]
+			l["species"]=side
+			l["origin_socket"]=sock_id
+			l["socket_id"]=sock_id
+			l["limb_part"]="%s:%d"%[zone,side]
+			l["drop_part"]=dp
+			u["limbs"]=limbs
+	return true
+
+func _smart_pick_from(cands:Array)->int:
+	if cands.is_empty():return -1
+	var best_idx=int(cands[0])
+	var best_score=-1e9
+	for idx in cands:
+		var t:Dictionary=targets[idx]
+		var score=0.0
+		var w=int(t.get("windup",0))
+		if w>0:
+			score+=1000.0 if bool(t.get("windup_heavy",false)) else 400.0
+			score+=maxf(0.0,300.0-float(w))
+		if int(t.get("species",0))==3 and _limb_intact(t):score+=220.0
+		if int(t.get("row",0))==0 and _limb_intact(t):score+=80.0
+		score-=float(idx)*0.1
+		if score>best_score:
+			best_score=score
+			best_idx=idx
+	return best_idx
+
+func pick_auto_target()->int:
+	var alive_all:Array=[]
+	var breakable:Array=[]
+	for i in targets.size():
+		if not active(i):continue
+		alive_all.append(i)
+		var u:Dictionary=targets[i]
+		var is_b=(room=="H" and i==0)
+		if is_b and boss_native_locked:continue
+		if _limb_intact(u) and int(u.get("shell",0))>0:
+			breakable.append(i)
+	if alive_all.is_empty():return 0
+	if breakable.is_empty():
+		var best_b=_smart_pick_from(alive_all)
+		return best_b if best_b>=0 else int(alive_all[0])
+	if break_pref=="random":
+		if random_pick_uid!="":
+			for idx in breakable:
+				if str(targets[idx].get("uid",""))==random_pick_uid:
+					return idx
+		if random_pick_rng==null:
+			random_pick_rng=RandomNumberGenerator.new()
+			random_pick_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","target_pick")
+		var chosen=int(breakable[random_pick_rng.randi_range(0,breakable.size()-1)])
+		random_pick_uid=str(targets[chosen].get("uid",""))
+		return chosen
+	var filtered:Array=[]
+	match break_pref:
+		"attack":
+			for idx in breakable:
+				if _limb_category(targets[idx])=="attack":filtered.append(idx)
+		"defense":
+			for idx in breakable:
+				if _limb_category(targets[idx])=="defense":filtered.append(idx)
+		"uncollected":
+			for idx in breakable:
+				var sp=int(targets[idx].get("species",0))
+				var gkey=("b" if zone=="bell" else "")+str(sp)
+				if not collected_genes.has(gkey):filtered.append(idx)
+		"hunt":
+			if hunt_part>=0:
+				for idx in breakable:
+					for l in targets[idx].get("limbs",[]):
+						if not bool(l.get("broken",false)) and int(l.get("drop_part",-1))==hunt_part:
+							filtered.append(idx)
+							break
+	var pool:Array=filtered if not filtered.is_empty() else breakable
+	return _smart_pick_from(pool)
+
 func victim():
-	# 1. 自动攻击跟随锁定部件（随宿主移动/转移）
-	if locked_origin_uid!="":
+	# 1. 手动锁定部件优先（随宿主移动/转移）
+	if manual_focus and locked_origin_uid!="":
 		for i in targets.size():
 			if not active(i):continue
 			for l in targets[i].get("limbs",[]):
 				if str(l.get("origin_uid",""))==locked_origin_uid and (locked_origin_socket=="" or str(l.get("origin_socket",""))==locked_origin_socket) and not bool(l.get("broken",false)):
 					focus=i
 					return i
-		# 2. 锁定部件彻底消失后，优先回到原宿主的存活未破拆部位
 		if locked_host_uid!="":
 			for i in targets.size():
 				if not active(i):continue
@@ -753,10 +919,22 @@ func victim():
 							return i
 					focus=i
 					return i
-		# 原宿主也不再存活，清空旧部件锁并转向下一个威胁
 		locked_origin_uid=""
 		locked_origin_socket=""
 		locked_host_uid=""
+		manual_focus=false
+	if manual_focus and active(focus):return focus
+	if not manual_focus:
+		if auto_hunt_uid!="" and break_pref in ["smart","hunt"]:
+			for hi in targets.size():
+				if str(targets[hi].get("uid",""))==auto_hunt_uid and active(hi) and _limb_intact(targets[hi]):
+					focus=hi
+					return hi
+			auto_hunt_uid=""
+		var auto_idx=pick_auto_target()
+		if active(auto_idx):
+			focus=auto_idx
+			return auto_idx
 	if active(focus):return focus
 	# 3. 优先选择下一个高危威胁（首领 > 精英 > 蓄力中 > 首个存活）
 	var best_i=-1
@@ -784,7 +962,7 @@ func announce(s):
 
 func _has_front_guard()->bool:
 	for i in targets.size():
-		if active(i) and int(targets[i].get("row",0))==0 and targets[i].shell>0 and creatures[i] in [0,1]:
+		if active(i) and int(targets[i].get("row",0))==0 and _limb_intact(targets[i]) and creatures[i] in [0,1]:
 			if (zone=="reef" and creatures[i]==1) or (zone=="bell" and creatures[i]==0):
 				return true
 	return false
@@ -905,7 +1083,7 @@ func active_warnings()->Array:
 	)
 	return out
 
-func start_coordinated_combo(leader_idx:int, member_indices:Array, dur:int, label:String, cancel_uid:String="")->String:
+func start_coordinated_combo(leader_idx:int, member_indices:Array, dur:int, label:String, cancel_uid:String="", cancel_parts:Array=[])->String:
 	if not active(leader_idx):return ""
 	var cid="combo_%d_%d"%[clock,leader_idx]
 	var members=[]
@@ -913,6 +1091,14 @@ func start_coordinated_combo(leader_idx:int, member_indices:Array, dur:int, labe
 		if active(mi):members.append(mi)
 	if members.is_empty():return ""
 	var target_cancel=cancel_uid if cancel_uid!="" else str(targets[leader_idx].get("uid",""))
+	var cparts:Array=[]
+	if not cancel_parts.is_empty():
+		cparts=cancel_parts.duplicate()
+	else:
+		for mi in members:
+			var ml:Array=targets[mi].get("limbs",[])
+			if not ml.is_empty():
+				cparts.append("%s|%s"%[str(ml[0].get("origin_uid","")),str(ml[0].get("origin_socket",""))])
 	var sched=_schedule_windup_dur(dur,warning_tier(leader_idx),"coordinated_combo",leader_idx,cid)
 	for mi in members:
 		var t=targets[mi]
@@ -925,7 +1111,11 @@ func start_coordinated_combo(leader_idx:int, member_indices:Array, dur:int, labe
 		t.windup_heavy=(mi==leader_idx)
 		t.combo_group=cid
 		t.combo_cancel_uid=target_cancel
-	combo_links.append({"group":cid,"leader":leader_idx,"members":members,"cancel_uid":target_cancel,"label":label})
+		t.combo_cancel_parts=cparts
+	combo_links.append({"group":cid,"leader":leader_idx,"members":members,"cancel_uid":target_cancel,"cancel_parts":cparts,"label":label})
+	combo_used=true
+	if int(fight_stats.get("first_windup_tick",-1))<0:fight_stats["first_windup_tick"]=clock
+	fight_stats["combo_triggered"]=int(fight_stats.get("combo_triggered",0))+1
 	note("windup",-1,leader_idx,sched,label)
 	return cid
 
@@ -940,7 +1130,11 @@ func _cancel_combo(group_id:String):
 			targets[j].windup_hit_at=0
 			targets[j].combo_group=""
 			targets[j].combo_cancel_uid=""
+			targets[j].combo_cancel_parts=[]
+	var prev_n=combo_links.size()
 	combo_links=combo_links.filter(func(x): return str(x.get("group",""))!=group_id)
+	if combo_links.size()<prev_n:
+		fight_stats["combo_cancelled"]=int(fight_stats.get("combo_cancelled",0))+1
 
 func _active_windups()->int:
 	var n=0
@@ -962,7 +1156,15 @@ func _interrupt_enemy(i:int):
 	var t=targets[i]
 	var cg=str(t.get("combo_group",""))
 	var c_uid=str(t.get("combo_cancel_uid",""))
-	if cg!="" and (c_uid=="" or c_uid==str(t.get("uid",""))):
+	var c_parts:Array=t.get("combo_cancel_parts",[])
+	var part_match=false
+	if not c_parts.is_empty():
+		for l in t.get("limbs",[]):
+			var lk="%s|%s"%[str(l.get("origin_uid","")),str(l.get("origin_socket",""))]
+			if lk in c_parts:
+				part_match=true
+				break
+	if cg!="" and (part_match or c_uid=="" or c_uid==str(t.get("uid",""))):
 		_cancel_combo(cg)
 		note("interrupt",-1,i,0,species_name(creatures[i])+" · 合击打断")
 	elif int(t.get("windup",0))>0:
@@ -1034,15 +1236,32 @@ func hit(i,damage,src,ctx=null,force=0):
 		if reg_t>0 and room!="H":
 			foe.trait_regen_cd=int(ENEMY_TRAITS["tr_limb_regen"][1][reg_t-1])
 		if stage_before==1:
+			var is_boss_unit=(room=="H" and i==0)
 			var part=part_at(i)
+			# doc15 §1.3：首领原生部位整场最多拆取 1 件，跨阶段/韧性重蓄不重置
+			if is_boss_unit and boss_native_locked:
+				note("boss_locked",-1,i,part,"已锁定 · 本场已夺取另一部位")
+				return
 			var u_limbs:Array=foe.get("limbs",[])
+			var newly_broken=false
 			for li in u_limbs.size():
 				var l:Dictionary=u_limbs[li]
 				var bkey="%s|%s"%[str(l.get("origin_uid","")),str(l.get("origin_socket",""))]
+				if is_boss_unit and boss_native_locked:break
 				if not broken_limbs.has(bkey):
 					l["broken"]=true
 					l["broken_tick"]=clock
 					broken_limbs[bkey]=l.duplicate(true)
+					newly_broken=true
+					if is_boss_unit:
+						boss_native_broken_key=bkey
+						boss_native_broken_part=part
+						boss_native_locked=true
+						break
+			if not newly_broken:
+				return
+			if int(fight_stats.get("first_break_tick",-1))<0:
+				fight_stats["first_break_tick"]=clock
 			if part not in torn:
 				torn.append(part)
 			umb_tags["break"]=true
@@ -1050,9 +1269,19 @@ func hit(i,damage,src,ctx=null,force=0):
 			if float(foe.get("shield",0.0))>0.0:
 				foe.shield=0.0
 			if part==3 and clock<first_repair:special=true
+			# doc15 §3：破拆失衡 1.0s，禁止失衡后补发积压普攻，并排定残躯首招 1.35s
+			if not is_boss_unit:
+				foe["stagger_cd"]=100
+				foe["broken_at_tick"]=clock
+				foe["atk_cd"]=maxi(int(foe.get("atk_cd",0)),120)
+				foe["sk_cd"]=135
 			var borrow_win=205 if gene_seeds.gland=="seed_ocular_node" else 180
 			grafts.append([part,maxi(clock+1,clock+borrow_win)])
-			announce("拆下"+limb_name(part)+"  ·  "+("自动接驳" if assisted else "按 E 借招"))
+			var is_normal_or_var=(not is_boss_unit and int(foe.get("species",0))!=3)
+			if is_normal_or_var or assisted:
+				borrow()
+			else:
+				announce("拆下"+limb_name(part)+"  ·  按 E 借招")
 			# 三/四层首领断肢触发【异化再生芽】读条（至多 2 次）
 			if zone in ["furnace","spire"] and room=="H" and i==0 and boss_regen_count<2 and not boss_bud_active and boss_regen_tick==0:
 				boss_regen_tick=1
@@ -1490,7 +1719,39 @@ func _start_windup(i:int, dur:int, kind:String, label:String):
 	t.windup_heavy=heavy
 	t.combo_group=""
 	t.combo_cancel_uid=""
+	if int(fight_stats.get("first_windup_tick",-1))<0:
+		fight_stats["first_windup_tick"]=clock
+	if kind.begins_with("res_"):
+		fight_stats["residual_windups"]=int(fight_stats.get("residual_windups",0))+1
+		if int(fight_stats.get("first_residual_tick",-1))<0:
+			fight_stats["first_residual_tick"]=clock
 	note("windup",-1,i,sched_dur,label)
+
+func _start_residual_windup(i:int):
+	var sp=creatures[i]
+	if zone=="reef":
+		match sp:
+			0:_start_windup(i,125,"res_leg_thrust","步足突刺")
+			1:_start_windup(i,135,"res_claw_clamp","狂钳破膜夹")
+			2:_start_windup(i,130,"res_acid_spit","焦躁酸溅")
+			3:_start_windup(i,135,"res_abdomen_lash","腹足抽击")
+			_:_start_windup(i,130,"res_stump_lunge","残躯冲撞")
+	elif zone=="bell":
+		match sp:
+			0:_start_windup(i,135,"res_shield_ram","残盾冲撞")
+			1:_start_windup(i,130,"res_iron_fists","铁拳连击")
+			2:_start_windup(i,125,"res_stumble_peck","失衡啄击")
+			3:_start_windup(i,135,"res_overpressure_pulse","过压脉冲")
+			_:_start_windup(i,130,"res_stump_lunge","残躯冲撞")
+	elif zone=="furnace":
+		match sp:
+			0:_start_windup(i,125,"res_frenzy_claws","断颈双爪狂斩")
+			1:_start_windup(i,135,"res_iron_knee","铁膝破膜撞")
+			2:_start_windup(i,130,"res_fang_acid","毒牙酸喷")
+			3:_start_windup(i,135,"res_self_pulse","过压自损脉冲")
+			_:_start_windup(i,130,"res_stump_lunge","残躯冲撞")
+	else:
+		_start_windup(i,130,"res_stump_lunge","残躯冲撞")
 
 func _resolve_enemy_skill(i:int):
 	var t=targets[i]
@@ -1509,8 +1770,44 @@ func _resolve_enemy_skill(i:int):
 		return
 	if kind=="combo_member":
 		return
+	if int(fight_stats.get("first_skill_tick",-1))<0 and kind!="combo_member":
+		fight_stats["first_skill_tick"]=clock
+	if kind.begins_with("res_"):
+		fight_stats["residual_hits"]=int(fight_stats.get("residual_hits",0))+1
+		t["residual_casts"]=int(t.get("residual_casts",0))+1
 	var scale_d=(1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)
 	match kind:
+		"res_leg_thrust":
+			_deliver_enemy_attack(5.5*scale_d,false,1.0)
+		"res_claw_clamp":
+			_deliver_enemy_attack(6.0*scale_d,false,1.35)
+		"res_acid_spit":
+			_deliver_enemy_attack(5.0*scale_d,false,1.0)
+			apply_player_status("blight",1,350)
+		"res_abdomen_lash":
+			_deliver_enemy_attack(6.5*scale_d,false,1.0)
+		"res_shield_ram":
+			_deliver_enemy_attack(6.5*scale_d,false,1.30)
+		"res_iron_fists":
+			_deliver_enemy_attack(3.8*scale_d,true,1.0)
+			_deliver_enemy_attack(3.8*scale_d,true,1.0)
+		"res_stumble_peck":
+			_deliver_enemy_attack(6.0*scale_d,false,1.0)
+		"res_overpressure_pulse":
+			_deliver_enemy_attack(7.0*scale_d,false,1.0)
+		"res_frenzy_claws":
+			_deliver_enemy_attack(4.2*scale_d,true,1.0)
+			_deliver_enemy_attack(4.2*scale_d,true,1.0)
+		"res_iron_knee":
+			_deliver_enemy_attack(7.5*scale_d,false,1.35)
+		"res_fang_acid":
+			_deliver_enemy_attack(6.0*scale_d,false,1.0)
+			apply_player_status("blight",1,350)
+		"res_self_pulse":
+			t.hp=maxi(1,t.hp-roundi(t.maximum*0.06))
+			_deliver_enemy_attack(8.0*scale_d,false,1.15)
+		"res_stump_lunge":
+			_deliver_enemy_attack(6.0*scale_d,false,1.0)
 		"double_slash":
 			# 血镰螳螂：2 段连斩（专破单次蜕壳）+ 挂 1 层流血
 			_deliver_enemy_attack(3.5*scale_d,true,1.0)
@@ -1918,7 +2215,12 @@ func enemy_step():
 						note("graft",-1,0,h_shell_left,"肩颚嫁接 · 拆颚取消追咬")
 					else:
 						matron_fuse_state="cancelled"
-		if sp==3 and t.shell>0 and t.drag<=clock:
+		if int(t.get("stagger_cd",0))>0:
+			t["stagger_cd"]=maxi(0,int(t.stagger_cd)-dec)
+			if int(t.stagger_cd)==0:
+				t.sk_cd=mini(int(t.sk_cd),135)
+			continue
+		if sp==3 and _limb_intact(t) and t.drag<=clock:
 			t.pipe_cd=maxi(0,int(t.get("pipe_cd",0))-dec)
 			if t.pipe_cd==0:
 				t.pipe_cd=450 if high else 520
@@ -1937,8 +2239,19 @@ func enemy_step():
 							targets[j].shield_end=clock+350
 				note("repair",i,0,16)
 				announce("血泵司祭 · 心泵输血回韧" if zone=="furnace" else ("调律虫 · 修复并加速前排" if zone=="bell" else "母虫 · 血管输壳护盾"))
-		# 3. 招牌技冷却（绑定部位，拆断即永久失效；错峰并发上限 2）
-		var part_ok=t.shell>0 or int(t.get("shell_stage",1))==2
+		# 3. 精英合击（G 房或加压房至多 1 次：双方均完好且空闲）
+		if not combo_used and room=="G" and sp==3 and _limb_intact(t) and int(t.get("windup",0))==0 and clock>=360:
+			var partner=-1
+			for pj in targets.size():
+				if pj!=i and active(pj) and int(targets[pj].get("row",0))==0 and _limb_intact(targets[pj]) and int(targets[pj].get("windup",0))==0 and int(targets[pj].get("stagger_cd",0))==0:
+					partner=pj
+					break
+			if partner>=0:
+				var c_label=species_name(sp)+"点名"+species_name(creatures[partner])+" · 合击"
+				start_coordinated_combo(i,[i,partner],210,c_label)
+				continue
+		# 3.5 招牌技 / 残躯技分离判定（doc15 §3：拆件看 limbs，不看循环韧性）
+		var part_ok=_limb_intact(t)
 		if room=="H" and i==0:
 			# 首领双臂独立冷却（14 号规则：取消全场最多两只蓄力限制，改为先排命中时刻再发预警）
 			if 4 not in torn:
@@ -2006,6 +2319,12 @@ func enemy_step():
 						1:_start_windup(i,210,"hammer_crush","蓄压裂膜锤")
 						2:_start_windup(i,190,"vulture_dive","掠血俯冲")
 						3:_start_windup(i,190,"tuner_pulse","高频共振")
+				continue
+		elif not (room=="H" and i==0) and not bool(t.get("summon",false)):
+			t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
+			if t.sk_cd==0:
+				t.sk_cd=420
+				_start_residual_windup(i)
 				continue
 		# 4. 独立普攻节拍
 		t.atk_cd=maxi(0,int(t.get("atk_cd",0))-dec)

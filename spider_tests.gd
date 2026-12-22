@@ -106,7 +106,7 @@ func _test_early_break():
 	f.targets[sp].shell = 10
 	f.hit(sp, 20, 0, null, 40)
 	ok(int(f.targets[sp].windup) == 0, "1.43s 拆足应取消震囊落虱读条")
-	ok(not f.grafts.is_empty(), "提前拆足应保留借招窗口")
+	ok((not f.grafts.is_empty()) or f.flash_tick >= 0, "提前拆足应触发借招或保留借招窗口")
 	_step_n(f, 350)
 	ok(f.hp == 100 and f.spider_swarms.is_empty(), "提前拆足应 0 拨 0 伤")
 

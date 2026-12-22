@@ -81,6 +81,15 @@ const SEGMENT_NUTRIENT := 12
 const CLONE_COST := 10
 const CONTRACT_COST := 25
 const GROWTH_STEPS := 3
+const BREAK_PREFS := ["smart", "attack", "defense", "uncollected", "hunt", "random"]
+const BREAK_PREF_NAMES := {
+	"smart": "智能破拆",
+	"attack": "优先攻击器官",
+	"defense": "优先防御器官",
+	"uncollected": "优先未收集",
+	"hunt": "优先追猎目标",
+	"random": "随机破拆",
+}
 
 var data := {}
 var path := SAVE
@@ -119,7 +128,19 @@ static func fresh() -> Dictionary:
 		"gene_seeds": {"frame": "", "dermal": "", "gland": ""},
 		"unlocked_seeds": [],
 		"heart": "heart_embryo",
+		"break_pref": "smart",
 	}
+
+func break_pref() -> String:
+	var p := str(data.get("break_pref", "smart"))
+	return p if p in BREAK_PREFS else "smart"
+
+func set_break_pref(pref: String) -> bool:
+	if pref not in BREAK_PREFS:
+		return false
+	data["break_pref"] = pref
+	save()
+	return true
 
 func load_save():
 	data = fresh()
@@ -149,6 +170,8 @@ func load_save():
 		base.chamber_unlocked = true
 	if int(base.chamber_wins) > 0 and not bool(base.endless_unlocked):
 		base.endless_unlocked = true
+	if str(base.get("break_pref", "smart")) not in BREAK_PREFS:
+		base["break_pref"] = "smart"
 	if str(base.dive_zone) not in ["reef", "bell", "furnace", "spire", "chamber", "endless"]:
 		base.dive_zone = "reef"
 	if str(base.dive_zone) == "bell" and not bool(base.bell_unlocked):
