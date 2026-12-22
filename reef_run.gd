@@ -61,13 +61,20 @@ func _init(store):
 		if z=="endless" and not bool(lab.data.get("endless_unlocked",false)):z="chamber" if bool(lab.data.get("chamber_unlocked",false)) else "reef"
 		r={"zone":z,"phase":"start","room":"A","hp":100,"ward":0,"cool":[],"charge":0,"depth":1,
 		"path":"","visited":"","side":5 if (z=="reef" and int(lab.data.hunt)==2) else 4,"log":[],"reward_log":[],"amount":0,"points":0,
-		"seed":randi()%10000000,"route":0,"goal":-1,"stop":"","wins":0,"attempt":0,"settled_rooms":[],"claimed_contracts":[]}
+		"seed":randi()%10000000,"route":0,"goal":-1,"stop":"","wins":0,"attempt":0,"settled_rooms":[],"claimed_contracts":[],
+		"mutations":[],"pending_mutation_offer":[],"mutation_node":"","resume_phase":"","pending_continue":"","claimed_nodes":[]}
 	else:
 		if not r.has("zone"):r["zone"]="reef"
 		if not r.has("reward_log"):r["reward_log"]=[]
 		if not r.has("attempt"):r["attempt"]=0
 		if not r.has("settled_rooms"):r["settled_rooms"]=[]
 		if not r.has("claimed_contracts"):r["claimed_contracts"]=[]
+		if not r.has("mutations"):r["mutations"]=[]
+		if not r.has("pending_mutation_offer"):r["pending_mutation_offer"]=[]
+		if not r.has("mutation_node"):r["mutation_node"]=""
+		if not r.has("resume_phase"):r["resume_phase"]=""
+		if not r.has("pending_continue"):r["pending_continue"]=""
+		if not r.has("claimed_nodes"):r["claimed_nodes"]=[]
 
 func zone_id()->String:
 	return str(r.get("zone","reef"))
@@ -636,16 +643,181 @@ func recommended_branch(page_key:String, route_mode:int, hp_val:int, has_tentacl
 
 func _complete_rate(species:int, broken:bool, is_variant:bool=false)->int:
 	var elite=species==3
+	var rate:int
 	if loot_rules=="legacy":
-		return (85 if broken else 55) if elite else (42 if broken else 18)
-	if loot_rules=="doc14":
-		return (100 if broken else 50) if elite else (50 if broken else 15)
-	# doc15 §1.4：精英优先于变异标签；普通 20/35、变异 30/55、精英 50/80
-	if elite:
-		return 80 if broken else 50
-	if is_variant:
-		return 55 if broken else 30
-	return 35 if broken else 20
+		rate=(85 if broken else 55) if elite else (42 if broken else 18)
+	elif loot_rules=="doc14":
+		rate=(100 if broken else 50) if elite else (50 if broken else 15)
+	elif elite:
+		rate=80 if broken else 50
+	elif is_variant:
+		rate=55 if broken else 30
+	else:
+		rate=35 if broken else 20
+	if "mut_pact_greed" in r.get("mutations",[]):
+		rate=mini(100,roundi(float(rate)*1.25))
+	return rate
+
+func mutation_cap()->int:
+	return 6 if zone_id()=="endless" else 4
+
+func body_mutation_tags()->Dictionary:
+	var parts:Array=lab.circuit_parts()
+	var fx:Dictionary=lab.combat_effects()
+	var seeds:Dictionary=lab.data.get("gene_seeds",{})
+	var h:String=str(lab.data.get("heart","heart_embryo"))
+	var has_burn=(0 in parts or 4 in parts or 7 in parts or 8 in parts)
+	var has_bleed=(1 in parts or 3 in parts or 5 in parts or (fx.has(0) and str(fx[0].get("branch",""))=="return_rend"))
+	var has_blight=(9 in parts or str(seeds.get("dermal",""))=="seed_pustule_sac" or h=="heart_rot")
+	for k in fx:
+		var fv=str(fx[k].get("faction_variant",""))
+		if fv=="brass_order":has_burn=true
+		elif fv in ["brood_hive","heretic_lab"]:has_bleed=true
+		elif fv=="rot_garden":has_blight=true
+	return {"burn":has_burn,"bleed":has_bleed,"blight":has_blight}
+
+func _clear_pending_mutation():
+	r["pending_mutation_offer"]=[]
+	r["mutation_node"]=""
+	r["resume_phase"]=""
+	r["pending_continue"]=""
+
+func offer_mutations(node_id:String, resume_to:String, continue_dest:String="")->bool:
+	if is_tutorial_segment():return false
+	if not r.has("claimed_nodes"):r["claimed_nodes"]=[]
+	if node_id in r.claimed_nodes:return false
+	if not r.has("mutations"):r["mutations"]=[]
+	if str(r.get("mutation_node",""))==node_id and r.get("phase","")=="mutate":
+		return true
+	var held:Array=r.get("mutations",[])
+	var tags=body_mutation_tags()
+	var cats:Array=[]
+	var tacs:Array=[]
+	var pacts:Array=[]
+	for d in Fight.MUTATION_POOL:
+		var mid=str(d.id)
+		if mid in held:continue
+		var st=str(d.slot_type)
+		if st=="catalyst":
+			var tg=str(d.tag)
+			if bool(tags.get(tg,false)):cats.append(mid)
+		elif st=="tactic":
+			tacs.append(mid)
+		elif st=="pact":
+			pacts.append(mid)
+	cats.sort(); tacs.sort(); pacts.sort()
+	var rng=RandomNumberGenerator.new()
+	rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),zone_id(),int(r.depth),str(r.room),str(r.path),1,node_id,"mutate")
+	var offer:Array=[]
+	# 左位：引擎催化（仅从当前身体有真实触发源且未持有的卡抽取）
+	if not cats.is_empty():
+		var c_pick=str(cats[rng.randi_range(0,cats.size()-1)])
+		offer.append(c_pick)
+		cats.erase(c_pick)
+	# 中位：战术破局（低血 <55% 时提高应急蜕皮权重）
+	if not tacs.is_empty():
+		var t_pick=""
+		if int(r.hp)<55 and "mut_molt_reflex" in tacs and rng.randi_range(1,100)<=65:
+			t_pick="mut_molt_reflex"
+		else:
+			t_pick=str(tacs[rng.randi_range(0,tacs.size()-1)])
+		offer.append(t_pick)
+		tacs.erase(t_pick)
+	# 左/中缺位按 §4.3 用剩余通用战术卡或合法催化卡补齐（风险卡只放右位）
+	while offer.size()<2 and not tacs.is_empty():
+		var extra_t=str(tacs[rng.randi_range(0,tacs.size()-1)])
+		offer.append(extra_t)
+		tacs.erase(extra_t)
+	while offer.size()<2 and not cats.is_empty():
+		var extra_c=str(cats[rng.randi_range(0,cats.size()-1)])
+		offer.append(extra_c)
+		cats.erase(extra_c)
+	# 右位：高风险契约卡
+	if not pacts.is_empty():
+		var p_pick=str(pacts[rng.randi_range(0,pacts.size()-1)])
+		offer.append(p_pick)
+		pacts.erase(p_pick)
+	r["pending_mutation_offer"]=offer
+	r["mutation_node"]=node_id
+	r["resume_phase"]=resume_to
+	r["pending_continue"]=continue_dest
+	r.phase="mutate"
+	checkpoint()
+	return true
+
+func _apply_mutation_exit():
+	var cont=str(r.get("pending_continue",""))
+	var next_p=str(r.get("resume_phase","H"))
+	_clear_pending_mutation()
+	if cont=="deeper":
+		r.phase="bell"
+		deeper()
+	elif cont=="cross_bell":
+		r.phase="bell"
+		cross_to_bell()
+	elif cont=="cross_furnace":
+		r.phase="bell"
+		cross_to_furnace()
+	elif cont=="cross_spire":
+		r.phase="bell"
+		cross_to_spire()
+	elif cont=="cross_chamber":
+		r.phase="bell"
+		cross_to_chamber()
+	elif cont=="cross_endless":
+		r.phase="bell"
+		cross_to_endless()
+	else:
+		r.phase=next_p if next_p!="" else "H"
+		checkpoint()
+
+func claim_mutation(mut_id:String, replace_idx:int=-1)->bool:
+	var nid=str(r.get("mutation_node",""))
+	if nid=="" or nid in r.get("claimed_nodes",[]):return false
+	var offer:Array=r.get("pending_mutation_offer",[])
+	if mut_id not in offer:return false
+	var held:Array=r.get("mutations",[])
+	if held.size()>=mutation_cap():
+		if replace_idx<0 or replace_idx>=held.size():return false
+		held[replace_idx]=mut_id
+	else:
+		if mut_id not in held:
+			held.append(mut_id)
+	r["mutations"]=held
+	var cn:Array=r.get("claimed_nodes",[])
+	cn.append(nid)
+	r["claimed_nodes"]=cn
+	var mdef=Fight.mutation_def(mut_id)
+	r.log.push_front("代谢畸变 · "+str(mdef.get("name",mut_id)))
+	_apply_mutation_exit()
+	return true
+
+func claim_mutation_fallback()->bool:
+	var nid=str(r.get("mutation_node",""))
+	if nid=="" or nid in r.get("claimed_nodes",[]):return false
+	var heal_amt=roundi(100.0*0.18)
+	r.hp=mini(100,int(r.hp)+heal_amt)
+	r.ward=minf(150.0,float(r.ward)+20.0)
+	var cn:Array=r.get("claimed_nodes",[])
+	cn.append(nid)
+	r["claimed_nodes"]=cn
+	r.log.push_front("代谢稳态 · 回复 +18 生命 / +20 护膜")
+	_apply_mutation_exit()
+	return true
+
+func request_continue(dest:String):
+	if r.phase!="bell":return
+	if zone_id()!="endless" and dest in ["deeper","cross_bell","cross_furnace","cross_spire","cross_chamber"] and not is_tutorial_segment():
+		var nid="%s/%s/%d/bell/%s"%[str(r.seed),zone_id(),int(r.depth),dest]
+		if offer_mutations(nid,"A",dest):
+			return
+	match dest:
+		"deeper":deeper()
+		"cross_bell":cross_to_bell()
+		"cross_furnace":cross_to_furnace()
+		"cross_spire":cross_to_spire()
+		"cross_chamber":cross_to_chamber()
+		"cross_endless":cross_to_endless()
 
 func _candidate_priority(c:Dictionary)->int:
 	var broken=bool(c.get("broken",false))
@@ -783,6 +955,7 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 		if first:r.stop="首次获得 · "+lab.NAMES[part]
 	else:
 		var n=rng.randi_range(4,6) if (elite or boss_defeat_sample) else rng.randi_range(1,2)
+		if "mut_pact_greed" in r.get("mutations",[]):n+=1
 		lab.data.samples[str(part)]=lab.samples_of(part)+n
 		meta["kind"]="sample"
 		meta["amount"]=n
@@ -952,6 +1125,7 @@ func settle(f):
 				r.stop="无尽第 %d 层突破 · 最高记录 %d 层"%[int(r.depth),int(lab.data["endless_best"])]
 				r.log.push_front(r.stop)
 			var gain=16+mini(20,(int(r.depth)-1)*2) if z=="endless" else (16 if z=="chamber" else 12)
+			if "mut_pact_greed" in r.get("mutations",[]):gain+=4
 			lab.data.nutrition+=gain
 			r.amount+=gain
 			r.wins+=1
@@ -1005,7 +1179,13 @@ func settle(f):
 		_fulfill_contract()
 	if not win:
 		lab.grow(false)
+		r["mutations"]=[]
+		_clear_pending_mutation()
 		r.phase="lost"
+	elif r.room=="G" and not is_tutorial_segment():
+		var g_nid="%s/%s/%d/G/after_elite"%[str(r.seed),zone_id(),int(r.depth)]
+		if not offer_mutations(g_nid,"H",""):
+			r.phase="H"
 	else:
 		r.phase={"A":"fork","B":"D","C":"D","D":"rest","F":"G","G":"H","H":"bell"}[r.room]
 	checkpoint()

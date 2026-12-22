@@ -42,6 +42,7 @@ var timeout=-1.0
 var log_offset=0
 var locked=false
 var back_page=""
+var replace_pick=""
 var curtain
 var bell_bg:Texture2D
 var enemy_tex:Texture2D
@@ -300,30 +301,39 @@ func act(key):
 	elif key=="next":log_offset+=7
 	elif key=="chain":chain=(chain+1)%3
 	elif key=="side":trip.side=9-int(trip.side)
-	elif key=="deeper":
+	elif key in ["deeper","cross_bell","cross_furnace","cross_spire","cross_chamber","cross_endless"]:
 		chain=0
-		journey.deeper()
-		fight()
-	elif key=="cross_bell":
-		chain=0
-		journey.cross_to_bell()
-		fight()
-	elif key=="cross_furnace":
-		chain=0
-		journey.cross_to_furnace()
-		fight()
-	elif key=="cross_spire":
-		chain=0
-		journey.cross_to_spire()
-		fight()
-	elif key=="cross_chamber":
-		chain=0
-		journey.cross_to_chamber()
-		fight()
-	elif key=="cross_endless":
-		chain=0
-		journey.cross_to_endless()
-		fight()
+		replace_pick=""
+		journey.request_continue(key)
+		if str(trip.get("phase",""))=="mutate":
+			show_page("mutate")
+		else:
+			fight()
+	elif key.begins_with("mut_pick_"):
+		var mid=key.substr(9)
+		var held:Array=trip.get("mutations",[])
+		if held.size()>=journey.mutation_cap():
+			replace_pick=mid
+			queue_redraw()
+		elif journey.claim_mutation(mid):
+			replace_pick=""
+			if str(trip.get("phase",""))=="fight":fight()
+			else:show_page(str(trip.get("phase","H")))
+	elif key.begins_with("mut_rep_"):
+		if key=="mut_rep_cancel":
+			replace_pick=""
+			queue_redraw()
+		else:
+			var r_idx=int(key.substr(8))
+			if replace_pick!="" and journey.claim_mutation(replace_pick,r_idx):
+				replace_pick=""
+				if str(trip.get("phase",""))=="fight":fight()
+				else:show_page(str(trip.get("phase","H")))
+	elif key=="mut_fallback":
+		replace_pick=""
+		if journey.claim_mutation_fallback():
+			if str(trip.get("phase",""))=="fight":fight()
+			else:show_page(str(trip.get("phase","H")))
 	elif key=="finish" or key.begins_with("take_"):
 		journey.finish(key.trim_prefix("take_") if key!="finish" else "")
 		leave("lab")
@@ -1194,7 +1204,7 @@ func _stage_notes(y):
 			ln(Vector2(bx,y+8),Vector2(bx+bw,y+8),H if pulse_on else Color(c,.75),2.0 if pulse_on else 1.0)
 			txt(label,bx+bw*.5,y+2,13,H if pulse_on else c,1)
 			bx+=bw+8.0
-		y+=29
+		y+=36
 	if d.room=="G":
 		for i in d.creatures.size():
 			if d.active(i) and d.creatures[i]==3 and d.targets[i].shell>0:
@@ -1385,7 +1395,79 @@ func _draw():
 	else:draw_result()
 	if timeout>0:btn("cancel",975,795,545,55,"%.1f 秒后自动%s    /    点击取消"%[timeout,"下潜" if page=="bell" else "前进"],H)
 
+func _draw_wrapped(text:String, x:float, y:float, w:float, sz:int, col:Color, line_h:int=28):
+	var cur=""
+	var ly=y
+	for i in text.length():
+		var ch=text[i]
+		var nxt=cur+ch
+		if font.get_string_size(nxt,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x>w and cur!="":
+			txt(cur,x,ly,sz,col)
+			ly+=line_h
+			cur=ch
+		else:
+			cur=nxt
+	if cur!="":
+		txt(cur,x,ly,sz,col)
+
+func draw_mutate():
+	var offer:Array=trip.get("pending_mutation_offer",[])
+	var held:Array=trip.get("mutations",[])
+	var cap=journey.mutation_cap()
+	txt("深 渊 代 谢 畸 变    /    2 + 1 临 时 强 化",800,192,38,H,1,true)
+	txt("已持有 %d / %d 条  ·  仅本趟生效，返航或战败清空"%[held.size(),cap],800,236,21,P,1)
+	if replace_pick!="":
+		var nd=Fight.mutation_def(replace_pick)
+		cut(160,275,1280,380,Color("0b171ef8"),H,16)
+		txt("畸变槽已满  ·  选择要替换的旧畸变（新卡："+str(nd.get("name",replace_pick))+"）",800,335,26,H,1,true)
+		for i in held.size():
+			var od=Fight.mutation_def(str(held[i]))
+			var bx=210+(i%3)*400
+			var by=380+int(i/3)*95
+			btn("mut_rep_"+str(i),bx,by,370,74,"替换 · "+str(od.get("name",held[i])),EMBER)
+		btn("mut_rep_cancel",580,575,440,56,"取消替换，返回三选一",G)
+	else:
+		var n=offer.size()
+		var cw=432.0
+		var gap=34.0
+		var total_w=n*cw+maxi(0,n-1)*gap
+		var start_x=(1600.0-total_w)*0.5
+		for i in n:
+			var mid=str(offer[i])
+			var md=Fight.mutation_def(mid)
+			var st=str(md.get("slot_type","tactic"))
+			var tone=A if st=="catalyst" else (H if st=="tactic" else ROSE)
+			var st_lbl="引擎催化 · 左位" if st=="catalyst" else ("战术破局 · 中位" if st=="tactic" else "深渊契约 · 右位")
+			var cx=start_x+i*(cw+gap)
+			var cy=278.0
+			var ch=390.0
+			var area=Rect2(cx,cy,cw,ch)
+			var hov=area.has_point(mouse)
+			cut(cx,cy,cw,ch,I.lerp(tone,0.16 if hov else 0.06),tone if hov else Color(tone,.72),16)
+			rect(cx+22,cy+18,cw-44,4,tone)
+			txt(st_lbl,cx+cw*0.5,cy+52,18,tone,1)
+			txt(str(md.get("name",mid)),cx+cw*0.5,cy+106,31,P,1,true)
+			ln(Vector2(cx+28,cy+130),Vector2(cx+cw-28,cy+130),Color(tone,.45),1.5)
+			txt("增益效果",cx+30,cy+168,17,LIME)
+			_draw_wrapped(str(md.get("desc","")),cx+30,cy+202,cw-60,20,P,30)
+			var db=str(md.get("drawback",""))
+			if db!="":
+				rect(cx+22,cy+252,cw-44,64,Color("2a0d12d8"))
+				txt("代价",cx+34,cy+274,15,ROSE)
+				_draw_wrapped(db,cx+34,cy+299,cw-68,17,Color("ffb4b0"),24)
+			btn("mut_pick_"+mid,cx+46,cy+ch-58,cw-92,44,"替换槽位" if held.size()>=cap else "接纳此畸变",tone)
+		if n==0:
+			txt("当前可用畸变卡已耗尽，请领取保底回复",800,455,26,P,1)
+	btn("mut_fallback",520,708,560,64,"放弃选卡 · 保底回复 (+18 生命 / +20 护膜)",A)
+	if not held.is_empty():
+		var h_names:Array=[]
+		for hm in held:h_names.append(str(Fight.mutation_def(str(hm)).get("name",hm)))
+		txt("当前已持有："+" · ".join(h_names),800,818,19,G,1)
+
 func draw_result():
+	if page=="mutate":
+		draw_mutate()
+		return
 	cut(105,172,1390,593,Color("09151cf7"),BR,20)
 	if page=="kit":
 		txt("六 席 整 备    /    载入后保留生命与生长",180,245,30,H)
@@ -1420,6 +1502,9 @@ func draw_result():
 		return
 	var opts=journey.candidates()
 	txt("返航   /   选择一条本能固化",741,251,29,H)
+	var held_m:Array=trip.get("mutations",[])
+	if not held_m.is_empty():
+		txt("返航将清空 %d 条临时畸变 · 继续下潜保留"%held_m.size(),1386,251,16,ROSE,2)
 	if opts.is_empty():btn("finish",742,288,645,64,"安全返航  ·  暂无新候选",A)
 	for i in opts.size():
 		btn("take_"+opts[i],743+i*329,288,313,64,"固化"+Lab.INSTINCTS[opts[i]][0]+"并返航",A)

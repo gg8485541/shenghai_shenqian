@@ -85,7 +85,7 @@ var side=4
 var special=false
 var grafts=[]
 var sample=-1
-var molted=false
+# moved molted to circuit.gd
 var poison=0
 var first_repair=400
 var next_bell=-1
@@ -552,7 +552,8 @@ func enter(run):
 	hp=mini(max_hp,int(run.hp))
 	pressure=int(run.charge)
 	WardLayers.clear(ward_ledger)
-	if float(run.get("ward",0.0))>0.0:
+	apply_mutations(run.get("mutations",[]))
+	if float(run.get("ward",0.0))>0.0 and not has_mutation("mut_pact_glass"):
 		add_ward(float(run.ward),"carry",0,0.0,false)
 	creatures=_spawn_formation(run)
 	wave_idx=1
@@ -686,6 +687,11 @@ func enter(run):
 			if creatures[i]==2:
 				focus=i
 				break
+	if has_mutation("mut_pact_greed"):
+		for u in targets:
+			if int(u.get("species",0)) in [3,4]:
+				u.max_shell=roundi(float(u.max_shell)*1.20)
+				u.shell=roundi(float(u.shell)*1.20)
 	_auto_lock_hunt_uid(str(run.get("hunt_uid","")))
 	if zone=="bell" and room=="D" and run.path=="C":
 		for i in targets.size():
@@ -706,6 +712,10 @@ func _advance_wave()->bool:
 	var nxt:Array=pending_waves.pop_front()
 	var nxt_specs:Array=pending_wave_specs.pop_front() if not pending_wave_specs.is_empty() else []
 	wave_idx+=1
+	mut_shell_shatter_used=false
+	if has_mutation("mut_molt_reflex"):
+		molt_stacks=mini(2,molt_stacks+1)
+		molted=molt_stacks>0
 	random_pick_uid=""
 	random_pick_rng=RandomNumberGenerator.new()
 	random_pick_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","target_pick")
@@ -1501,6 +1511,8 @@ func discharge():
 
 func boiler(ctx):
 	super.boiler(ctx)
+	if has_mutation("mut_ember_spill") and boss_cauterize_end>clock:
+		boss_cauterize_end+=150
 	if zone=="furnace" or echo_mode=="furnace":
 		# 灼烧引爆同步引燃地面沸腾血池！
 		pool_ignitions+=1
@@ -1518,6 +1530,11 @@ func borrow():
 	flash_tick=clock
 	var bm=1.4 if neural_intercept_bonus else 1.0
 	neural_intercept_bonus=false
+	if has_mutation("mut_graft_surge"):
+		bm*=1.45
+		add_ward(18.0,"mut_graft_surge",400,0.0,false)
+		cd[0]=maxi(0,cd[0]-100)
+		note("mutation",0,0,18,"神经过载接驳 · +18护膜 主臂−1.0s")
 	if heart=="heart_mimic":
 		mimic_stacks=mini(6,mimic_stacks+1)
 		grant_overclock(1.30,250,"幼神拟态心 · 借招超频 + 拟态×%d"%mimic_stacks)
