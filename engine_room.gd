@@ -4,21 +4,21 @@ const EMBER=Color("ff9742")
 const ROSE=Color("ff5074")
 const LIME=Color("c4ec84")
 const ENEMY=Vector2(1060,659)
-const HERO=Vector2(403,659)
+const HERO=Vector2(295,659)
 var diver=preload("res://diver.gd").new()
 const ORDER=[5,0,4,2,1,3]
 const TYPES=["主臂","副臂","躯干","头部","背部","下肢"]
 const HELP=[
-	"贯穿两排，铺 3 层火。钻破甲壳会驱动蜂巢追击。",
-	"命中叠 3 层血。5 层追加贯穿，8 层耗尽并收割。",
-	"挡下一击并反锯，使一件未就绪器官提前 1.5 秒。",
-	"拽来后排并挂易伤，主臂提前 1.2 秒。击杀回血。",
-	"先引爆再铺火。引爆成功，其他灼烧件提前 2 秒。",
-	"流血死亡储卵。放出 2 只血虱，每枚卵再加 1 只。",
-	"标记 4 秒，破韧 +50%，受击 +25%。破甲重置复眼。",
-	"追踪微弹 6 枚，每层火追加 1 枚，上限 14 枚。",
-	"震地铺火，主臂提前 1.5 秒。同步时改为直接破甲。",
-	"落地扑向后排，叠 3 层流血并使副臂立即就绪。"
+	["贯穿敌阵，对每个目标施加 3 层灼烧。","用肉钻破甲可触发蜂巢追击。"],
+	["斩击叠加 3 层流血，达到 5 层追加全排贯穿。","达到 8 层时消耗流血，发动收割并回复生命。"],
+	["获得护膜并进入反击姿态，持续 3.8 秒。","受击触发反锯，并使其他器官提前冷却。"],
+	["拖拽后排，造成流血并施加 2.5 秒易伤。","回复生命，主臂冷却缩短 1.2 秒。"],
+	["引爆所有敌人的灼烧，再施加 1 层灼烧。","成功引爆时，其他灼烧器官冷却缩短 2 秒。"],
+	["释放 2 只血虱，流血目标死亡时储卵。","每次消耗至多 4 枚卵，每枚额外释放 1 只。"],
+	["标记当前目标 4 秒，提升 50% 破韧效果。","标记期间目标受到的伤害提高 25%。"],
+	["发射 6 枚追踪微弹。","每层灼烧追加 1 枚，最多发射 14 枚。"],
+	["震击前排，附加 2 层灼烧。","独立出手时，主臂冷却缩短 1.5 秒。"],
+	["跳向后排，施加 3 层流血并拖拽目标。","向副臂发送立即就绪的信号。"]
 ]
 var parts=Circuit.FIRE.duplicate()
 var pairs=true
@@ -195,6 +195,9 @@ func callout(message,weight):
 		events.weight=weight
 		events.banner=time
 
+func damage_offset(_target,index):
+	return Vector2(-90+78*index,-98-32*index)
+
 func receive(kind,src,dst,value,label):
 	var col=accent
 	if kind=="damage":
@@ -208,8 +211,7 @@ func receive(kind,src,dst,value,label):
 		events[k]=time
 		var where=point(dst)
 		var index=nums.size()%3
-		var offset=Vector2(-90+78*index,-98-32*index)
-		if d.targets.size()>=4:offset=Vector2(-50+46*index,12-12*index)
+		var offset=damage_offset(dst,index)
 		var item=[where+offset,"−"+str(value),accent if src>=0 else G,time,value>=32,value]
 		nums.append(item)
 		events[k+"idx"]=item
@@ -487,7 +489,7 @@ func draw_targets():
 			ln(pt,pt-Vector2(0,33),ROSE,4)
 			disk(pt,6,BLOOD)
 	if warning>0:
-		ln(Vector2(425,615),bosspos-Vector2(30,44),Color(R,warning*.7),3)
+		ln(HERO+Vector2(22,-44),bosspos-Vector2(30,44),Color(R,warning*.7),3)
 		txt("重击   %.1f"%maxf(0,rem*.01),796,595,22,R,1)
 	if lunge>0:
 		ln(main,HERO-Vector2(0,125),Color(R,lunge),12*lunge)
@@ -496,7 +498,7 @@ func draw_body():
 	var run=sin(PI*clampf(ago("use9")/.48,0,1))
 	var rush=sin(PI*clampf(ago("use1")/.33,0,1))
 	var stomp=sin(PI*clampf(ago("use8")/.39,0,1))
-	var hero=HERO+camera+Vector2(335*rush+252*run,-148*run-42*stomp)
+	var hero=HERO+camera+Vector2(443*rush+360*run,-148*run-42*stomp)
 	var boom=flash("blast",.84)
 	var extra=flash("pair",.54)
 	var thrust=smoothstep(.05,.7,maxf(flash("use0",.53),boom))
@@ -506,7 +508,7 @@ func draw_body():
 		"combat":true, "stride":maxf(run,rush), "stomp":stomp, "hurt":flash("wound",.36),
 		"heat":1.0 if d.clock<d.until else d.pressure*.01,
 		"eggs":d.eggs, "rocket":flash("rocket",.55), "thrust":thrust,
-		"extension":450+extra*250+boom*365, "slash":slash,
+		"extension":640+extra*250+boom*365, "slash":slash,
 		"block":1.0 if blocking else flash("guard",.28),
 		"counter":flash("guard",.41), "grab":smoothstep(.1,.59,flash("use3",.56)),
 		"gene_seeds":d.gene_seeds, "pustules":d.pustules
@@ -574,61 +576,66 @@ func volleys():
 			ring(p,(1-cleave)*312+j*14+1,Color(accent,cleave),6)
 			ln(p-Vector2(348,220-j*172),p+Vector2(348,220-j*172),Color(P,cleave*.56),cleave*12)
 	if ago("use8")<.38:
-		var p=Vector2(440+ago("use8")*1780,640)
+		var p=Vector2(HERO.x+37+ago("use8")*1780,640)
 		ln(HERO,p,EMBER,9)
 		glow(p,112,Color(EMBER,.88))
 func socket_x(i):
 	return 329+ORDER.find(i)*187
 func emblem(id,p,c):
-	draw_set_transform(p)
-	match id:
-		0:shape([-16,-11,18,0,-16,11,-7,0],c)
-		1:
-			for s in [-1,1]:arc(Vector2(-12,s*9),21,-1,1,c,4)
-		2:shape([-14,-12,14,-12,12,6,0,17,-12,6],B,c,3)
-		3:
-			for j in 3:arc(Vector2(-11+j*7,-4),12,-.6,2.12,c,3)
-		4:
-			gear(U,16,9,c)
-			disk(U,5,c)
-		5:
-			for a in 3:disk(Vector2.from_angle(a*TAU/3-1.57)*9,7,c)
-		6:
-			shape([-18,0,0,-12,18,0,0,12],B,c,2)
-			disk(U,6,c)
-		7:
-			for j in 6:disk(Vector2.from_angle(j*TAU/6)*11,4,c)
-		8,9:
-			for j in [-1,1]:
-				ln(Vector2(-11,j*11),Vector2(10,0),c,4)
-				ln(Vector2(-2,j*13),Vector2(19,0),c,3)
-	draw_set_transform(U)
+	disk(p,29,BLACK)
+	glow(p,32,Color(c,.22))
+	ring(p,29,Color(G,.65),1.5)
+	arc(p,26,-2.9,-.25,Color(H,.5),1)
+	if id==3:
+		for j in 3:arc(p+Vector2(-11+j*7,-4),12,-.6,2.12,c,3)
+	else:
+		diver.icon(self,"helmet" if id==6 else id,p,53 if id==0 else 48)
+
+func slot_state(j):
+	if d.locked_slots.get(j,false):return "已封锁"
+	if d.due[j]>=0:return "等待共振"
+	if flash("slot"+str(j),.44)>.22:return ["释放","重置","追击"][events["type"+str(j)]]
+	return "%.2f s"%(d.cd[j]*.01) if d.cd[j]>0 else "就绪"
+
+func slot_detail(j):
+	var lines=HELP[parts[j]].duplicate()
+	if parts[j]==0 and d.effects.get(j,{}).get("branch","")=="pierce_burn_3":
+		lines[0]="贯穿敌阵，对每个目标施加 6 层灼烧。"
+	if parts[j]==6:lines.append("标记期间破甲可重置复眼。")
+	var effect=d.effect_text(j)
+	if effect!="":lines.append("强化  ·  "+effect)
+	if d.locked_slots.get(j,false):lines.append("器官已被接管，暂时无法发动。")
+	return lines
+
+func slot_color(j):
+	return accent if parts[j] in [0,1,4,5,8,9] else A
+
+func hovered_slot():
+	for j in 6:
+		if Rect2(socket_x(j)-88,732,176,144).has_point(mouse):return j
+	return -1
 
 func show_slots():
-	rect(0,696,1600,204,Color("091118"))
-	ln(Vector2(0,696),Vector2(1600,696),BR,2)
-	var hovered=-1
-	for j in 6:
-		if Rect2(socket_x(j)-88,733,176,144).has_point(mouse):hovered=j
+	hud_band(696,204,Color("13262c"),Color("050c10"))
+	rect(0,696,1600,2,G)
+	rect(0,701,1600,1,Color(G,.34))
+	var hovered=hovered_slot()
 	for j in 6:
 		var x=socket_x(j)
 		var id=parts[j]
-		var pt=Vector2(x,734)
 		var f=clampf(1-float(d.cd[j])/Circuit.CD[id],0,1)
 		var active_f=flash("slot"+str(j),.44)
-		var c=accent if id in [0,1,4,5,8,9] else A
+		var c=slot_color(j)
 		var bright=active_f>0 or hovered==j
-		cut(x-88,734,176,136,I.lerp(c,.07+active_f*.19),c if bright else M,11)
-		if bright:glow(pt+Vector2(0,73),124,Color(c,.31),.85)
-		emblem(id,pt+Vector2(-54,33),c)
-		txt(Circuit.SHORT[id],x-25,776,25,P)
-		txt(TYPES[j],x+74,775,17,MUTED,2)
-		meter(x-69,793,138,9,f,c)
-		var label="%.2f s"%(d.cd[j]*.01)
-		if d.due[j]>=0:label="等待共振"
-		if active_f>.22:label=["释放","重置","追击"][events["type"+str(j)]]
-		txt(label,x,844,23,c if bright else P,1)
-		disk(pt,6,G if j in [5,0] and pairs else M)
+		var edge=c if bright else Color("6d604b")
+		cut(x-88,732,176,144,I.lerp(c,.05+active_f*.14),edge,10)
+		if bright:glow(Vector2(x,798),112,Color(c,.28),.81)
+		emblem(id,Vector2(x-42,779),c)
+		txt(TYPES[j],x+6,765,16,G)
+		txt(Circuit.SHORT[id],x+5,796,25,P)
+		gauge(x-68,817,136,6,f,c)
+		txt(slot_state(j),x,858,22,c if bright or f>=1 else P,1)
+		disk(Vector2(x,732),6,G if j in [5,0] and pairs else M)
 	if d.pair() and pairs:
 		cord(Vector2(socket_x(5),733),Vector2(socket_x(0),733),21,G,2,1-flash("pair",.6) if ago("pair")<.6 else -1)
 	if wired or tags_on:
@@ -648,27 +655,26 @@ func show_slots():
 		var to_p=Vector2(socket_x(j[1]),727)
 		cord(from_p,to_p,abs(from_p.x-to_p.x)*.048+28,j[3],4,minf(1,life_span))
 		if life_span>.7:glow(to_p,96,Color(j[3],.65))
-	if has_method("reef_hud"):return
+	show_slot_controls()
+	if hovered>=0 and not paused and ended<0:
+		var id=parts[hovered]
+		skill_tip(socket_x(hovered),Circuit.NAMES[id],TYPES[hovered]+"   /   基础冷却 %.1f 秒"%(Circuit.CD[id]*.01),slot_detail(hovered),slot_color(hovered))
+
+func show_slot_controls():
 	btn("fire",18,735,205,58,"1   灼烧锅炉",EMBER,not lab_applied and parts==Circuit.FIRE)
 	btn("blood",18,811,205,58,"2   流血母巢",ROSE,not lab_applied and parts==Circuit.BROOD)
 	btn("sync",1377,735,205,58,"C   共振 "+("开" if pairs else "关"),H,pairs)
 	btn("wire",1377,811,205,58,"L   管路 "+("开" if wired else "关"),A,wired)
-	if hovered>=0 and not paused and ended<0:
-		var id=parts[hovered]
-		cut(315,587,970,87,Color("090f17fa"),accent)
-		txt(Circuit.NAMES[id]+"   /   %.1f 秒"%(Circuit.CD[id]*.01),348,623,22,accent)
-		txt(HELP[id],348,656,21)
-		var effect=d.effect_text(hovered)
-		txt(effect if effect!="" else "暂停后点槽位换件",1253,623,18,LIME if effect!="" else MUTED,2)
 
 func heads_up():
-	rect(0,0,1600,134,Color("071018e3"))
+	hud_band(0,134,Color("08171c"),Color("071018e3"))
+	rect(0,133,1600,2,G)
 	txt("圣 骸 深 潜",38,51,31,H,0,true)
 	var build_name="混合组装" if custom else ("灼烧锅炉" if parts[2]==4 else "流血母巢")
 	txt("泄压肉渠  /  "+build_name,40,93,21,accent)
 	if not lab_parts.is_empty():btn("equipped",254,14,182,42,"3   工坊配装",LIME,lab_applied)
 	txt("铆 骨 司 闸 官" if not training else "单 靶 试 验",800,46,32,P,1,true)
-	meter(460,65,680,14,d.targets[0].hp/float(d.targets[0].maximum),R)
+	gauge(460,65,645,14,d.targets[0].hp/float(d.targets[0].maximum),R,10)
 	txt(str(d.targets[0].hp)+" / "+str(d.targets[0].maximum) if not training else "伤害  "+str(d.dealt),800,108,20,P,1)
 	meter(461,91,122,6,d.targets[0].shell/60.0,G)
 	txt("甲壳" if d.targets[0].shell>0 else "已破甲",596,104,16,G)
@@ -690,12 +696,8 @@ func heads_up():
 	btn("tags",1260,270,302,46,"G   标签广播 "+("开" if tags_on else "关"),EMBER if tags_on else MUTED,tags_on)
 	btn("replay",1260,212,302,46,"返回实时战斗   B" if playback!=null else "回看最近 3 秒   B",H if playback!=null else MUTED,playback!=null)
 	if d.clock-d.last_hit<166:
-		txt("%02d"%d.streak,120,242,66,accent,1)
-		txt("连 击",120,276,21,P,1)
-		txt("累计伤害   "+str(d.dealt),45,312,18,MUTED)
-	else:
-		txt("引擎运转",43,212,26,P)
-		txt("悬停器官查看效果",43,246,18,MUTED)
+		txt("%02d 连击    累计伤害  %d"%[d.streak,d.dealt],35,249,19,accent)
+	else:txt("悬停器官查看效果",35,249,18,MUTED)
 	if playback!=null:
 		txt("慢 放   /   %.1f s"%((replay_end-d.clock)*.01),702,173,20,H,1)
 	if ago("banner")<1.03:
@@ -707,23 +709,22 @@ func heads_up():
 	for j in feed.size():
 		var item=feed[j]
 		if time-item[1]<3.15:
-			var pos_y=329+37*j
-			rect(28,pos_y,274,33,Color("071018db"))
-			rect(28,pos_y,3,33,item[2])
-			txt(item[0],43,pos_y+25,19,item[2] if j==0 else P)
-	cut(28,525,243,139,Color("071018ee"),M)
-	txt("素体",47,559,21,A)
-	txt("%d / 100"%d.hp,250,559,20,P,2)
-	meter(47,570,203,10,d.hp/100.0,A)
+			var pos_y=272+31*j
+			rect(28,pos_y,274,29,Color("071018db"))
+			rect(28,pos_y,3,29,item[2])
+			fitted(item[0],43,pos_y+21,17,item[2] if j==0 else P,250)
+	cut(24,148,422,73,Color("071018ee"),M)
+	fitted("生命 %d/%d"%[d.hp,d.max_hp],40,177,17,A,112)
+	fitted("护膜 %.0f"%d.ward,227,177,16,P,70,2)
+	gauge(40,192,187,10,d.hp/float(d.max_hp),A,4)
 	var label="放压  Space" if d.pressure>=33 else "充压中"
 	if d.clock<d.until:label="暴走  %.1fs"%((d.until-d.clock)*.01)
 	elif d.until>0 and d.clock<d.until+250:label="泄压"
-	txt(label,47,612,19,H)
-	txt(str(d.pressure)+"%",250,612,19,H,2)
-	meter(47,628,203,9,d.pressure*.01,accent)
-	for j in [1,2]:rect(47+j*67,626,3,13,I)
-	buttons.release=Rect2(28,525,243,139)
-	if parts[2]==5:txt("储卵   "+str(d.eggs)+" / 4",48,503,20,LIME)
+	txt(label,249,177,17,H)
+	txt(str(d.pressure)+"%",427,177,17,H,2)
+	gauge(249,192,178,10,d.pressure*.01,accent,3)
+	buttons.release=Rect2(24,148,422,73)
+	if parts[2]==5:txt("储卵  %d"%d.eggs,435,249,18,LIME,2)
 	show_slots()
 
 

@@ -52,10 +52,13 @@ var dispatch=""
 var current_speed=0.6
 var enemy_flash=[0.0,0.0,0.0,0.0,0.0,0.0]
 var hitstop=0.0
-# 多席房给每个角色留出独立的蓄力提示空间，少量敌人沿用较集中的站位。
-const FORMATION_POS=[Vector2(934,535),Vector2(1190,508),Vector2(1440,525)]
-const FULL_FORMATION=[Vector2(795,548),Vector2(1010,513),Vector2(1230,556),Vector2(1338,329),Vector2(1475,500),Vector2(981,347)]
+# 前后排各有三个独立名牌位，召唤溢出时借用另一排的空位。
+const FRONT_X=[[1120],[945,1330],[845,1135,1425]]
+const BACK_X=[[1305],[1010,1310],[880,1155,1430]]
 var overhead_positions={}
+var hover_enemy=-1
+var formation_slots=[]
+var formation_wave=-1
 var fx_particles=[]
 var flying_limbs=[]
 var last_torn_count=0
@@ -137,6 +140,7 @@ func _spawn_burst(pos:Vector2,color:Color,count:=10,speed:=260.0):
 		fx_particles.append({"p":pos,"v":Vector2.from_angle(ang)*spd+Vector2(0,-60),"c":color,"r":randf_range(2.5,6.2),"life":randf_range(.28,.62),"max":.62})
 
 func fight():
+	formation_slots.clear()
 	parts=store.circuit_parts()
 	loadout=store.combat_effects()
 	enemy_flash=[0.0,0.0,0.0,0.0,0.0,0.0]
@@ -175,6 +179,11 @@ func fight():
 		d.toughness[0]=100000
 	d.pulse.connect(receive)
 	show_page("fight")
+
+func damage_offset(target,index):
+	if d.room=="H" and target==0:return super.damage_offset(target,index)
+	# 飘字从躯干起跳，在名牌下缘前淡出。
+	return Vector2(-58+58*index,32+9*index)
 
 func receive(kind,src,dst,value,label):
 	if kind=="windup":
@@ -357,6 +366,7 @@ func act(key):
 							if d.active(cand):
 								d.lock_target(cand)
 								break
+			_ when key.begins_with("enemy"):d.lock_target(int(key.substr(5)))
 			"borrow":d.borrow()
 			"release":d.discharge()
 
@@ -529,41 +539,34 @@ func draw_warden_boss():
 	if lunge>0:
 		ln(main,HERO-Vector2(0,125),Color(R,lunge),10*lunge)
 
-func _row_slot(i:int)->Array:
-	var row=int(d.targets[i].get("row",0)) if (d!=null and i>=0 and i<d.targets.size()) else 0
-	var same=[]
-	if d!=null:
+func _row_slot(i:int)->Vector3i:
+	# 同一波只有增援会改变席位。留住倒下敌人的空位，避免其他目标突然平移。
+	if formation_wave!=d.wave_idx or formation_slots.size()!=d.targets.size():
+		formation_wave=d.wave_idx
+		var rows=[[],[]]
+		formation_slots.resize(d.targets.size())
 		for j in d.targets.size():
-			if int(d.targets[j].get("row",0))==row:
-				same.append(j)
-	var pos_in_row=same.find(i)
-	if pos_in_row<0:pos_in_row=0
-	return [row,pos_in_row,maxi(1,same.size())]
+			var row=int(d.targets[j].row)
+			if rows[row].size()>=3:row=1-row
+			rows[row].append(j)
+		for row in 2:
+			for k in rows[row].size():
+				formation_slots[rows[row][k]]=Vector3i(row,k,rows[row].size())
+	return formation_slots[i]
 
 func point(i):
 	if d==null or i<0 or i>=d.targets.size():
-		return FORMATION_POS[0]
-	if d.room=="H" and i==0:
-		return Vector2(1140,485)
-	if d.room=="H" and i>0:
-		return Vector2(745,592) if d.targets[i].row==0 else Vector2(765,372)
-	# 参考 docs/shared-kit-v1/squad.html 已拍板站位：前排踩实地面、后排抬高错开（适配 Godot 148px 顶栏）
-	var rs=_row_slot(i)
-	var row:int=rs[0]
-	var k:int=rs[1]
-	var n:int=rs[2]
-	var base:Vector2
-	if row==0:
-		if n<=1:base=Vector2(1040,575)
-		elif n==2:base=[Vector2(845,580),Vector2(1275,580)][k]
-		else:base=[Vector2(770,584),Vector2(1080,580),Vector2(1385,584)][mini(k,2)]
-	else:
-		if n<=1:base=Vector2(1090,348)
-		elif n==2:base=[Vector2(890,348),Vector2(1330,348)][k]
-		else:base=[Vector2(755,348),Vector2(1090,348),Vector2(1425,348)][mini(k,2)]
+		return Vector2(1120,570)
+	if d.room=="H":
+		if i==0:return Vector2(1140,485)
+		return Vector2(811,547) if d.targets[i].row==0 else Vector2(790,343)
+	var slot=_row_slot(i)
+	var back=slot[0]==1
+	var xs=BACK_X if back else FRONT_X
+	var floor_y=546 if d.zone=="furnace" and d.creatures[i] in [0,1] else 573
+	var base=Vector2(xs[slot[2]-1][slot[1]],310 if back else floor_y)
 	if d.active(i) and int(d.targets[i].get("drag",0))>d.clock:
-		var pull=Vector2(660,429)
-		return base.lerp(pull,smoothstep(0,22,d.targets[i].drag-d.clock)*smoothstep(0,.18,ago("drag")))
+		return base.lerp(Vector2(628,460),smoothstep(0,22,d.targets[i].drag-d.clock)*smoothstep(0,.18,ago("drag")))
 	return base
 
 func _is_unit_grafted(i:int)->bool:
@@ -586,59 +589,38 @@ func _unit_display_name(i:int)->String:
 			return fshort+"·"+base_nm
 	return base_nm
 
-func _shell_bar(t,x,y,w,segments):
-	var col=Color("da9a40") if t.get("shell_stage",1)>=2 else G
-	meter(x,y,w,5,float(t.shell)/maxf(1,float(t.get("max_shell",60))),col)
-	for s in range(1,segments):
-		rect(x+w*s/float(segments)-1,y,2,5,BLACK)
-
-func draw_enemy_overhead(i:int, p:Vector2):
+func draw_enemy_overhead(i:int,p:Vector2):
 	var t=d.targets[i]
-	var w=112.0
-	var x=p.x-w*.5
-	var y=p.y-(136 if t.row==0 else 108)
-	if d.room!="H" and t.row==1:
-		y=228 # 后排头顶条固定在顶栏 148px 之下、前排之上，保证 ≥24px 净空不重叠
-	elif d.creatures.size()<4:
-		y-=10
-	var locked_on=d.victim()==i
-	var color=H if locked_on else P
+	var x=clampf(p.x-96,12,1396)
+	var back=t.row==1 if d.room=="H" else _row_slot(i)[0]==1
+	var y=clampf(p.y-(137 if back else 167),193 if d.room=="H" else 176,418)
+	if not back and d.targets.size()>=4 and t.drag<=d.clock:y=maxf(y,405)
+	var selected=d.victim()==i
+	var charging=t.windup>0 and t.windup_max>0 and t.windup_kind!="combo_member"
 	var tier=d.warning_tier(i)
-	var has_b=d.has_boss_windup()
-	var has_e=d.has_elite_windup()
-	var charging=t.windup>0 and t.windup_max>0 and str(t.get("windup_kind",""))!="combo_member"
+	var priority=d.has_boss_windup() or d.has_elite_windup()
+	var warn_color=R if tier=="boss" else (EMBER if tier=="elite" else Color("ad8960") if priority else H)
+	var tone=warn_color if charging else (H if selected else Color("778884"))
+	var box=Rect2(x,y,192,50)
+	if box.has_point(mouse) and not paused:
+		tone=H
+		hover_enemy=i
+	rect(x,y,192,50,Color("061014ee"))
+	draw_rect(box,tone,false,1.6 if selected else 1.0)
+	if selected:
+		shape([x-9,y+25,x,y+16,x+9,y+25,x,y+34],H,I,2)
 	var label=t.windup_label if charging else _unit_display_name(i)
-	var rim=G if locked_on else M
+	var amount="%.1fs"%(t.windup*.01) if charging else str(maxi(0,t.hp))
+	fitted(label,x+13,y+20,16,tone if charging or selected else P,115)
+	txt(amount,x+181,y+20,15,tone if charging else P,2)
+	gauge(x+12,y+26,168,7,t.hp/float(t.maximum),Color("f26554"))
+	gauge(x+12,y+38,168,4,t.shell/maxf(1,t.max_shell),G,4 if d.creatures[i]==3 else 3)
+	if t.shield>0:
+		rect(x+12,y+26,168*minf(1,t.shield/maxf(1,t.maximum*.4)),3,A)
 	if charging:
-		rim=R if tier=="boss" else (EMBER if tier=="elite" else Color("d8a85c"))
-	cut(x-7,y-26,w+14,46,Color("081215ee"),rim,6)
-	txt(label,p.x,y-7,15,(R if tier=="boss" else (EMBER if tier=="elite" else Color("f2ca7e"))) if charging else color,1)
-	meter(x,y,w,7,float(t.hp)/maxf(1,t.maximum),R)
-	if t.get("shield",0)>0:
-		meter(x,y+8,w,3,float(t.shield)/maxf(1,t.maximum*.4),A)
-	_shell_bar(t,x,y+11,w,4 if d.creatures[i]==3 else 3)
-	if charging:
-		var prog=1.0-float(t.windup)/t.windup_max
-		if tier=="boss":
-			# 首领：独立猩红读条
-			meter(x-6,y-36,w+12,8,prog,R)
-			var edge=x-6+(w+12)*prog
-			glow(Vector2(edge,y-32),24,Color("ff4444cc"))
-		elif tier=="elite":
-			# 精英：橙色局部进度条，首领读条时收回到怪物身边保持可读
-			var bar_y=y-31 if has_b else y-35
-			var bar_h=5 if has_b else 7
-			meter(x,bar_y,w,bar_h,prog,EMBER)
-			txt("%.1fs"%(t.windup*.01),x+w+8,bar_y+6,13,EMBER)
-			if not has_b:
-				var edge=x+w*prog
-				glow(Vector2(edge,bar_y+3),19,Color("ffb038ab"))
-		else:
-			# 普通怪：保留方向和锁定轮廓，遇更高优先级压低亮度
-			var dim=0.45 if (has_b or has_e) else 0.90
-			meter(x+14,y-31,w-28,4,prog,Color(EMBER,dim))
-			if not (has_b or has_e):
-				glow(Vector2(x+14+(w-28)*prog,y-29),12,Color("ffb03888"))
+		gauge(x,y-6,192,5,1.0-float(t.windup)/t.windup_max,warn_color)
+	if d.room!="H" and not paused and ended<0:
+		buttons["enemy"+str(i)]=box
 
 func draw_bell_pendulum():
 	var phase=float(d.clock)/maxf(1,d.bell_interval)
@@ -798,7 +780,7 @@ func draw_targets():
 		var air=Vector2(60+i*51+16*sin(time*1.6+i),670-a*460)
 		glow(air,9+i%5,Color(fog,sin(a*PI)*.28))
 		disk(air,1.8,Color(H,sin(a*PI)*.65))
-	glow(Vector2(403,656),205,Color(BLACK,.9),.105)
+	glow(HERO,205,Color(BLACK,.9),.105)
 	if d.room=="H":
 		if is_furnace:
 			var b0=d.targets[0]
@@ -822,7 +804,7 @@ func draw_targets():
 		else:draw_warden_boss()
 		# 五层造物主 · 反向嫁接锁链与管路接管视觉警示
 		if is_chamber and d.grafted_active:
-			var gp_from=Vector2(470,480)+camera
+			var gp_from=HERO+Vector2(67,-179)+camera
 			var gp_to=Vector2(980,420)+camera
 			cord(gp_from,gp_to,46,Color("f4ca72"),4.2,fposmod(time*1.2,1.0))
 			glow(gp_to,82,Color("f4ca7255"))
@@ -831,7 +813,7 @@ func draw_targets():
 			txt("反向嫁接 · 击破夺回主臂 (%d)"%d.grafted_shell,gp_to.x,gp_to.y-85,15,H,1)
 		if is_chamber and d.hijack_active:
 			var hp_from=Vector2(980,430)+camera
-			var hp_to=Vector2(420,490)+camera
+			var hp_to=HERO+Vector2(17,-169)+camera
 			ln(hp_from,hp_to,Color(ROSE,0.55+0.35*sin(time*10.0)),6.0)
 			txt("管路接管 %.1fs · 放压/破韧/借招倒灌！"%maxf(0,d.hijack_wind*.01),700,320,21,ROSE,1)
 		if (is_furnace or is_spire) and (d.boss_bud_active or d.boss_regen_tick>0 or d.boss_cauterize_end>d.clock):
@@ -874,9 +856,9 @@ func draw_targets():
 		# 严格按 squad.html 景深：先画所有后排（row==1），再画所有前排（row==0）
 		var draw_order=[]
 		for i in d.targets.size():
-			if d.active(i) and int(d.targets[i].get("row",0))==1:draw_order.append(i)
+			if d.active(i) and _row_slot(i)[0]==1:draw_order.append(i)
 		for i in d.targets.size():
-			if d.active(i) and int(d.targets[i].get("row",0))==0:draw_order.append(i)
+			if d.active(i) and _row_slot(i)[0]==0:draw_order.append(i)
 		for i in draw_order:
 			var p=point(i)+camera+Vector2(0,5*sin(time*3+i))
 			var lunge=flash("wound",.4)+flash("guard",.4)
@@ -884,11 +866,17 @@ func draw_targets():
 			var w_max=maxi(1,int(d.targets[i].get("windup_max",1)))
 			var wind=(1.0-float(w_cur)/float(w_max)) if w_cur>0 else 0.0
 			p.x+=wind*22-lunge*54+enemy_flash[i]*14.0
-			var row_i=int(d.targets[i].get("row",0))
+			var row_i=_row_slot(i)[0]
 			var sc=0.90 if row_i==0 else 0.72
 			if d.targets.size()>=4:sc*=.88
 			overhead_positions[i]=p
-			var foot=p+Vector2(0,92*sc)
+			var foot=p+Vector2(0,(144 if is_furnace and row_i==0 else 105)*sc)
+			if d.zone=="reef" and row_i==1 and d.creatures[i]==2:
+				glow(foot,165*sc,Color("bbd46855"),.18)
+				for b in 8:
+					var phase=fposmod(time*.66+b*.37,1.0)
+					var bubble=foot+Vector2((b-3.5)*28,8-phase*58)*sc
+					ring(bubble,2+phase*4,Color(LIME,.56*sin(phase*PI)),1.2)
 			# squad.html 嫁接体紫环识别
 			if _is_unit_grafted(i):
 				draw_set_transform(foot,0,Vector2(1,.18))
@@ -941,8 +929,6 @@ func draw_body():
 	var base=diver.joints[0]
 	if d.reversed_at>=0:
 		auger(base+Vector2(44,0),-.14,280,.7,time*3,0,true)
-		meter(340,324,303,12,1.0-(d.reversed_at-d.clock)/350.,A)
-		txt("逆钻蓄力   %.1f 秒"%((d.reversed_at-d.clock)*.01),340,310,23,A)
 	if demo==0:
 		for j in 3:arc(base+Vector2(57+22*j,-3),45,-1.6,1.1,ROSE,6)
 	if d.molted:
@@ -955,162 +941,271 @@ func draw_body():
 		var phase=fposmod(time*.44,1.0)
 		glow(center+Vector2.from_angle(1.26-phase*2.57)*192,30,Color(A,sin(PI*phase)*.84))
 	if demo==2 and d.targets[0].weak>d.clock:
-		for i in 13:glow(ENEMY+Vector2(127*sin(i*17),-104+38*sin(time*3+i)),94,Color(LIME,.28),.53)
+		for i in 13:glow(point(0)+Vector2(127*sin(i*17),70+38*sin(time*3+i)),94,Color(LIME,.28),.53)
 	if d.clock-d.flash_tick<52 and d.flash_part in [0,2]:
 		arc(point(0),100+(d.clock-d.flash_tick)*2,2.1,4.1,ROSE if d.flash_part==0 else LIME,9)
 
-func emblem(id,p,c):
-	if id==3:
-		super.emblem(id,p,c)
-		return
-	disk(p,24,BLACK)
-	ring(p,23,Color(c,.65),1.2)
-	glow(p,23,Color(c,.19))
-	diver.icon(self,"helmet" if id==6 else id,p,42 if id!=0 else 46)
-
 func heads_up():
 	# 绘制于投射物、武器和跳字上方，冲刺期间也能读出蓄力时间。
+	for cl in d.combo_links:
+		var members=cl.get("members",[])
+		for k in range(1,members.size()):
+			var a=point(members[0])
+			var b=point(members[k])
+			ln(a,b,Color(R,.72),3)
+			glow((a+b)*.5,20,Color(R,.4))
+	hover_enemy=-1
 	for i in overhead_positions:draw_enemy_overhead(i,overhead_positions[i])
 	reef_hud()
 
-func reef_hud():
-	show_slots()
-	# 顶部柔和渐变暗幕 + 古铜装饰细边（取代生硬纯黑矩形）
-	var top_a=Color("071218f4")
-	var top_b=Color("071218ca")
-	draw_polygon(PackedVector2Array([Vector2(0,0),Vector2(1600,0),Vector2(1600,148),Vector2(0,148)]),PackedColorArray([top_a,top_a,top_b,top_b]))
-	ln(Vector2(0,148),Vector2(1600,148),Color("8c6639aa"),2.0)
-	ln(Vector2(0,151),Vector2(1600,151),Color(0,0,0,.45),2.0)
-	txt(journey.zone_title(),40,52,30,H,0,true)
-	var wave_tag=(" · %d/%d"%[d.wave_idx,d.wave_total]) if d.wave_total>1 else ""
-	var depth_lbl=("无尽#%d"%trip.depth if d.zone=="endless" else ("常压" if trip.depth==1 else "加压"))
-	txt(depth_lbl+" / "+journey.room_name(d.room)+wave_tag if demo<0 else TRIALS[demo]+" · 试样",40,101,18,A)
-	var show_n=1 if d.room=="H" else d.creatures.size()
-	var card_step=448.0 if show_n<=2 else 910.0/show_n
-	var card_w=card_step-30
-	for i in show_n:
-		var t=d.targets[i]
-		var x=285+card_step*i
-		var selected=d.victim()==i
-		var tint=H if selected else (P if d.active(i) else MUTED)
-		if selected:
-			glow(Vector2(x+card_w*.5,69),card_w*.8,Color("edb34a38"),.53)
-			ln(Vector2(x,145),Vector2(x+card_w,145),H,2.2)
-		var nm=_unit_display_name(i)
-		if show_n<=2:nm+="   /   "+d.limb_name(d.part_at(i))
-		txt(nm,x,40,20 if show_n<=2 else 16,tint)
-		txt(str(maxi(0,t.hp)),x+card_w,40,17,P,2)
-		meter(x,53,card_w,9,float(t.hp)/maxf(1,t.maximum),R)
-		_shell_bar(t,x,70,card_w,5 if d.room=="H" else (4 if d.creatures[i]==3 else 3))
-		var defense="已破拆" if t.shell<=0 else ("韧性 %d"%t.shell if t.get("shell_stage",1)>=2 else "甲壳 %d"%t.shell)
-		txt(defense if d.active(i) else "击破",x,100,15,tint)
-		if not d.active(i):continue
-		var tags=[]
-		for pair in [["burn","火"],["blood","血"],["blight","孢"],["stasis","麻"],["brand_hex","咒"]]:
-			if float(t.get(pair[0],0))>0.0:tags.append(pair[1]+str(int(round(float(t[pair[0]])))))
-		var tmap:Dictionary=t.get("traits",{})
-		for tk in tmap:
-			if Fight.ENEMY_TRAITS.has(tk):tags.append(str(Fight.ENEMY_TRAITS[tk][0]).substr(0,2)+str(int(tmap[tk])))
-		if t.windup>0 and t.windup_max>0:
-			txt(t.windup_label+"  %.1fs"%(t.windup*.01),x,124,14,EMBER)
-			meter(x,130,card_w,4,1.0-float(t.windup)/t.windup_max,EMBER)
-			txt(" ".join(tags),x+card_w,100,13,MUTED,2)
-		else:
-			txt(" ".join(tags),x,124,14,MUTED)
-			if selected:txt("锁定",x+card_w,100,15,H,2)
+func slot_detail(j):
+	var lines=super.slot_detail(j)
+	var sub=str(d.effects.get(j,{}).get("sub_action",""))
+	if j==0 and (demo==0 or sub=="retract_bleed"):
+		lines.append("收钻追加 14 点伤害，叠加 2 层流血。")
+	if j==0 and sub=="devour_bone":
+		lines.append("目标生命不高于 40% 时，追加 36 点伤害。")
+	if j==1 and (demo==1 or sub=="molt_shell"):
+		lines.append("首次反击额外获得 1 层蜕壳。")
+	if j==5 and demo==2:lines.append("落地追加 2 层孢蚀，并施加易伤。")
+	return lines
+
+func _control(key,x,y,label,shortcut,tone,primary=false):
+	var h=56 if primary else 38
+	var box=Rect2(x,y,200,h)
+	buttons[key]=box
+	var over=box.has_point(mouse)
+	var cy=y+h*.5
+	cut(x,y,200,h,I.lerp(tone,.21 if over else .09),tone if over or primary else M,7)
+	if shortcut!="":
+		rect(x+14,cy-12,52,24,Color(tone,.14))
+		txt(shortcut,x+40,cy+6,16,tone,1)
+	fitted(label,x+(128 if shortcut!="" else 100),cy+7,21 if primary else 17,tone,112 if shortcut!="" else 182,1)
+
+func show_slot_controls():
+	var vent_end=d.until+(125 if d.heart=="heart_brass" else 250)
+	var release="放压"
+	if d.clock<d.until:release="暴走 %.1fs"%((d.until-d.clock)*.01)
+	elif d.until>0 and d.clock<vent_end:release="泄压中"
+	var ready=d.pressure>=33 and release=="放压"
+	var borrow="借招" if d.grafts.is_empty() else d.limb_name(d.grafts[0][0])
+	_control("release",20,732,release,"空格",H if ready else MUTED,true)
+	_control("target",20,795,"切换部位" if d.room=="H" else "切换目标","Tab",P)
+	_control("assist",20,838,"自动接驳 "+("开" if automatic else "关"),"T",A if automatic else P)
+	_control("borrow",1380,732,borrow,"E",MUTED if d.grafts.is_empty() else A,true)
+	_control("speed",1380,795,"常速" if current_speed<1 else "快进","",P)
+	_control("pause",1380,838,"暂停","Esc",P)
+	if paused or ended>=0:return
+	if buttons.release.has_point(mouse):
+		skill_tip(120,"放压","空格   /   压力 %d%%"%d.pressure,["压力达到 33、66、100 时分别开放一至三档。","释放全部压力，攻击全排。满压释放进入暴走。"],H)
+	elif buttons.borrow.has_point(mouse):
+		skill_tip(1480,"借招","E   /   "+("自动接驳" if automatic else "手动接驳"),["破拆敌方器官后，在接驳时间内借用其招式。","等待可接驳的器官。" if d.grafts.is_empty() else "%s  ·  剩余 %.2f 秒"%[borrow,(d.grafts[0][1]-d.clock)*.01]],A)
+
+func _player_tags():
+	var tags=[]
+	if d.clock<d.until:tags.append(["暴走 %.1fs"%((d.until-d.clock)*.01),H])
+	if d.barrier!=null and d.clock<d.shield_end:tags.append(["反锯 %.1fs"%((d.shield_end-d.clock)*.01),A])
+	if d.molt_stacks>0:tags.append(["蜕壳 ×%d"%d.molt_stacks,A])
+	if d.clock<d.overclock_end:tags.append(["超频 %.2f×"%d.current_haste(),A])
+	if d.effective_frenzy()>0:tags.append(["狂怒 ×%d"%d.effective_frenzy(),H])
+	if d.mimic_stacks>0:tags.append(["拟态 ×%d"%d.mimic_stacks,H])
+	if d.ichor_enabled and d.ichor>0.5:tags.append(["圣膏 %.0f"%d.ichor,LIME])
+	if d.pustules>0:tags.append(["脓球 ×%d"%d.pustules,LIME])
+	if d.eggs>0:tags.append(["储卵 ×%d"%d.eggs,LIME])
+	for pair in [["blight","孢蚀"],["bleed","流血"],["burn","灼烧"],["fragile","脆化"]]:
+		var n=int(d.player_statuses.get(pair[0],0))
+		if n>0:tags.append([pair[1]+" ×"+str(n),ROSE])
+	return tags
+
+func _enemy_tags(t):
+	var tags=[]
+	if t.shield>0:tags.append(["护盾 %.0f"%t.shield,A])
+	for pair in [["burn","灼烧",EMBER],["blood","流血",ROSE],["blight","孢蚀",LIME],["stasis","麻痹",A],["fragile","脆化",H],["brand_hex","咒印",ROSE]]:
+		var n=roundi(t.get(pair[0],0))
+		if n>0:tags.append([pair[1]+" ×"+str(n),pair[2]])
+	for pair in [["marked","标记"],["weak","易伤"],["mech_vuln","机巧易伤"]]:
+		if t.get(pair[0],0)>d.clock:tags.append([pair[1],H])
+	for code in t.get("traits",{}):
+		if code in Fight.ENEMY_TRAITS:tags.append([Fight.ENEMY_TRAITS[code][0]+" "+str(t.traits[code]),G])
+	return tags
+
+func _status_row(tags,left,limit,y=93,measure=false):
+	var x=left
+	for tag in tags:
+		var w=ceilf(font.get_string_size(tag[0],HORIZONTAL_ALIGNMENT_LEFT,-1,15).x)+20
+		if x+w>limit:
+			x=left
+			y+=27
+		if not measure:
+			rect(x,y,w,24,Color("071216f7"))
+			rect(x,y,w,24,Color(tag[1],.12))
+			rect(x,y,3,24,tag[1])
+			txt(tag[0],x+11,y+18,15,tag[1])
+		x+=w+6
+	return y+24 if not tags.is_empty() else y
+
+func _inspect_enemy(i):
+	var t=d.targets[i]
+	# 固定在两阵之间，避免压住相邻名牌和读条。
+	var x=375 if overhead_positions[i].x>850 else 295
+	if overhead_positions[i].x<750:x=830
+	var y=295
+	var tags=_enemy_tags(t)
+	var bottom=_status_row(tags,0,323,92,true)
+	cut(x,y,355,maxi(116,bottom)+12,Color("071419fb"),G,8)
+	fitted(_unit_display_name(i),x+16,y+30,20,H,195)
+	txt("%d / %d"%[t.hp,t.maximum],x+337,y+30,17,P,2)
+	txt(d.limb_name(d.part_at(i))+"  ·  "+("韧性" if t.shell_stage>=2 else "甲壳")+" %d / %d"%[t.shell,t.max_shell],x+16,y+59,16,P)
+	if t.windup>0:
+		fitted("蓄力  ·  %s   %.1f 秒"%[t.windup_label,t.windup*.01],x+16,y+84,17,EMBER,320)
+	else:
+		txt("召唤随从" if d.room=="H" else ("当前目标" if i==d.victim() else "点击名牌锁定"),x+16,y+84,16,MUTED)
+	if tags.is_empty():txt("暂无状态",x+16,y+111,16,MUTED)
+	else:_status_row(tags,x+16,x+339,y+92)
+
+func _portrait(pos,tone,player):
+	glow(pos,80,Color(tone,.19))
+	disk(pos,40,BLACK)
+	ring(pos,38,G,1.8)
+	ring(pos,32,Color(tone,.58),1.2)
+	for i in 20:
+		var axis=Vector2.from_angle(i*PI/10)
+		ln(pos+axis*34,pos+axis*(42 if i%5==0 else 37),H if i%5==0 else G,2)
+	if player:
+		diver.icon(self,"helmet",pos,59)
+	else:
+		for i in 4:
+			var a=i*PI/2
+			arc(pos,20,a+.22,a+1.35,tone,3)
+			var axis=Vector2.from_angle(a)
+			ln(pos+axis*11,pos+axis*26,tone,2)
+		core(pos,7,tone)
+
+func _combat_header():
+	hud_band(0,128,Color("07151afa"),Color("061014df"))
+	hud_band(128,100,Color("030a10ac"),Color("030a1000"))
+	rect(0,126,1600,2,Color(G,.76))
+	_portrait(Vector2(62,60),A,true)
+	_portrait(Vector2(1538,60),R,false)
+	var life=A if d.hp*4>d.max_hp else ROSE
+	txt("深潜者",122,35,23,P)
+	txt("护膜  %.0f"%d.ward,240,34,17,A)
+	txt("%d / %d"%[d.hp,d.max_hp],570,35,23,life,2)
+	gauge(122,46,448,13,d.hp/float(d.max_hp),life,10)
+	txt("压力",122,83,16,H)
+	gauge(172,72,333,7,d.pressure*.01,EMBER,3)
+	txt("%d%%"%d.pressure,570,84,17,H,2)
+	var tags_bottom=_status_row(_player_tags(),122,586)
+	var i=d.victim()
+	var t=d.targets[i]
+	fitted(_unit_display_name(i),1030,35,23,P,250)
+	txt("%d / %d"%[maxi(t.hp,0),t.maximum],1478,35,22,Color("ff9d87"),2)
+	gauge(1030,46,448,13,float(t.hp)/t.maximum,Color("f46654"),10)
+	var defense="已破拆" if t.shell<=0 else ("韧性 %d"%t.shell if t.shell_stage>=2 else "甲壳 %d"%t.shell)
+	txt(d.limb_name(d.part_at(i)),1030,83,16,H)
+	gauge(1132,72,236,7,float(t.shell)/maxf(1,t.max_shell),G,5 if d.room=="H" else (4 if d.creatures[i]==3 else 3))
+	txt(defense,1478,84,16,H,2)
+	_status_row(_enemy_tags(t),1030,1492)
+	for side in [-1,1]:
+		var x=800+side*195
+		ln(Vector2(x,18),Vector2(x,106),Color(G,.38),1)
+		rivet(Vector2(x,62),4)
+		ln(Vector2(800+side*108,37),Vector2(800+side*169,37),G,1)
+	txt(journey.zone_title(),800,47,32,H,1,true)
+	var wave=("  ·  第 %d/%d 波"%[d.wave_idx,d.wave_total]) if d.wave_total>1 else ""
+	var depth="无尽 %d 层"%trip.depth if d.zone=="endless" else ("常压" if trip.depth==1 else "加压")
+	txt(depth+"  /  "+journey.room_name(d.room)+wave if demo<0 else TRIALS[demo]+"  ·  试样",800,80,18,P,1)
+	txt("%02d : %02d"%[int(d.clock/6000),int(d.clock/100)%60],800,110,18,MUTED,1)
+	return maxi(138,tags_bottom+10)
+
+func _stage_notes(y):
+	y+=18
 	if d.room=="H" and demo<0:
 		var phase_txt=["一阶段","一阶段","二阶段","三阶段"][clampi(d.boss_phase,0,3)]
 		if d.zone=="chamber":
-			if d.hijack_active:txt("三阶段 · 管路接管中 · 放压/破韧/借招倒灌！",794,72,19,ROSE)
-			elif d.grafted_active:txt("二阶段 · 反向嫁接 (%d) · 击破夺回主臂"%d.grafted_shell,794,72,19,H)
-			else:txt(phase_txt+" · 自断换装 [%s]"%{"mech":"机巧","bio":"虫群","sacred":"圣骸"}[d.boss_swap_kind],794,72,19,Color("f4ca72"))
+			if d.hijack_active:fitted("三阶段 · 管路接管中 · 放压/破韧/借招倒灌！",32,y,17,ROSE,515)
+			elif d.grafted_active:fitted("二阶段 · 反向嫁接 (%d) · 击破夺回主臂"%d.grafted_shell,32,y,17,H,515)
+			else:fitted(phase_txt+" · 自断换装 [%s]"%{"mech":"机巧","bio":"虫群","sacred":"圣骸"}[d.boss_swap_kind],32,y,17,Color("f4ca72"),515)
 		elif d.zone=="endless":
-			txt(phase_txt+" · 无尽深渊第 %d 层 · 回响「%s」"%[d.run_depth,{"bell":"钟摆","furnace":"血池","spire":"潮汐"}.get(d.echo_mode,"")],794,72,19,Color("e29cff"))
+			fitted(phase_txt+" · 无尽深渊第 %d 层 · 回响「%s」"%[d.run_depth,{"bell":"钟摆","furnace":"血池","spire":"潮汐"}.get(d.echo_mode,"")],32,y,17,Color("e29cff"),515)
 		elif d.zone=="bell":
-			txt(phase_txt+" · "+("拆钟槌停震荡 · 留槌超频" if 4 not in d.torn else "钟槌已断 · 震荡解除"),794,72,19,G)
+			fitted(phase_txt+" · "+("拆钟槌停震荡 · 留槌超频" if 4 not in d.torn else "钟槌已断 · 震荡解除"),32,y,17,G,515)
 		elif d.zone in ["furnace","spire"]:
 			var b_lbl="灵视菌芽" if d.zone=="spire" else "异化再生芽"
-			if d.boss_bud_active:txt("%s · 韧性 %d · 破芽爆伤160"%[b_lbl,d.boss_bud_shell],794,72,19,ROSE)
-			elif d.boss_cauterize_end>d.clock:txt("残肢焦封 · %.1f 秒内停长"%((d.boss_cauterize_end-d.clock)*.01),794,72,19,EMBER)
-			elif d.boss_regen_tick>0:txt("再生芽酝酿 %d%% · 灼烧/孢蚀/麻痹抑长"%int(d.boss_regen_tick*100/maxi(1,d.boss_regen_max)),794,72,19,ROSE)
-			else:txt(phase_txt+" · 拆肢后警惕"+b_lbl,794,72,19,G)
+			if d.boss_bud_active:fitted("%s · 韧性 %d · 破芽爆伤160"%[b_lbl,d.boss_bud_shell],32,y,17,ROSE,515)
+			elif d.boss_cauterize_end>d.clock:fitted("残肢焦封 · %.1f 秒内停长"%((d.boss_cauterize_end-d.clock)*.01),32,y,17,EMBER,515)
+			elif d.boss_regen_tick>0:fitted("再生芽酝酿 %d%% · 灼烧/孢蚀/麻痹抑长"%int(d.boss_regen_tick*100/maxi(1,d.boss_regen_max)),32,y,17,ROSE,515)
+			else:fitted(phase_txt+" · 拆肢后警惕"+b_lbl,32,y,17,G,515)
 		else:
-			txt(phase_txt+" · 循环韧性可打断震荡",794,72,19,G)
+			fitted(phase_txt+" · 循环韧性可打断震荡",32,y,17,G,515)
+		y+=29
 	if d.zone=="bell" and d.next_bell>=0 and (d.room!="H" or 4 not in d.torn):
-		txt("肋骨钟响  %.1f 秒 · 机巧 -1.0s + 超频"%maxf(0,(d.next_bell-d.clock)*.01),868,183,17,H,1)
+		txt("肋骨钟响  %.1f 秒  ·  机巧 -1.0s + 超频"%maxf(0,(d.next_bell-d.clock)*.01),32,y,17,H)
+		y+=29
 	elif d.zone=="endless" and d.echo_mode=="bell" and d.next_bell>=0:
-		txt("深渊回响·钟摆  %.1f 秒"%maxf(0,(d.next_bell-d.clock)*.01),868,183,17,Color("e29cff"),1)
+		txt("深渊回响 · 钟摆  %.1f 秒"%maxf(0,(d.next_bell-d.clock)*.01),32,y,17,H)
+		y+=29
 	elif (d.zone=="furnace" or d.echo_mode=="furnace") and d.next_pool>=0:
-		txt("沸血地池  %.1f 秒 · 放压引爆 +24"%maxf(0,(d.next_pool-d.clock)*.01),868,183,17,EMBER,1)
+		txt("沸血地池  %.1f 秒  ·  引燃爆伤 +24"%maxf(0,(d.next_pool-d.clock)*.01),32,y,17,EMBER)
+		y+=29
 	elif (d.zone=="spire" or d.echo_mode=="spire") and d.next_tide>=0:
-		txt(("神经潮汐已逆转  %.1f 秒 · 清孢蚀震敌排" if d.tide_break_armed else "孢雾神经潮汐  %.1f 秒 · 破拆可逆转")%maxf(0,(d.next_tide-d.clock)*.01),868,183,17,A if d.tide_break_armed else Color("b89cff"),1)
+		txt(("神经潮汐已逆转  %.1f 秒  ·  清孢蚀震敌排" if d.tide_break_armed else "孢雾神经潮汐  %.1f 秒  ·  破拆可逆转")%maxf(0,(d.next_tide-d.clock)*.01),32,y,17,A if d.tide_break_armed else Color("d1b9ff"))
+		y+=29
 	if store.contract_active():
-		var hc:Dictionary=store.data.hunt_contract
-		txt("追猎契约 · "+Lab.NAMES[int(hc.get("part",0))],1138,183,16,Color("f4ca72"))
-	btn("target",1204,20,219,47,"Tab  切换部位" if d.room=="H" else "Tab  切换目标",H)
-	btn("pause",1434,20,135,47,"暂停 Esc")
-	btn("assist",1204,80,219,47,"T  自动接驳 "+("开" if automatic else "关"),A)
-	btn("speed",1434,80,135,47,"常速" if current_speed<1 else "快进")
-	cut(32,492,248,176,I,M)
-	txt("生命 %d/%d   膜 %.0f"%[d.hp,d.max_hp,d.ward],48,530,20,P)
-	meter(48,545,212,11,float(d.hp)/maxf(1.0,float(d.max_hp)),A)
-	txt("压力 %d"%d.pressure,48,588,20,H)
-	meter(48,602,212,9,d.pressure*.01,EMBER)
-	var pbuffs=[]
-	if d.molt_stacks>0:pbuffs.append("蜕壳×%d"%d.molt_stacks)
-	if d.clock<d.overclock_end:pbuffs.append("超频%.2f×"%d.current_haste())
-	if d.effective_frenzy()>0:pbuffs.append("狂怒×%d"%d.effective_frenzy())
-	if d.mimic_stacks>0:pbuffs.append("拟态×%d"%d.mimic_stacks)
-	if d.ichor_enabled and d.ichor>0.5:pbuffs.append("圣膏%.0f"%d.ichor)
-	if d.pustules>0:pbuffs.append("脓球×%d"%d.pustules)
-	if int(d.player_statuses.get("blight",0))>0:pbuffs.append("孢蚀%d"%int(d.player_statuses["blight"]))
-	if int(d.player_statuses.get("bleed",0))>0:pbuffs.append("流血%d"%int(d.player_statuses["bleed"]))
-	if not pbuffs.is_empty():
-		txt("  ".join(pbuffs.slice(0,3)),48,634,14,LIME)
-		if pbuffs.size()>3:txt("  ".join(pbuffs.slice(3)),48,654,14,LIME)
-	btn("release",19,746,201,63,"空格  放压",H)
-	btn("borrow",1384,746,194,63,"E  借招",A if d.grafts.size() else MUTED)
-	if d.reversed_at<0:
-		var warns:Array=d.active_warnings()
-		var boss_w=null
-		for wi in warns:
-			if wi.tier=="boss":
-				boss_w=wi
-				break
-		if boss_w!=null:
-			# 14 号规则：首领独立猩红预警条 + 反制提示，保持最高优先级
-			var bp=1.0-float(boss_w.remaining)/maxf(1.0,float(boss_w.duration))
-			cut(490,158,620,40,Color("1a0709ee"),R,8)
-			meter(504,185,592,7,bp,R)
-			txt("【首领】"+str(boss_w.label)+"  %.1fs · 破韧/拆部位打断"%(boss_w.remaining*.01),800,178,17,Color("ff7070"),1)
-		else:
-			var danger=d.next_hit-d.clock
-			var warning="来袭  "
-			if not warns.is_empty():
-				var top_w:Dictionary=warns[0]
-				if int(top_w.remaining)<danger:
-					danger=int(top_w.remaining)
-					warning=("精英·" if top_w.tier=="elite" else "")+str(top_w.label)+"  "
-			if danger<9999:txt(warning+"%.1f 秒"%maxf(0,danger*.01),548,183,19,EMBER if not warns.is_empty() and warns[0].tier=="elite" else R,1)
-		# 有意设计的合击：在参与者之间画连线并标明可阻止目标
-		for cl in d.combo_links:
-			var ms:Array=cl.get("members",[])
-			for k in range(1,ms.size()):
-				var p0=point(int(ms[0]))
-				var p1=point(int(ms[k]))
-				ln(p0,p1,Color(R,0.72),3.0)
-				glow((p0+p1)*0.5,20,Color(R,0.4))
-	if not d.grafts.is_empty() and not d.assisted:txt("按 E 夺招  %.1f 秒"%((d.grafts[0][1]-d.clock)*.01),800,651,24,H,1)
+		txt("追猎契约  ·  "+Lab.NAMES[int(store.data.hunt_contract.get("part",0))],32,y,16,H)
+		y+=29
 	if d.room=="G":
-		for ei in d.creatures.size():
-			if d.active(ei) and d.creatures[ei]==3 and d.targets[ei].shell>0:
-				txt(("调律修复  %.1f 秒" if d.zone=="bell" else "母虫修复  %.1f 秒")%(maxf(0,float(d.targets[ei].get("pipe_cd",0)))*.01),1138,183,17,H if d.zone=="bell" else LIME)
+		for i in d.creatures.size():
+			if d.active(i) and d.creatures[i]==3 and d.targets[i].shell>0:
+				txt(("调律修复  %.1f 秒" if d.zone=="bell" else "母虫修复  %.1f 秒")%(maxf(0,float(d.targets[i].get("pipe_cd",0)))*.01),32,y,17,H if d.zone=="bell" else LIME)
+				y+=29
 				break
-	if ago("banner")<1.3:txt(banner,385,296,21,H,1)
-	elif d.clock<320 and demo<0:txt(dispatch,385,296,17,P,1)
-	for j in d.messages.size():txt(d.messages[j],36,190+31*j,16,P if j==0 else MUTED)
-	if demo>=0:
-		btn("lab",40,338,230,55,"退出试样 · %.1f"%((1200-d.clock)*.01),H)
+	var headline=banner if ago("banner")<1.3 else (dispatch if d.clock<320 and demo<0 else "")
+	if headline!="":
+		fitted(headline,32,y,19,H if headline==banner else P,560)
+		y+=29
+	for msg in d.messages:
+		if msg==headline:continue
+		if y>282:break
+		fitted(msg,32,y,16,MUTED,510)
+		y+=25
+
+func _incoming():
+	var warns=d.active_warnings()
+	var boss=not warns.is_empty() and warns[0].tier=="boss"
+	if boss or d.reversed_at>=0:
+		var col=R if boss else A
+		var left=warns[0].remaining if boss else d.reversed_at-d.clock
+		var duration=warns[0].duration if boss else 350
+		var title="首领  /  "+warns[0].label+"  ·  破韧或拆部位打断" if boss else "逆钻蓄力"
+		cut(566,137,468,48,Color("120e10fa"),col,7)
+		fitted(title,583,162,17,col,367)
+		txt("%.1fs"%(left*.01),1016,162,18,P,2)
+		gauge(583,170,433,6,1.0-float(left)/maxf(1,duration),col)
+	else:
+		var danger=d.next_hit-d.clock
+		var warning="来袭"
+		var tone=Color("ff957b")
+		if not warns.is_empty() and int(warns[0].remaining)<danger:
+			danger=warns[0].remaining
+			warning=warns[0].label
+			if warns[0].tier=="elite":
+				tone=EMBER
+				warning="精英 · "+warning
+		if danger<9999:
+			var label=warning+"    %.1f 秒"%maxf(0,danger*.01)
+			var w=minf(374,font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+42)
+			cut(800-w*.5,135,w,33,Color("140f11ed"),tone,7)
+			fitted(label,800,158,18,tone,w-22,1)
+
+func reef_hud():
+	_stage_notes(_combat_header())
+	_incoming()
+	if not d.grafts.is_empty() and not d.assisted:
+		txt("按 E 夺招  %.1f 秒"%((d.grafts[0][1]-d.clock)*.01),800,651,24,H,1)
+	if demo>=0:btn("lab",32,282,215,44,"退出试样 · %.1f"%((1200-d.clock)*.01),H)
+	show_slots()
+	if hover_enemy>=0 and not paused and ended<0:_inspect_enemy(hover_enemy)
 	if paused:
 		buttons.clear()
 		rect(0,0,1600,900,Color("050d16df"))

@@ -2,11 +2,11 @@ extends "res://anatomy.gd"
 const Model=preload("res://duel.gd")
 const Vault=preload("res://vault.gd")
 const Sound=preload("res://sound.gd")
-const PLAYER=Vector2(385,659)
+const PLAYER=Vector2(324,659)
 const FOE=Vector2(1155,659)
 const ARM=Vector2(1010,454)
 const GUARD=Vector2(1304,506)
-const SOCKET=Vector2(495,453)
+const SOCKET=PLAYER+Vector2(110,-206)
 const MUTED=Color("9ba8a7")
 var sound=Sound.new()
 var d
@@ -113,14 +113,14 @@ func react(key,value):
 		"block":
 			sound.play("block",-2)
 			burst(SOCKET+Vector2(60,40),48,H,665)
-			num(Vector2(451,350),"格挡",H,true)
+			num(SOCKET-Vector2(44,103),"格挡",H,true)
 		"saw":
 			burst(FOE-Vector2(0,150),35,H,450)
 			num(Vector2(1120,335),"-12",H,true)
 		"wound":
 			sound.play("wound",-2)
 			burst(PLAYER-Vector2(0,122),31,R,517)
-			num(Vector2(347,371),"-"+str(value),R,true)
+			num(PLAYER-Vector2(38,288),"-"+str(value),R,true)
 func save_to_lab():
 	if lab_saved or d==null or not d.over():return
 	lab_saved=true
@@ -269,7 +269,7 @@ func draw_gate():
 	var leap=0.0
 	if d.clock>900 and d.clock%400>=374 and not d.over():leap=pow((d.clock%400-374)/26.0,3)
 	if ago("enemy")<.42 and d.clock>=1200:leap=flash("enemy",.42)**2
-	var foe=FOE+Vector2(-leap*478,0)
+	var foe=FOE+Vector2(-leap*539,0)
 	var down=smoothstep(.05,1.04,ago("end")) if d.over() and events.has("end") else 0
 	if d.boss<=0:foe+=Vector2(143,515)*down
 	var hero=PLAYER+Vector2(0,265*down if d.hp<=0 else 0)
@@ -295,7 +295,7 @@ func draw_gate():
 		if d.broken!=part:
 			if part==0:
 				var enemy_hit=flash("enemy",.44) if d.clock<1200 else 0.0
-				auger(p+Vector2(cc*44,0),PI-.045,244+enemy_hit*410,1+enemy_hit*.4,time*(2+cc*3),0,false)
+				auger(p+Vector2(cc*44,0),PI-.045,244+enemy_hit*471,1+enemy_hit*.4,time*(2+cc*3),0,false)
 			else:shield(p,1.0,-.14,3,0)
 			if d.broken>=0:
 				var lock=p+Vector2(-33,-49)
@@ -452,16 +452,49 @@ func btn(key,x,y,w,h,label,col=P,active=false):
 	buttons[key]=box
 	cut(x,y,w,h,I.lerp(col,.21 if over else (.105 if active else .024)),col if over or active else M,8)
 	txt(label,x+w/2,y+h/2+8,21,col,1)
+# 战斗界面的仪表与浮窗共用同一套铜边和刻度。
+func hud_band(y,h,top,bottom):
+	draw_polygon(PackedVector2Array([Vector2(0,y),Vector2(1600,y),Vector2(1600,y+h),Vector2(0,y+h)]),PackedColorArray([top,top,bottom,bottom]))
+
+func gauge(x,y,w,h,ratio,c,steps=0):
+	var fill=w*clampf(ratio,0,1)
+	rect(x-2,y-2,w+4,h+4,BLACK)
+	rect(x,y,w,h,Color("253239"))
+	if fill>0:
+		rect(x,y,fill,h,c.darkened(.35))
+		rect(x,y,fill,h*.72,c)
+		rect(x,y,fill,1,c.lightened(.45))
+		if fill>=3:rect(x+fill-2,y,2,h,c.lightened(.6))
+	for j in range(1,steps):
+		rect(round(x+j*w/float(steps))-1,y,2,h,Color(BLACK,.76))
+
+func fitted(label,x,y,sz,c,width,align=0):
+	var length=font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
+	txt(label,x,y,mini(sz,floori(sz*width/maxf(1,length))),c,align)
+
+func skill_tip(anchor,title,meta,lines,tone):
+	var w=458
+	var x=clampf(anchor-229,18,1582-w)
+	var h=76+lines.size()*29
+	var y=707-h
+	cut(x,y,w,h,Color("08151afb"),tone,10)
+	rect(x+19,y+52,w-38,1,Color(tone,.5))
+	txt(title,x+20,y+36,23,tone)
+	txt(meta,x+w-20,y+35,17,P,2)
+	for i in lines.size():
+		fitted(lines[i],x+20,y+81+29*i,18,P if i==0 else MUTED,w-40)
+	shape([anchor-9,706,anchor+9,706,anchor,715],tone,I,0)
+
 func hud():
-	# Crown and engraved enemy health strip.
+	hud_band(0,150,Color("061216f5"),Color("061216ae"))
+	rect(0,149,1600,2,Color(G,.65))
 	txt("圣 骸 深 潜",47,57,32,H,0,true)
 	btn("room",45,73,215,41,"六槽试战   F1",A)
 	txt("铆 骨 司 闸 官",800,63,40,P,1,true)
 	for j in [-1,1]:
 		ln(Vector2(800+156*j,49),Vector2(800+330*j,49),BR,2)
 		rivet(Vector2(800+175*j,49),5)
-	meter(430,86,740,16,d.boss/80.0,R)
-	for j in range(1,8):rect(430+92.5*j,86,2,16,I)
+	gauge(430,86,740,16,d.boss/80.0,R,8)
 	txt("%02d  /  80"%d.boss,800,130,19,P,1)
 	txt("%05.2f s"%(d.clock*.01),1168,130,18,G,2)
 	btn("mute",1290,37,117,46,"静音  M" if not sound.muted else "开声  M",MUTED)
@@ -484,13 +517,13 @@ func hud():
 	if ready_time>0:
 		txt("选 择 破 拆 部 位",800,195,30,H,1,true)
 		txt("%.1f 秒后自动进攻"%ready_time,800,230,19,P,1)
-	rect(0,747,1600,153,Color("0a2527f9"))
+	hud_band(747,153,Color("11292cfc"),I)
 	ln(Vector2(0,749),Vector2(1600,749),BR,2)
 	gear(Vector2(88,819),44,16,BR,time*.12)
 	core(Vector2(88,819),25,A)
 	txt("素体胚胎",151,799,27,P,0,true)
 	txt("%d / 40"%d.hp,443,799,22,A,2)
-	meter(151,817,293,14,d.hp/40.0,A)
+	gauge(151,817,293,14,d.hp/40.0,A,4)
 	meter(151,847,118,6,(d.clock%100)/100.0,G)
 	txt("短钳  1.0 s",291,859,17,MUTED)
 	if d.armor:txt("护膜 +8",273,799,16,H)
@@ -524,6 +557,14 @@ func hud():
 		txt(str(j+1)+"    "+title,x+21,809,26,color)
 		txt(detail,x+21,841,19,P if selected else MUTED)
 		meter(x+20,854,214,6,d.joints[j]/float([24,12][j]),color)
+	if not paused and not d.over():
+		if d.broken<0:
+			if buttons["0"].has_point(mouse) or Rect2(721,368,357,170).has_point(mouse):
+				skill_tip(1134,"夺钻","破拆目标  1",["拆下肉钻后急接，将蓄力转到自己身上。","出现逆转提示时，再按一次空格追加 6 点伤害。" if mode else "蓄力完成后自动贯穿司闸官。"],H)
+			elif buttons["1"].has_point(mouse) or mouse.distance_to(GUARD)<126:
+				skill_tip(1413,"拆盾","破拆目标  2",["接驳锯盾后获得护膜，亮钉表示剩余格挡次数。","首次格挡弹出锯盘，反击造成 12 点伤害。"],A)
+		elif call and buttons.action.has_point(mouse):
+			skill_tip(733,"逆转钻头" if d.window else "战地急接","空格",["在窗口结束前按空格追加一击。" if d.window else "接驳已拆下的器官，夺取敌方招式。"],H)
 	if d.over() and events.has("end") and ago("end")>1.02:overlay(true)
 	elif paused:overlay(false)
 func overlay(result):
