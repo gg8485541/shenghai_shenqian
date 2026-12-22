@@ -224,12 +224,7 @@ func save_dive(_won):
 	if demo<0:journey.settle(d)
 
 func auto_room():
-	if page=="fork":return "C" if (trip.route==2 and trip.goal==2) or ((trip.route==1 or trip.goal not in [1,2]) and 3 in store.circuit_parts()) else "B"
-	if page=="rest":
-		var sp=1 if trip.path=="B" else 2
-		return "F" if trip.route==2 and trip.goal==sp and trip.hp>=50 and not store.data.genes.has(str(sp)) else "E"
-	if page=="bell":return "deeper"
-	return page
+	return journey.recommended_branch(page,int(trip.route),int(trip.hp),3 in store.circuit_parts())
 
 func _notification(what):
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -1236,7 +1231,14 @@ func reef_hud():
 			btn("abort",570,540,460,67,"放弃本趟",R)
 		else:btn("lab",570,455,460,67,"返回工坊")
 
+func _preview_suffix(rm_key:String)->String:
+	var pv:Dictionary=journey.room_preview(rm_key)
+	var tag="  [追猎命中]" if bool(pv.get("has_hunt",false)) else ("  [错过追猎]" if bool(pv.get("misses_hunt",false)) else "")
+	return str(pv.get("summary",""))+tag
+
 func map_draw():
+	if page in ["start","fork","rest"]:
+		journey.ensure_segment_frozen()
 	for edge in ["AB","AC","BD","CD","DE","DF","EG","FG","GH"]:
 		var a=TRACK[edge[0]]
 		var b=TRACK[edge[1]]
@@ -1273,7 +1275,10 @@ func map_draw():
 		txt(journey.room_name(key),p.x,p.y+95,23,tint,1,true)
 		if active:buttons[key]=Rect2(p-Vector2(77,72),Vector2(154,177))
 		if key in trip.visited:txt("✓",p.x+45,p.y-43,25,A)
-		if trip.goal=={"B":1,"C":2,"G":3}.get(key,-2):txt("追猎",p.x+80,p.y-44,19,H)
+		var h_rooms:Array=trip.get("hunt_rooms",[])
+		var mark_key=("F_B" if trip.path=="B" else "F_C") if key=="F" else key
+		if (not h_rooms.is_empty() and (mark_key in h_rooms)) or (h_rooms.is_empty() and trip.goal=={"B":1,"C":2,"G":3}.get(key,-2)):
+			txt("追猎",p.x+80,p.y-44,19,H)
 
 func options():
 	return {"start":["A"],"fork":["B","C"],"rest":["E","F"]}.get(page,[page])
@@ -1322,25 +1327,31 @@ func _draw():
 			if store.data.deep_clear:btn("chain",1025,780,495,60,["潜钟停留","自动再潜一段 · 不押生长","自动再潜一段 · 允许押注 ≥50%"][chain],G)
 			else:txt("通过加压后可预约自动再潜",1264,818,21,MUTED,1)
 		elif page=="fork":
+			var b_sub=_preview_suffix("B")
+			var c_sub=_preview_suffix("C")
 			if journey.zone_id()=="bell":
-				card("B",80,"01   齿轮车间","前排拆齿轮盾 · 汇流主轴井机巧开场减半 CD",H)
-				card("C",822,"02   悬骨回廊","抢拆发条撞锤与腐翼 · 主轴井敌方开场 3 层流血",ROSE)
+				card("B",80,"01   齿轮车间",b_sub+"  ·  主轴井机巧减半 CD",H)
+				card("C",822,"02   悬骨回廊",c_sub+"  ·  主轴井敌方流血",ROSE)
 			elif journey.zone_id()=="furnace":
-				card("B",80,"01   高压血池","沸血猎犬与哨兵齐冲 · 汇流井狂怒预热",EMBER)
-				card("C",822,"02   异端育炉","蛛皇母机产卵 · 汇流井开场敌方灼烧",ROSE)
+				card("B",80,"01   高压血池",b_sub+"  ·  汇流井狂怒预热",EMBER)
+				card("C",822,"02   异端育炉",c_sub+"  ·  汇流井敌方灼烧",ROSE)
 			else:
-				card("B",80,"01   剥壳浅滩","前排拆蟹壳 → 换壳闸盾   /   汇流井获得护膜",H)
-				card("C",822,"02   毒囊池","后排拆毒囊 → 雾囊跳足   /   汇流井释放毒液",LIME)
+				card("B",80,"01   剥壳浅滩",b_sub+"  ·  汇流井获护膜",H)
+				card("C",822,"02   毒囊池",c_sub+"  ·  汇流井释毒液",LIME)
+			var hw=str(trip.get("hunt_warning",""))
+			if hw!="":txt(hw,800,772,20,H,1)
 		elif page=="rest":
+			var f_key="F_B" if trip.path=="B" else "F_C"
+			var f_sub=_preview_suffix(f_key)
 			if journey.zone_id()=="bell":
 				card("E",80,"01   静钟室","恢复至 %d%%   /   精英战护膜 +%.1f"%[mini(100,trip.hp+25),maxf(0,(trip.hp-75)*.5)],A)
-				card("F",822,"02   共振腔","放弃治疗，再猎"+("齿轮盾卫" if trip.path=="B" else "骨翼秃鹫")+"   /   额外一波掉落",H)
+				card("F",822,"02   共振腔","放弃治疗 · "+f_sub,H)
 			elif journey.zone_id()=="furnace":
 				card("E",80,"01   冷血槽","恢复至 %d%%   /   精英战护膜 +%.1f"%[mini(100,trip.hp+25),maxf(0,(trip.hp-75)*.5)],A)
-				card("F",822,"02   二连血槽","放弃治疗，连战两波伏兵   /   额外掉落与渎神变体",EMBER)
+				card("F",822,"02   二连血槽","放弃治疗 · "+f_sub,EMBER)
 			else:
 				card("E",80,"01   止血龛","恢复至 %d%%   /   精英战护膜 +%.1f"%[mini(100,trip.hp+25),maxf(0,(trip.hp-75)*.5)],A)
-				card("F",822,"02   蜕壳巢","放弃治疗，再猎"+("清理蟹" if trip.path=="B" else "毒蟾")+"   /   额外一波掉落",H)
+				card("F",822,"02   蜕壳巢","放弃治疗 · "+f_sub,H)
 		else:
 			btn(page,318,637,964,74,"前进   /   "+journey.room_name(page)+"    ·    "+{"D":"猎场效果生效","G":"首次修复 %d 秒 · 先拆后排核心"%(3 if trip.depth==2 else 4),"H":"锁定"+journey.limb_names()[int(trip.side)]+" · Tab 切换"}[page],A)
 		if page!="start" and trip.log.size():txt("最近收获    "+trip.log[0],85,826,22,P)

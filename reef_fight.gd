@@ -110,6 +110,7 @@ var combo_links=[] # [{"group":id,"leader":idx,"members":[idx...],"cancel_uid":u
 var wave_idx=1
 var wave_total=1
 var pending_waves=[]
+var pending_wave_specs=[]
 var next_pool=-1
 var pool_interval=450
 var pool_pulses=0
@@ -443,6 +444,42 @@ func _spawn_formation(run)->Array:
 			"H":return [4]
 	return [0]
 
+func _make_enemy_from_spec(spec:Dictionary, idx:int)->Dictionary:
+	var sp=int(spec.get("species",0))
+	var fv=str(spec.get("faction_variant","wild"))
+	var u=_make_enemy(sp,idx,false,fv)
+	var s_uid=str(spec.get("uid",""))
+	if s_uid!="":u.uid=s_uid
+	u.wave=int(spec.get("wave",wave_idx))
+	u.seat=int(spec.get("seat",idx))
+	u.row=int(spec.get("row",u.row))
+	u.faction_variant=fv
+	u.contract_host=bool(spec.get("contract_host",false))
+	var s_limbs:Array=spec.get("limbs",[])
+	if not s_limbs.is_empty():
+		var lc=[]
+		for l in s_limbs:
+			lc.append(l.duplicate(true))
+		u.limbs=lc
+	var s_traits:Dictionary=spec.get("traits",{}).duplicate(true)
+	u.traits=s_traits
+	if s_traits.has("tr_iron_shell"):
+		var tier=int(s_traits["tr_iron_shell"])
+		u.shell_dr=minf(0.45,float(u.get("shell_dr",0.0))+float(ENEMY_TRAITS["tr_iron_shell"][1][clampi(tier-1,0,2)]))
+	return u
+
+func _auto_lock_hunt_uid(hunt_uid:String):
+	if hunt_uid=="":return
+	for i in targets.size():
+		if str(targets[i].get("uid",""))==hunt_uid and active(i):
+			focus=i
+			locked_host_uid=hunt_uid
+			var limbs:Array=targets[i].get("limbs",[])
+			if not limbs.is_empty():
+				locked_origin_uid=str(limbs[0].get("origin_uid",""))
+				locked_origin_socket=str(limbs[0].get("origin_socket",""))
+			return
+
 func enter(run):
 	zone=str(run.get("zone","reef"))
 	room=run.room
@@ -483,7 +520,37 @@ func enter(run):
 	creatures=_spawn_formation(run)
 	wave_idx=1
 	pending_waves.clear()
-	if zone in ["furnace","spire","chamber","endless"] and room in ["F","G"]:
+	pending_wave_specs.clear()
+	var snap_key=("F_B" if str(run.get("path",""))=="B" else "F_C") if room=="F" else room
+	var fm:Dictionary=run.get("formations",{})
+	var units_map:Dictionary=run.get("encounter_units",{})
+	var use_snap=(int(run.get("encounter_version",0))==ENCOUNTER_VERSION and fm.has(snap_key) and not units_map.is_empty())
+	var wave1_specs:Array=[]
+	if use_snap:
+		var rm_waves:Array=fm[snap_key]
+		if not rm_waves.is_empty():
+			var w1_uids:Array=rm_waves[0]
+			var w1_sp:Array=[]
+			for uid in w1_uids:
+				if units_map.has(uid):
+					var sp_d:Dictionary=units_map[uid]
+					wave1_specs.append(sp_d)
+					w1_sp.append(int(sp_d.get("species",0)))
+			if not w1_sp.is_empty():
+				creatures=w1_sp
+			for wi in range(1,rm_waves.size()):
+				var wn_uids:Array=rm_waves[wi]
+				var wn_specs:Array=[]
+				var wn_sp:Array=[]
+				for uid in wn_uids:
+					if units_map.has(uid):
+						var sd:Dictionary=units_map[uid]
+						wn_specs.append(sd)
+						wn_sp.append(int(sd.get("species",0)))
+				if not wn_specs.is_empty():
+					pending_wave_specs.append(wn_specs)
+					pending_waves.append(wn_sp)
+	elif zone in ["furnace","spire","chamber","endless"] and room in ["F","G"]:
 		pending_waves.append([0,1,2] if room=="F" else [0,1,3,2])
 	wave_total=1+pending_waves.size()
 	if zone=="bell" or echo_mode=="bell":
@@ -561,21 +628,28 @@ func enter(run):
 	boss_shock_wind=0
 	targets.clear()
 	toughness.clear()
-	for i in creatures.size():
-		var u=_make_enemy(creatures[i],i,false)
-		targets.append(u)
-		toughness.append(u.max_shell)
-	if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
-		var tr_rng=RandomNumberGenerator.new()
-		tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
-		var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
-		var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
-		assign_enemy_traits(targets,tr_rng,max_t,per_u)
+	if not wave1_specs.is_empty():
+		for i in wave1_specs.size():
+			var u=_make_enemy_from_spec(wave1_specs[i],i)
+			targets.append(u)
+			toughness.append(u.max_shell)
+	else:
+		for i in creatures.size():
+			var u=_make_enemy(creatures[i],i,false)
+			targets.append(u)
+			toughness.append(u.max_shell)
+		if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
+			var tr_rng=RandomNumberGenerator.new()
+			tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
+			var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
+			var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
+			assign_enemy_traits(targets,tr_rng,max_t,per_u)
 	if room=="C":
 		for i in targets.size():
 			if creatures[i]==2:
 				focus=i
 				break
+	_auto_lock_hunt_uid(str(run.get("hunt_uid","")))
 	if zone=="bell" and room=="D" and run.path=="C":
 		for i in targets.size():
 			mark(i,false,3)
@@ -593,20 +667,27 @@ func _advance_wave()->bool:
 	spider_swarms.clear()
 	spider_pending_second={}
 	var nxt:Array=pending_waves.pop_front()
+	var nxt_specs:Array=pending_wave_specs.pop_front() if not pending_wave_specs.is_empty() else []
 	wave_idx+=1
 	creatures=nxt.duplicate()
 	targets.clear()
 	toughness.clear()
-	for i in creatures.size():
-		var u=_make_enemy(creatures[i],i,false)
-		targets.append(u)
-		toughness.append(u.max_shell)
-	if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
-		var tr_rng=RandomNumberGenerator.new()
-		tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
-		var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
-		var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
-		assign_enemy_traits(targets,tr_rng,max_t,per_u)
+	if not nxt_specs.is_empty():
+		for i in nxt_specs.size():
+			var u=_make_enemy_from_spec(nxt_specs[i],i)
+			targets.append(u)
+			toughness.append(u.max_shell)
+	else:
+		for i in creatures.size():
+			var u=_make_enemy(creatures[i],i,false)
+			targets.append(u)
+			toughness.append(u.max_shell)
+		if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
+			var tr_rng=RandomNumberGenerator.new()
+			tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
+			var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
+			var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
+			assign_enemy_traits(targets,tr_rng,max_t,per_u)
 	focus=0
 	announce("第 %d / %d 波增援入场！"%[wave_idx,wave_total])
 	return true

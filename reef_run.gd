@@ -13,6 +13,28 @@ const SPIRE_ROOMS={"A":"灵视门廊","B":"白骨圣廊","C":"深海菌池","D":
 const CHAMBER_ROOMS={"A":"失重门厅","B":"黄金齿廊","C":"裂变圣阶","D":"心室汇轴","E":"静默胚胎龛","F":"双波拟态庭","G":"造躯圣坛","H":"半苏醒造物主"}
 const ENDLESS_ROOMS={"A":"深渊断层","B":"变体猎场","C":"异端裂隙","D":"回响汇井","E":"余烬静室","F":"双波深渊","G":"契约精英","H":"深渊主宰"}
 const MAX_EXTRA_SAMPLES=2
+const GRAFT_WHITELIST={
+	"back_socket":[
+		{"limb_part":"back_hive","drop_part":7,"faction_variant":"brass_order","label":"修会蜂巢"},
+	],
+	"arm_socket":[
+		{"limb_part":"arm_drill","drop_part":0,"faction_variant":"brass_order","label":"修会肉钻"},
+		{"limb_part":"arm_blade","drop_part":1,"faction_variant":"heretic_lab","label":"渎神血镰"},
+		{"limb_part":"arm_shield","drop_part":2,"faction_variant":"bone_court","label":"圣庭锯盾"},
+	],
+	"gland_head_socket":[
+		{"limb_part":"gland_eye","drop_part":6,"faction_variant":"deep_abyss","label":"深海复眼"},
+		{"limb_part":"gland_venom","drop_part":9,"faction_variant":"rot_garden","label":"腐生毒囊"},
+	],
+}
+const FACTION_POOLS={
+	"reef":["brass_order","brood_hive"],
+	"bell":["brass_order","brood_hive"],
+	"furnace":["heretic_lab","rot_garden","bone_court","deep_abyss","brass_order","brood_hive"],
+	"spire":["heretic_lab","rot_garden","bone_court","deep_abyss","brass_order","brood_hive"],
+	"chamber":["brass_order","brood_hive","heretic_lab","bone_court","rot_garden","deep_abyss"],
+	"endless":["brass_order","brood_hive","heretic_lab","bone_court","rot_garden","deep_abyss"],
+}
 const FACTION_SHORT={
 	"wild":"",
 	"brass_order":"修会",
@@ -101,9 +123,513 @@ func start_room(key):
 	elif key=="A":
 		r.path=""
 		r.visited=""
+		freeze_segment(true)
 	r["attempt"]=int(r.get("attempt",0))+1
 	r.phase="fight"
 	checkpoint()
+
+func is_tutorial_segment()->bool:
+	return zone_id()=="reef" and int(r.depth)==1 and int(lab.data.get("boss_wins",0))==0
+
+func _segment_key()->String:
+	return "%d/%s/%d"%[int(r.seed),zone_id(),int(r.depth)]
+
+func ensure_segment_frozen():
+	var sk=_segment_key()
+	var fm:Dictionary=r.get("formations",{})
+	if int(r.get("encounter_version",0))==Fight.ENCOUNTER_VERSION and str(r.get("segment_key",""))==sk and not fm.is_empty():
+		return
+	freeze_segment(false)
+
+func _fixed_species_for(z:String, rm_key:String, high:bool)->Array:
+	if z in ["bell","furnace","spire","chamber","endless"]:
+		match rm_key:
+			"A":return [0,2,0] if high else [0,2]
+			"B":return [0,1,2,0] if high else [0,1,2]
+			"C":return [1,0,2,2]
+			"D":return [0,1,2,2] if high else [0,1,2]
+			"F_B":return ([0,0,1] if z=="bell" else [0,1,2])
+			"F_C":return [1,2,2]
+			"G":return [0,1,0,3,2] if (z=="bell" and high) else [0,1,3,2]
+			"H":return [4]
+	else:
+		match rm_key:
+			"A":return [0,2,0] if high else [0,2]
+			"B":return [1,0,2,0] if high else [1,0,2]
+			"C":return [0,2,2,1] if high else [0,2,2]
+			"D":return [1,0,2,0] if high else [1,0,2]
+			"F_B":return [1,1,0]
+			"F_C":return [0,2,2]
+			"G":return [1,0,3,2] if high else [1,0,3]
+			"H":return [4]
+	return [0]
+
+func _row_of(sp:int)->int:
+	return 1 if sp in [2,3] else 0
+
+func _is_wave_valid(units:Array, rm_key:String, max_grafts:int)->bool:
+	if units.is_empty():return false
+	if rm_key=="H":return units.size()==1 and int(units[0].get("species",-1))==4
+	if units.size()<2 or units.size()>5:return false
+	var front=0
+	var back=0
+	var elite=0
+	var grafts=0
+	var link_or_regen=0
+	for u in units:
+		var sp=int(u.get("species",0))
+		if sp in [0,1]:front+=1
+		else:back+=1
+		if sp==3:elite+=1
+		var limbs:Array=u.get("limbs",[])
+		for l in limbs:
+			if bool(l.get("grafted",false)):grafts+=1
+		var tr:Dictionary=u.get("traits",{})
+		if tr.has("tr_thorns_shell") and tr.has("tr_carapace_molt"):return false
+		if tr.has("tr_ward_crush") and tr.has("tr_fast_windup"):return false
+		if tr.has("tr_link_shield") or tr.has("tr_limb_regen"):link_or_regen+=1
+	if front<1:return false
+	if elite>1:return false
+	if rm_key=="G" and elite!=1:return false
+	if units.size()==5 and not ((front==2 and back==3) or (front==3 and back==2)):return false
+	if grafts>max_grafts:return false
+	if link_or_regen>1:return false
+	return true
+
+func _build_unit_spec(z:String, depth:int, rm_key:String, wave_no:int, seat:int, sp:int, fv:String="wild")->Dictionary:
+	var uid="%d/%s/%d/%s/%d/%02d"%[int(r.seed),z,depth,rm_key,wave_no,seat+1]
+	var is_boss=(rm_key=="H" and sp==4)
+	var limb_sp=int(r.get("side",4)) if is_boss else sp
+	var sock_id=Fight.socket_for(z,limb_sp)
+	var ptbl=Fight.part_table_for(z)
+	var dp=int(ptbl[clampi(limb_sp,0,ptbl.size()-1)])
+	return {
+		"uid":uid,
+		"wave":wave_no,
+		"seat":seat,
+		"species":sp,
+		"row":_row_of(sp),
+		"faction_variant":fv,
+		"is_boss":is_boss,
+		"contract_host":false,
+		"traits":{},
+		"limbs":[{
+			"origin_uid":uid,
+			"origin_socket":sock_id,
+			"socket_id":sock_id,
+			"limb_part":"%s:%d"%[z,limb_sp],
+			"drop_part":dp,
+			"species":limb_sp,
+			"host_species":sp,
+			"is_boss":is_boss,
+			"is_summon":false,
+			"faction_variant":fv,
+			"grafted":false,
+			"reward_eligible":true,
+			"broken":false,
+			"broken_tick":-1,
+			"wave":wave_no,
+			"seat":seat,
+		}],
+	}
+
+func _sample_formation(rng:RandomNumberGenerator, rm_key:String, high:bool, z:String)->Array:
+	if rm_key=="H":return [4]
+	var out:Array=[]
+	var size_n:int
+	if rm_key=="A":
+		size_n=(3 if rng.randi_range(0,1)==1 else 2) if (high or z=="endless") else 2
+	elif rm_key=="G":
+		size_n=rng.randi_range(4,5) if (high or z=="endless") else rng.randi_range(3,4)
+	else:
+		size_n=rng.randi_range(3,4) if (high or z=="endless") else 3
+	# 主题倾向：B / F_B 偏前排重甲，C / F_C 偏后排火力
+	var front_pool:Array=[1,1,0] if rm_key in ["B","F_B"] else ([0,1] if rm_key in ["A","D","G"] else [0,0,1])
+	var back_target=1
+	if rm_key=="G":
+		back_target=1 if size_n<=3 else (2 if size_n==4 else (2 if rng.randi_range(0,1)==0 else 3))
+	elif rm_key in ["C","F_C"]:
+		back_target=mini(size_n-1,2 if size_n>=3 else 1)
+	elif rm_key in ["B","F_B"]:
+		back_target=1 if size_n<=3 else rng.randi_range(1,2)
+	elif rm_key=="A":
+		back_target=1
+	else:
+		back_target=clampi(size_n/2,1,size_n-1)
+	var front_target=size_n-back_target
+	if rm_key=="G":
+		# G 房必含 1 名精英（species == 3），且辅助配额至多 1
+		out.append(3)
+		back_target-=1
+	for _f in front_target:
+		out.append(int(front_pool[rng.randi_range(0,front_pool.size()-1)]))
+	for _b in back_target:
+		out.append(2)
+	# 稳定排序：前排在前（保留原有席位直觉），精英放在后排前位
+	out.sort_custom(func(a:int, b:int)->bool:
+		var ra=0 if a in [0,1] else (1 if a==3 else 2)
+		var rb=0 if b in [0,1] else (1 if b==3 else 2)
+		return ra<rb
+	)
+	return out
+
+func _apply_graft_to_unit(u:Dictionary, graft_def:Dictionary, fv_override:String=""):
+	var limbs:Array=u.get("limbs",[])
+	if limbs.is_empty():return
+	var l:Dictionary=limbs[0]
+	var fv=fv_override if (fv_override!="" and fv_override!="wild") else str(graft_def.get("faction_variant","brass_order"))
+	l["limb_part"]=str(graft_def.get("limb_part",""))
+	l["drop_part"]=int(graft_def.get("drop_part",l.get("drop_part",0)))
+	l["faction_variant"]=fv
+	l["grafted"]=true
+	u["faction_variant"]=fv
+	u["limbs"]=[l]
+
+func _find_graft_for_part(part_id:int, sock_id:String)->Dictionary:
+	var list:Array=GRAFT_WHITELIST.get(sock_id,[])
+	for g in list:
+		if int(g.get("drop_part",-1))==part_id:
+			return g
+	return {}
+
+func _any_graft_for_part(part_id:int)->Dictionary:
+	var keys=GRAFT_WHITELIST.keys()
+	keys.sort()
+	for sk in keys:
+		var g=_find_graft_for_part(part_id,sk)
+		if not g.is_empty():
+			var out=g.duplicate()
+			out["socket_id"]=sk
+			return out
+	return {}
+
+func _ensure_species_in_room(fm:Dictionary, units_map:Dictionary, rm_key:String, sp:int, z:String, depth:int, fv:String="wild", require_part:int=-1)->String:
+	var waves:Array=fm.get(rm_key,[])
+	if waves.is_empty():return ""
+	var w1:Array=waves[0]
+	for uid in w1:
+		var u:Dictionary=units_map[uid]
+		if int(u.get("species",0))==sp and (require_part<0 or int(u.limbs[0].get("drop_part",-1))==require_part):
+			return uid
+	# 若已存在该物种且非契约猎主，但被嫁接覆盖了原生 drop_part，则优先还原为原生部位
+	var target_row=_row_of(sp)
+	var replace_idx=-1
+	if require_part>=0:
+		for i in w1.size():
+			var u:Dictionary=units_map[w1[i]]
+			if int(u.get("species",0))==sp and not bool(u.get("contract_host",false)):
+				replace_idx=i
+				break
+	# 优先替换同排且非精英、非契约猎主的席位
+	if replace_idx<0:
+		for i in w1.size():
+			var u:Dictionary=units_map[w1[i]]
+			if int(u.get("species",0))==3 or bool(u.get("contract_host",false)):continue
+			if _row_of(int(u.get("species",0)))==target_row:
+				replace_idx=i
+				break
+	if replace_idx<0:
+		for i in w1.size():
+			var u:Dictionary=units_map[w1[i]]
+			if int(u.get("species",0))==3 or bool(u.get("contract_host",false)):continue
+			if sp in [0,1] or _row_of(int(u.get("species",0)))==target_row:
+				replace_idx=i
+				break
+	if replace_idx<0:return ""
+	var old_uid:String=w1[replace_idx]
+	var old_u:Dictionary=units_map[old_uid]
+	var seat=int(old_u.get("seat",replace_idx))
+	var keep_fv=fv if fv!="wild" else str(old_u.get("faction_variant","wild"))
+	var nu=_build_unit_spec(z,depth,rm_key,1,seat,sp,keep_fv)
+	nu["traits"]=old_u.get("traits",{})
+	units_map.erase(old_uid)
+	units_map[nu.uid]=nu
+	w1[replace_idx]=nu.uid
+	waves[0]=w1
+	fm[rm_key]=waves
+	return str(nu.uid)
+
+func freeze_segment(force:bool=false):
+	var z=zone_id()
+	var depth=maxi(1,int(r.depth))
+	var high=depth>1
+	var sk=_segment_key()
+	var existing_fm:Dictionary=r.get("formations",{})
+	if not force and int(r.get("encounter_version",0))==Fight.ENCOUNTER_VERSION and str(r.get("segment_key",""))==sk and not existing_fm.is_empty():
+		return
+	var tut=is_tutorial_segment()
+	var fm:Dictionary={}
+	var units_map:Dictionary={}
+	var seg_grafts=0
+	var seg_graft_cap=0 if tut else (1 if z in ["reef","bell"] else (3 if z in ["furnace","spire"] else 12))
+	var wave_graft_cap=0 if tut else (2 if z in ["chamber","endless"] else 1)
+	var fv_pool:Array=FACTION_POOLS.get(z,["brass_order","brood_hive"])
+	var room_keys=["A","B","C","D","F_B","F_C","G","H"]
+	for rm_key in room_keys:
+		var wave_count=2 if (z in ["furnace","spire","chamber","endless"] and rm_key in ["F_B","F_C","G"]) else 1
+		var path_hint="B" if rm_key=="F_B" else ("C" if rm_key=="F_C" else "")
+		var rm_waves:Array=[]
+		for w in range(1,wave_count+1):
+			var sp_list:Array
+			if tut:
+				sp_list=_fixed_species_for(z,rm_key,high)
+			else:
+				var f_rng=RandomNumberGenerator.new()
+				f_rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,depth,rm_key,path_hint,w,"","formation")
+				sp_list=_sample_formation(f_rng,rm_key,high,z)
+			var w_units:Array=[]
+			for seat in sp_list.size():
+				var sp=int(sp_list[seat])
+				var fv="wild"
+				if not tut and rm_key!="H":
+					var v_rng=RandomNumberGenerator.new()
+					v_rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,depth,rm_key,path_hint,w,str(seat),"faction")
+					var v_chance=28 if z in ["reef","bell"] else (55 if z in ["furnace","spire"] else 85)
+					if v_rng.randi_range(1,100)<=v_chance:
+						fv=str(fv_pool[v_rng.randi_range(0,fv_pool.size()-1)])
+				w_units.append(_build_unit_spec(z,depth,rm_key,w,seat,sp,fv))
+			# 嫁接装配（遵守段/波配额与挂点白名单）
+			if not tut and rm_key!="H" and seg_grafts<seg_graft_cap:
+				var allow_here=(z in ["furnace","spire","chamber","endless"]) or (z in ["reef","bell"] and (high or rm_key in ["F_B","F_C","G"]))
+				if allow_here:
+					# 切片 3A：加压肉渠 B/F_B 若含巨蟹，优先给首只巨蟹装修会蜂巢
+					if z=="reef" and high and rm_key in ["B","F_B","G"]:
+						for wu in w_units:
+							if int(wu.species)==1 and seg_grafts<seg_graft_cap:
+								_apply_graft_to_unit(wu,GRAFT_WHITELIST["back_socket"][0],"brass_order")
+								seg_grafts+=1
+								break
+					else:
+						var g_rng=RandomNumberGenerator.new()
+						g_rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,depth,rm_key,path_hint,w,"","graft")
+						var wave_grafts=0
+						var want_graft=1 if (z in ["chamber","endless"] or rm_key in ["B","C","G"]) else (1 if g_rng.randi_range(1,100)<=55 else 0)
+						if z in ["chamber","endless"] and g_rng.randi_range(1,100)<=35:
+							want_graft=2
+						for wu in w_units:
+							if wave_grafts>=want_graft or wave_grafts>=wave_graft_cap or seg_grafts>=seg_graft_cap:break
+							var sk_id=str(wu.limbs[0].get("socket_id",""))
+							var opts:Array=GRAFT_WHITELIST.get(sk_id,[])
+							if opts.is_empty():continue
+							var chosen:Dictionary=opts[g_rng.randi_range(0,opts.size()-1)]
+							_apply_graft_to_unit(wu,chosen)
+							wave_grafts+=1
+							seg_grafts+=1
+			# 特性分配（使用派生种子，消除第 2 波常量种子 42）
+			if not tut and (z in ["spire","chamber","endless"] or (z=="furnace" and high)):
+				var t_rng=RandomNumberGenerator.new()
+				t_rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,depth,rm_key,path_hint,w,"","traits")
+				var max_t=3 if (z=="endless" or (z in ["spire","chamber"] and high)) else (2 if z in ["spire","chamber"] else 1)
+				var per_u=mini(3,1+int(depth/2)) if z=="endless" else (2 if (z in ["spire","chamber"] and (high or rm_key in ["G","H"])) else 1)
+				Fight.assign_enemy_traits(w_units,t_rng,max_t,per_u)
+			# 合法性校验，违背时回退至安全模板
+			if not _is_wave_valid(w_units,rm_key,wave_graft_cap):
+				w_units.clear()
+				var fb=_fixed_species_for(z,rm_key,high)
+				for seat in fb.size():
+					w_units.append(_build_unit_spec(z,depth,rm_key,w,seat,int(fb[seat]),"wild"))
+			var uid_list:Array=[]
+			for wu in w_units:
+				units_map[wu.uid]=wu
+				uid_list.append(wu.uid)
+			rm_waves.append(uid_list)
+		fm[rm_key]=rm_waves
+	# === 三类追猎与契约 100% 可达性保障（10 号 §1.1） ===
+	var hunt_branch=""
+	var hunt_uid=""
+	var hunt_rooms:Array=[]
+	var hunt_warning=""
+	# 1. 无尽追猎契约宿主保障
+	if z=="endless" and lab.contract_active():
+		var c:Dictionary=lab.data.get("hunt_contract",{})
+		var c_part=int(c.get("part",-1))
+		var c_fv=str(c.get("faction","bone_court"))
+		if c_part>=0 and fm.has("G") and not (fm["G"] as Array).is_empty():
+			var gw1:Array=fm["G"][0]
+			var host_uid=""
+			for uid in gw1:
+				var u:Dictionary=units_map[uid]
+				if int(u.limbs[0].get("drop_part",-1))==c_part:
+					u["contract_host"]=true
+					u["faction_variant"]=c_fv
+					u.limbs[0]["faction_variant"]=c_fv
+					host_uid=uid
+					break
+			if host_uid=="":
+				var g_info=_any_graft_for_part(c_part)
+				var chosen_uid=""
+				for uid in gw1:
+					var u:Dictionary=units_map[uid]
+					if int(u.species)==3:
+						chosen_uid=uid
+						break
+				if chosen_uid=="":chosen_uid=str(gw1[0])
+				var cu:Dictionary=units_map[chosen_uid]
+				cu["contract_host"]=true
+				if not g_info.is_empty():
+					_apply_graft_to_unit(cu,g_info,c_fv)
+				else:
+					cu["faction_variant"]=c_fv
+					cu.limbs[0]["drop_part"]=c_part
+					cu.limbs[0]["faction_variant"]=c_fv
+					cu.limbs[0]["grafted"]=true
+				host_uid=chosen_uid
+			if hunt_uid=="":hunt_uid=host_uid
+			if "G" not in hunt_rooms:hunt_rooms.append("G")
+	# 2. 器官追猎（优先级高于普通登记 r.goal）
+	var hunt_part=int(lab.data.get("hunt",-1))
+	var ptbl=Fight.part_table_for(z)
+	if hunt_part>=0:
+		var match_sp:Array=[]
+		for sp_i in range(4):
+			if int(ptbl[sp_i])==hunt_part:match_sp.append(sp_i)
+		var boss_has=(int(ptbl[4])==hunt_part or int(ptbl[5])==hunt_part)
+		if not match_sp.is_empty():
+			var sp_t=int(match_sp[0])
+			if sp_t==3:
+				hunt_uid=_ensure_species_in_room(fm,units_map,"G",3,z,depth,"wild",hunt_part)
+				if "G" not in hunt_rooms:hunt_rooms.append("G")
+				hunt_branch="BC"
+			else:
+				var in_b=false
+				var in_c=false
+				for uid in fm["B"][0]:
+					if int(units_map[uid].limbs[0].get("drop_part",-1))==hunt_part:
+						in_b=true
+						if hunt_uid=="":hunt_uid=uid
+				for uid in fm["C"][0]:
+					if int(units_map[uid].limbs[0].get("drop_part",-1))==hunt_part:
+						in_c=true
+						if hunt_uid=="":hunt_uid=uid
+				if not in_b and not in_c:
+					var put_rm="B" if _row_of(sp_t)==0 else "C"
+					var ensured_uid=_ensure_species_in_room(fm,units_map,put_rm,sp_t,z,depth,"wild",hunt_part)
+					if hunt_uid=="":hunt_uid=ensured_uid
+					if put_rm=="B":in_b=true
+					else:in_c=true
+				if in_b:
+					hunt_rooms.append("B")
+					_ensure_species_in_room(fm,units_map,"F_B",sp_t,z,depth,"wild",hunt_part)
+					hunt_rooms.append("F_B")
+				if in_c:
+					hunt_rooms.append("C")
+					_ensure_species_in_room(fm,units_map,"F_C",sp_t,z,depth,"wild",hunt_part)
+					hunt_rooms.append("F_C")
+				hunt_branch=("BC" if (in_b and in_c) else ("B" if in_b else "C"))
+		elif boss_has:
+			if "H" not in hunt_rooms:hunt_rooms.append("H")
+			hunt_branch="BC"
+			if not (fm["H"][0] as Array).is_empty() and hunt_uid=="":
+				hunt_uid=str(fm["H"][0][0])
+	# 3. 普通登记目标 r.goal（与器官追猎冲突时让位于器官追猎并提示）
+	var goal_sp=int(r.get("goal",-1))
+	if goal_sp in [1,2,3]:
+		var goal_part=int(ptbl[clampi(goal_sp,0,ptbl.size()-1)])
+		if hunt_part>=0 and goal_part!=hunt_part:
+			hunt_warning="已优先保障器官追猎 · 登记目标未强制保障"
+		elif hunt_part<0:
+			if goal_sp==3:
+				hunt_uid=_ensure_species_in_room(fm,units_map,"G",3,z,depth)
+				if "G" not in hunt_rooms:hunt_rooms.append("G")
+				hunt_branch="BC"
+			else:
+				var gb=false
+				var gc=false
+				for uid in fm["B"][0]:
+					if int(units_map[uid].species)==goal_sp:
+						gb=true
+						if hunt_uid=="":hunt_uid=uid
+				for uid in fm["C"][0]:
+					if int(units_map[uid].species)==goal_sp:
+						gc=true
+						if hunt_uid=="":hunt_uid=uid
+				if not gb and not gc:
+					var g_rm="B" if _row_of(goal_sp)==0 else "C"
+					hunt_uid=_ensure_species_in_room(fm,units_map,g_rm,goal_sp,z,depth)
+					if g_rm=="B":gb=true
+					else:gc=true
+				if gb:
+					if "B" not in hunt_rooms:hunt_rooms.append("B")
+					_ensure_species_in_room(fm,units_map,"F_B",goal_sp,z,depth)
+					if "F_B" not in hunt_rooms:hunt_rooms.append("F_B")
+				if gc:
+					if "C" not in hunt_rooms:hunt_rooms.append("C")
+					_ensure_species_in_room(fm,units_map,"F_C",goal_sp,z,depth)
+					if "F_C" not in hunt_rooms:hunt_rooms.append("F_C")
+				hunt_branch=("BC" if (gb and gc) else ("B" if gb else "C"))
+	r["encounter_version"]=Fight.ENCOUNTER_VERSION
+	r["segment_key"]=sk
+	r["tutorial_segment"]=tut
+	r["formations"]=fm
+	r["encounter_units"]=units_map
+	r["hunt_branch"]=hunt_branch
+	r["hunt_uid"]=hunt_uid
+	r["hunt_rooms"]=hunt_rooms
+	r["hunt_warning"]=hunt_warning
+
+func room_preview(rm_key:String)->Dictionary:
+	ensure_segment_frozen()
+	var fm:Dictionary=r.get("formations",{})
+	var units_map:Dictionary=r.get("encounter_units",{})
+	var waves:Array=fm.get(rm_key,[])
+	var enemies:Array=[]
+	var grafts:Array=[]
+	var risks:Array=[]
+	var sp_names=species_names()
+	var seen_risk={}
+	for w in waves:
+		for uid in w:
+			if not units_map.has(uid):continue
+			var u:Dictionary=units_map[uid]
+			var sp=int(u.get("species",0))
+			var sn=str(sp_names[clampi(sp,0,sp_names.size()-1)])
+			enemies.append(sn)
+			for l in u.get("limbs",[]):
+				if bool(l.get("grafted",false)):
+					var fv_s=str(FACTION_SHORT.get(str(l.get("faction_variant","")),""))
+					grafts.append(fv_s+str(l.get("limb_part","")))
+			for tid in u.get("traits",{}).keys():
+				if not seen_risk.has(tid) and Fight.ENEMY_TRAITS.has(tid):
+					seen_risk[tid]=true
+					risks.append(str(Fight.ENEMY_TRAITS[tid][0]))
+	var hunt_rooms:Array=r.get("hunt_rooms",[])
+	var has_hunt=rm_key in hunt_rooms
+	var misses_hunt=false
+	if rm_key=="B" and ("C" in hunt_rooms) and not has_hunt:misses_hunt=true
+	elif rm_key=="C" and ("B" in hunt_rooms) and not has_hunt:misses_hunt=true
+	elif rm_key=="F_B" and ("F_C" in hunt_rooms) and not has_hunt:misses_hunt=true
+	elif rm_key=="F_C" and ("F_B" in hunt_rooms) and not has_hunt:misses_hunt=true
+	var summary=" · ".join(enemies.slice(0,4))
+	if waves.size()>1:summary="%d波 %s"%[waves.size(),summary]
+	if not grafts.is_empty():summary+="  [嫁接]"
+	return {
+		"enemies":enemies,
+		"grafts":grafts,
+		"risks":risks,
+		"waves":waves.size(),
+		"has_hunt":has_hunt,
+		"misses_hunt":misses_hunt,
+		"summary":summary,
+	}
+
+func recommended_branch(page_key:String, route_mode:int, hp_val:int, has_tentacle:bool)->String:
+	ensure_segment_frozen()
+	if page_key=="fork":
+		if route_mode==2:
+			var hb=str(r.get("hunt_branch",""))
+			if hb=="B":return "B"
+			if hb=="C":return "C"
+			if int(r.get("goal",-1))==2:return "C"
+			if int(r.get("goal",-1))==1:return "B"
+		return "C" if has_tentacle else "B"
+	if page_key=="rest":
+		var f_key="F_B" if str(r.get("path",""))=="B" else "F_C"
+		var fp=room_preview(f_key)
+		if route_mode==2 and bool(fp.get("has_hunt",false)) and hp_val>=50:
+			return "F"
+		return "E"
+	if page_key=="bell":return "deeper"
+	return page_key
 
 func _complete_rate(species:int, broken:bool)->int:
 	var elite=species==3
