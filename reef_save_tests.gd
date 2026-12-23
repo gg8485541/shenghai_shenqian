@@ -28,6 +28,10 @@ func _init():
 	reload_store()
 	check(lab.wear_work(0) and lab.combat_effects()[0].branch=="return_rend","branch one")
 	check(lab.wear_work(1) and lab.combat_effects()[0].branch=="pierce_burn_3","branch two")
+	check(lab.circuit_parts()==[0,-1,-1,-1,-1,-1],"no fake fire fallback")
+	for p in [2,4,6,7,8]:
+		lab.equip(lab.add_organ(p))
+	check(lab.circuit_parts()==[0,2,4,6,7,8],"equipped real 6-slot build")
 	for room in ["A","C","D","E","H"]:
 		run.start_room(room)
 		reload_store()

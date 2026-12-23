@@ -151,6 +151,24 @@ func run_action(code):
 		lab.equip_gene_seed(code.substr(5))
 	elif code.begins_with("heart_"):
 		lab.equip_heart(code)
+	elif code.begins_with("press_"):
+		var p:int=int(str(code).substr(6))
+		lab.set_dive_pressure(p)
+		notice=lab.message
+	elif code.begins_with("craft_bp_"):
+		var bpid:int=int(str(code).substr(9))
+		if lab.craft_blueprint(bpid)>=0:
+			pick=int(lab.data.organs.back().uid)
+		notice=lab.message
+	elif code.begins_with("skel_"):
+		var sk:String=str(code).substr(5)
+		if lab.switch_skeleton(sk):
+			notice=lab.message
+		elif lab.skeleton_preview_allowed(sk):
+			lab.switch_skeleton(sk,true)
+			notice="试穿体架："+str(LabStore.Registry.SKELETON_NAMES.get(sk,sk))+"（首通肉渠后可保存）"
+		else:
+			notice=lab.message
 	elif code=="sview_seeds":
 		seed_view="seeds"
 		seed_page=0
@@ -447,7 +465,7 @@ func display_parts():
 	var equipped=lab.preset_parts()
 	if tab=="bag" and Rect2(1133,661,379,57).has_point(mouse) and not selected().is_empty():
 		var part=int(selected().part)
-		equipped[LabStore.SLOT_OF[part]]=part
+		equipped[LabStore.part_slot(part)]=part
 	return equipped
 
 func draw_body_panel():
@@ -467,11 +485,11 @@ func draw_body_panel():
 	var hovering=tab=="bag" and Rect2(1133,661,379,57).has_point(mouse) and not selected().is_empty()
 	if hovering:
 		var part=int(selected().part)
-		var slot=LabStore.SLOT_OF[part]
+		var slot=LabStore.part_slot(part)
 		effects[slot]=lab.organ_effects(selected(),slot)
 	for s in effects.keys():
 		if effects[s].part!=shown_parts[s]:effects.erase(s)
-	var pose={"mirror":true,"gene_seeds":try_seeds if tab=="try" else lab.data.get("gene_seeds",{})}
+	var pose={"mirror":true,"skeleton":lab.current_skeleton(),"gene_seeds":try_seeds if tab=="try" else lab.data.get("gene_seeds",{})}
 	if tab=="try":
 		pose["lineage"]=try_lineage
 		pose["body"]=try_body
@@ -507,14 +525,14 @@ func draw_body_panel():
 		elif part in [0,2]:specimen(0 if part==0 else 1,p,73)
 		elif part==6:specimen(3,p,65)
 		elif part==-1 and s==5:specimen(5,p,65)
-		elif part in [1,4,5,7,8,9]:diver.icon(self,part,p,64)
+		elif part>=0 and diver.has_piece(part):diver.icon(self,part,p,64)
 		elif part==-1 and s==0:diver.icon(self,"claw",p,65)
 		else:write("触" if part==3 else "◇",p.x,p.y+12,33,GOLD,1,true)
 		_panel(p.x-86,p.y+38,172,55,TEAL if hover else Color("413021"),Color("1d1813fa"),G,6)
 		var badge="补位" if circuit_preview and borrowed else "预览" if borrowed else "+%d"%lab.data.sockets[s]
 		write(LabStore.SLOTS[s]+"  "+badge,p.x,p.y+60,18,GOLD,1)
 		var custom_nm=str(effects[s].get("custom_name","")) if effects.has(s) else ""
-		var name_text=custom_nm if custom_nm!="" else (LabStore.NAMES[part] if part>=0 else ("初始短钳" if s==0 else "空槽"))
+		var name_text=custom_nm if custom_nm!="" else (LabStore.part_name(part) if part>=0 else ("初始短钳" if s==0 else "空槽"))
 		if hover and uid>=0 and tab!="try":name_text="点击卸下"
 		write(name_text,p.x,p.y+83,18,P,1)
 	# 10 号 §3.2：工坊手术台显性引擎共鸣徽章条（只读，最多展示 5 枚 active/near）
@@ -545,7 +563,19 @@ func draw_body_panel():
 	write("营养液  %d"%lab.data.nutrition,46,724,23,H)
 	write("胜场  %d"%lab.data.boss_wins,250,724,21,P)
 	var hunt=int(lab.data.hunt)
-	write("追猎   "+(LabStore.NAMES[hunt] if hunt>=0 else "未标记"),440,724,19,P)
+	write("追猎   "+(LabStore.part_name(hunt) if hunt>=0 else "未标记"),440,724,19,P)
+	if tab!="try":
+		var cur_sk=lab.current_skeleton()
+		var sk_btns=[["humanoid","直立"],["crawler","虫兽"],["hover","悬浮"]]
+		for si in sk_btns.size():
+			var sk_id=sk_btns[si][0]
+			var sk_lbl=sk_btns[si][1]
+			action("skel_"+sk_id,560+si*52,692,48,28,sk_lbl,cur_sk==sk_id,13)
+		var cur_z=str(lab.data.get("dive_zone","reef"))
+		if cur_z!="endless" and lab.max_pressure_for(cur_z)>=2:
+			var cur_p=int(lab.data.get("dive_pressure",1))
+			action("press_1",320,692,48,28,"常压",cur_p==1,13)
+			action("press_2",372,692,48,28,"加压",cur_p==2,13)
 	var hint="当前配装自动保存 · 点六席收藏保留方案"
 	if lab.gift_ready():hint="首胜赠礼   ·   前往蜕变领取%s免费 +3"%LabStore.SLOTS[int(lab.data.gift_slot)]
 	if hovering:hint="预览所选器官，点击试装按钮后保存"

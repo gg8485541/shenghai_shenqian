@@ -4,6 +4,7 @@ extends RefCounted
 
 const SAVE := "user://lab_save.json"
 const OrganGen := preload("res://organ_gen.gd")
+const Registry := preload("res://organ_registry.gd")
 const CULTURE_COST := 20
 const CULTURE_TUTORIAL_TARGET := 70
 const CULTURE_NORMAL_TARGET := 240
@@ -13,8 +14,8 @@ const SLOT_OF := [0, 0, 1, 1, 2, 2, 3, 4, 5, 5]
 const SLOTS := ["主臂", "副臂", "躯干", "头部", "背部", "下肢"]
 const CD := [3.5, 2.0, 4.5, 4.0, 6.0, 5.5, 4.5, 5.0, 4.0, 4.2]
 const COSTS := [2, 3, 5, 8, 12, 16, 22, 32, 44, 60]
-# 素体初始六槽：短钳起步，没有首领器官。
-const STARTER := [-1, -1, 4, 6, 7, -1]
+# 素体初始六槽：仅主臂自带素体短钳，其余五槽为空。
+const STARTER := [-1, -1, -1, -1, -1, -1]
 const RARITY := ["white", "blue", "purple"]
 const RARITY_NAME := {"white": "素白", "blue": "精工蓝", "purple": "畸变紫"}
 const TRAITS := {
@@ -107,9 +108,9 @@ static func fresh() -> Dictionary:
 		var slots := {}
 		for s in 6:
 			slots[str(s)] = ""
-		presets.append({"name": "原身体" if n == 0 else "试装", "slots": slots})
+		presets.append({"name": "原身体" if n == 0 else "试装", "slots": slots, "slot_settings": {}})
 	return {
-		"version": 1, "reef": {}, "genes": {}, "research": {}, "deep_clear": false,
+		"version": 2, "reef": {}, "genes": {}, "research": {}, "deep_clear": false,
 		"bell_unlocked": false, "bell_wins": 0, "bell_deep_clear": false,
 		"furnace_unlocked": false, "furnace_wins": 0, "furnace_deep_clear": false,
 		"spire_unlocked": false, "spire_wins": 0, "spire_deep_clear": false,
@@ -117,6 +118,17 @@ static func fresh() -> Dictionary:
 		"endless_unlocked": false, "endless_wins": 0, "endless_best": 0,
 		"hunt_contract": {}, "contract_serial": 0,
 		"dive_zone": "reef",
+		"dive_pressure": 1,
+		"skeleton": "humanoid",
+		"stance": "default",
+		"links": {},
+		"auto_policy": {"reserve_nutrient": false, "keep_burn_for_boiler": false, "boost_slot": -1},
+		"unlocked_skeletons": ["humanoid"],
+		"registered_organs": {},
+		"catalysts": {},
+		"unlocked_blueprints": [],
+		"claimed_research": [],
+		"unlocked_pressures": {"reef": 1, "bell": 0, "furnace": 0, "spire": 0, "chamber": 0},
 		"gallery": [], "next_uid": 1, "nutrition": 0, "organs": [], "samples": {},
 		"cultures": [], "culture_history": [], "culture_events": [], "culture_serial": 0, "culture_tutorial_used": false,
 		"sockets": [0, 0, 0, 0, 0, 0], "spent": [0, 0, 0, 0, 0, 0],
@@ -130,6 +142,258 @@ static func fresh() -> Dictionary:
 		"heart": "heart_embryo",
 		"break_pref": "smart",
 	}
+
+static func part_name(part: int) -> String:
+	return Registry.name_of(part)
+
+static func part_short(part: int) -> String:
+	return Registry.short_of(part)
+
+static func part_slot(part: int) -> int:
+	return Registry.slot_of(part)
+
+static func part_key(part: int) -> String:
+	return Registry.key_of(part)
+
+static func part_cd(part: int) -> float:
+	return Registry.cd_of(part)
+
+func current_skeleton() -> String:
+	var sk := str(data.get("skeleton", "humanoid"))
+	return sk if sk in Registry.SKELETONS else "humanoid"
+
+func insect_genes_registered() -> int:
+	var seen := {}
+	for k in data.get("genes", {}).keys():
+		var ks := str(k)
+		if ks in ["0", "1", "bell_2", "furnace_2"]:
+			seen[ks] = true
+	for oid in data.get("registered_organs", {}).keys():
+		var pid := int(oid)
+		if Registry.race_of(pid) == "insect":
+			seen["id_%d" % pid] = true
+	return seen.size()
+
+func skeleton_preview_allowed(skel: String) -> bool:
+	if skel == "humanoid":
+		return true
+	if skeleton_unlocked(skel):
+		return true
+	if skel == "crawler":
+		return insect_genes_registered() >= 2
+	return false
+
+func skeleton_unlocked(skel: String) -> bool:
+	if skel == "humanoid":
+		return true
+	var list: Array = data.get("unlocked_skeletons", ["humanoid"])
+	if skel in list:
+		return true
+	if skel == "crawler" and int(data.get("boss_wins", 0)) > 0 and insect_genes_registered() >= 2:
+		return true
+	if skel == "hover" and bool(data.get("spire_unlocked", false)):
+		return true
+	return false
+
+func register_organ_gene(part_id: int):
+	if not Registry.has_id(part_id):
+		return
+	if not data.has("registered_organs") or not (data.registered_organs is Dictionary):
+		data["registered_organs"] = {}
+	data.registered_organs[str(part_id)] = true
+
+func is_organ_registered(part_id: int) -> bool:
+	var reg: Dictionary = data.get("registered_organs", {})
+	if reg.has(str(part_id)):
+		return true
+	# 兼容旧档 genes 键映射
+	var legacy_map := {1: "0", 59: "1", 9: "2", 3: "3", 22: "bell_0", 11: "bell_1", 24: "bell_2", 4: "bell_3"}
+	if legacy_map.has(part_id) and data.get("genes", {}).has(str(legacy_map[part_id])):
+		return true
+	# 若仓库已持有该实物也视为已登记
+	for o in data.get("organs", []):
+		if int(o.part) == part_id:
+			return true
+	return false
+
+func catalyst_count(cid: String) -> int:
+	return int(data.get("catalysts", {}).get(cid, 0))
+
+func add_catalyst(cid: String, amount: int):
+	if amount <= 0 or not Registry.CATALYSTS.has(cid):
+		return
+	if not data.has("catalysts") or not (data.catalysts is Dictionary):
+		data["catalysts"] = {}
+	data.catalysts[cid] = int(data.catalysts.get(cid, 0)) + amount
+
+func grant_segment_catalysts(zone: String, depth: int = 1) -> Dictionary:
+	var total := 2 if depth <= 1 else (3 if depth == 2 else (4 if depth == 3 else 5))
+	var pool_map := {
+		"reef": ["blood_crystal", "rot_gland"],
+		"bell": ["ember_slag"],
+		"furnace": ["blood_crystal", "ember_slag"],
+		"spire": ["frost_core", "rot_gland"],
+		"chamber": ["ichor_gold"],
+	}
+	var pool: Array = pool_map.get(zone, ["blood_crystal"])
+	var granted := {}
+	for i in total:
+		var cid := str(pool[i % pool.size()])
+		add_catalyst(cid, 1)
+		granted[cid] = int(granted.get(cid, 0)) + 1
+	return granted
+
+func max_pressure_for(zone: String) -> int:
+	var up: Dictionary = data.get("unlocked_pressures", {})
+	var base: int = int(up.get(zone, 1 if zone == "reef" else 0))
+	if zone == "reef" and int(data.get("boss_wins", 0)) > 0:
+		base = maxi(base, 2)
+	elif zone == "bell" and int(data.get("bell_wins", 0)) > 0:
+		base = maxi(base, 2)
+	elif zone == "furnace" and int(data.get("furnace_wins", 0)) > 0:
+		base = maxi(base, 2)
+	elif zone == "spire" and int(data.get("spire_wins", 0)) > 0:
+		base = maxi(base, 2)
+	elif zone == "chamber" and int(data.get("chamber_wins", 0)) > 0:
+		base = maxi(base, 2)
+	return maxi(1, base)
+
+func set_dive_pressure(p: int) -> bool:
+	var z := str(data.get("dive_zone", "reef"))
+	var mx := max_pressure_for(z)
+	if p < 1 or p > mx:
+		message = "尚未解锁该章此档压强（需先通关当前章常压）"
+		return false
+	data["dive_pressure"] = p
+	message = "已切换压强：" + ("常压 Ⅰ" if p == 1 else "加压 Ⅱ")
+	save()
+	return true
+
+func recraft_research(part_id: int) -> int:
+	if part_id not in data.get("claimed_research", []):
+		message = "尚未完成该章节研究，无法复造"
+		return -1
+	var d := Registry.get_def(part_id)
+	var ch := str(d.get("source", {}).get("chapter", "reef"))
+	var cat_map := {"reef": ["blood_crystal", "rot_gland"], "bell": ["ember_slag"], "furnace": ["blood_crystal", "ember_slag"], "spire": ["frost_core", "rot_gland"], "chamber": ["ichor_gold"]}
+	var allowed: Array = cat_map.get(ch, ["blood_crystal"])
+	var total_avail := 0
+	for cid in allowed:
+		total_avail += catalyst_count(str(cid))
+	if total_avail < 2:
+		message = "该章普通触媒不足（需要共 2 份）"
+		return -1
+	var rem := 2
+	for cid in allowed:
+		var take := mini(rem, catalyst_count(str(cid)))
+		if take > 0:
+			data.catalysts[str(cid)] = catalyst_count(str(cid)) - take
+			rem -= take
+		if rem <= 0:
+			break
+	var uid := add_organ(part_id, "white", "", "research")
+	message = "研究复造完成：" + Registry.name_of(part_id)
+	save()
+	return uid
+
+func chapter_cleared(chapter: String) -> bool:
+	match chapter:
+		"reef": return int(data.get("boss_wins", 0)) > 0
+		"bell": return int(data.get("bell_wins", 0)) > 0
+		"furnace": return int(data.get("furnace_wins", 0)) > 0
+		"spire": return int(data.get("spire_wins", 0)) > 0
+		"chamber": return int(data.get("chamber_wins", 0)) > 0
+	return false
+
+func can_craft_blueprint(part_id: int) -> Dictionary:
+	if not Registry.BLUEPRINTS.has(part_id):
+		return {"ok": false, "reason": "未知固定蓝图"}
+	if not Registry.is_enabled(part_id):
+		return {"ok": false, "reason": "该蓝图将在后续批次开放"}
+	var bp: Dictionary = Registry.BLUEPRINTS[part_id]
+	if not chapter_cleared(str(bp.chapter)):
+		return {"ok": false, "reason": "需先通关对应章节常压"}
+	for req_id in bp.requires_ids:
+		if not is_organ_registered(int(req_id)):
+			return {"ok": false, "reason": "缺少行为登记：" + Registry.name_of(int(req_id))}
+	for cid in bp.catalysts:
+		var need := int(bp.catalysts[cid])
+		if catalyst_count(str(cid)) < need:
+			var cname := str(Registry.CATALYSTS.get(str(cid), {}).get("name", cid))
+			return {"ok": false, "reason": "触媒不足：%s %d/%d" % [cname, catalyst_count(str(cid)), need]}
+	return {"ok": true, "reason": ""}
+
+func craft_blueprint(part_id: int) -> int:
+	var check := can_craft_blueprint(part_id)
+	if not bool(check.ok):
+		message = str(check.reason)
+		return -1
+	var bp: Dictionary = Registry.BLUEPRINTS[part_id]
+	for cid in bp.catalysts:
+		data.catalysts[str(cid)] = catalyst_count(str(cid)) - int(bp.catalysts[cid])
+	if not data.has("unlocked_blueprints") or not (data.unlocked_blueprints is Array):
+		data["unlocked_blueprints"] = []
+	if part_id not in data.unlocked_blueprints:
+		data.unlocked_blueprints.append(part_id)
+	var uid := add_organ(part_id, "white", "", "blueprint")
+	register_organ_gene(part_id)
+	message = "蓝图合成完成：" + Registry.name_of(part_id)
+	save()
+	return uid
+
+func check_research_rewards() -> Array:
+	if not data.has("claimed_research") or not (data.claimed_research is Array):
+		data["claimed_research"] = []
+	var rules := [
+		{"id": 46, "chapter": "reef", "reqs": [59, 1]},
+		{"id": 52, "chapter": "reef", "reqs": [3]},
+		{"id": 47, "chapter": "bell", "reqs": [4]},
+		{"id": 33, "chapter": "bell", "reqs": [24, 7]},
+	]
+	var newly_claimed := []
+	for r in rules:
+		var pid := int(r.id)
+		if not Registry.is_enabled(pid) or pid in data.claimed_research:
+			continue
+		if not chapter_cleared(str(r.chapter)):
+			continue
+		var all_ok := true
+		for req_id in r.reqs:
+			if not is_organ_registered(int(req_id)):
+				all_ok = false
+				break
+		if all_ok:
+			data.claimed_research.append(pid)
+			add_organ(pid, "white", "", "research")
+			register_organ_gene(pid)
+			newly_claimed.append(pid)
+	if not newly_claimed.is_empty():
+		save()
+	return newly_claimed
+
+func switch_skeleton(skel: String, force := false) -> bool:
+	if skel not in Registry.SKELETONS:
+		return false
+	if not force and not skeleton_unlocked(skel):
+		message = "尚未解锁体架：" + str(Registry.SKELETON_NAMES.get(skel, skel))
+		return false
+	data["skeleton"] = skel
+	message = "已切换体架：" + str(Registry.SKELETON_NAMES.get(skel, skel)) + "（保留全部配装与配置）"
+	save()
+	return true
+
+func gallery_using_uid(uid: int) -> Array:
+	var out := []
+	for idx in data.gallery.size():
+		var body = data.gallery[idx]
+		if body == null or not (body is Dictionary):
+			continue
+		var slots = body.get("slots", {})
+		for ref in slots.values():
+			if str(ref) != "" and int(ref) == uid:
+				out.append(idx)
+				break
+	return out
 
 func break_pref() -> String:
 	var p := str(data.get("break_pref", "smart"))
@@ -149,14 +413,24 @@ func load_save():
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return
-	var parsed = JSON.parse_string(f.get_as_text())
+	var raw_text := f.get_as_text()
 	f.close()
+	var parsed = JSON.parse_string(raw_text)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
+	var old_ver := int(parsed.get("version", 1))
+	if old_ver < 2:
+		var bak_path := path + ".v1.bak"
+		if not FileAccess.file_exists(bak_path):
+			var bf := FileAccess.open(bak_path, FileAccess.WRITE)
+			if bf != null:
+				bf.store_string(raw_text)
+				bf.close()
 	var base := fresh()
 	for key in base:
 		if parsed.has(key):
 			base[key] = parsed[key]
+	base["version"] = 2
 	# JSON 读回的数字是浮点，统一还原成整数。
 	for key in ["next_uid", "nutrition", "active_preset", "hunt", "boss_wins", "boss_fights", "bell_wins", "furnace_wins", "spire_wins", "chamber_wins", "endless_wins", "endless_best", "gift_slot", "expedition_serial", "culture_serial"]:
 		base[key] = int(base[key])
@@ -206,34 +480,135 @@ func load_save():
 	for key in base.samples:
 		samples[str(key)] = int(base.samples[key])
 	base.samples = samples
+	if str(base.get("skeleton", "humanoid")) not in Registry.SKELETONS:
+		base["skeleton"] = "humanoid"
+	if not (base.get("links") is Dictionary):
+		base["links"] = {}
+	if not (base.get("auto_policy") is Dictionary):
+		base["auto_policy"] = {"reserve_nutrient": false, "keep_burn_for_boiler": false, "boost_slot": -1}
+	else:
+		base["auto_policy"]["boost_slot"] = int(base["auto_policy"].get("boost_slot", -1))
+	if not (base.get("unlocked_skeletons") is Array) or base.unlocked_skeletons.is_empty():
+		base["unlocked_skeletons"] = ["humanoid"]
+	if "humanoid" not in base.unlocked_skeletons:
+		base.unlocked_skeletons.append("humanoid")
+	if not (base.get("catalysts") is Dictionary):
+		base["catalysts"] = {}
+	else:
+		var cats := {}
+		for ck in base.catalysts:
+			cats[str(ck)] = int(base.catalysts[ck])
+		base["catalysts"] = cats
+	if not (base.get("unlocked_pressures") is Dictionary):
+		base["unlocked_pressures"] = {"reef": 1, "bell": 0, "furnace": 0, "spire": 0, "chamber": 0}
+	var up: Dictionary = base["unlocked_pressures"]
+	up["reef"] = maxi(int(up.get("reef", 1)), 2 if int(base.boss_wins) > 0 else 1)
+	if bool(base.bell_unlocked):
+		up["bell"] = maxi(int(up.get("bell", 0)), 2 if int(base.bell_wins) > 0 else 1)
+	if bool(base.furnace_unlocked):
+		up["furnace"] = maxi(int(up.get("furnace", 0)), 2 if int(base.furnace_wins) > 0 else 1)
+	if bool(base.spire_unlocked):
+		up["spire"] = maxi(int(up.get("spire", 0)), 2 if int(base.spire_wins) > 0 else 1)
+	if bool(base.chamber_unlocked):
+		up["chamber"] = maxi(int(up.get("chamber", 0)), 2 if int(base.chamber_wins) > 0 else 1)
+	for pr in base.presets:
+		if pr is Dictionary and not pr.has("slot_settings"):
+			pr["slot_settings"] = {}
 	data = base
+	# 兼容迁移老档六席作品：补齐 skeleton / stance / links / auto_policy / slot_settings
+	for idx in data.gallery.size():
+		var body = data.gallery[idx]
+		if body == null or not (body is Dictionary):
+			continue
+		if not body.has("skeleton") or str(body.skeleton) not in Registry.SKELETONS:
+			body["skeleton"] = "humanoid"
+		if not body.has("stance"):
+			body["stance"] = "default"
+		if not body.has("links") or not (body.links is Dictionary):
+			body["links"] = {}
+		if not body.has("auto_policy") or not (body.auto_policy is Dictionary):
+			body["auto_policy"] = {"reserve_nutrient": false, "keep_burn_for_boiler": false, "boost_slot": -1}
+		else:
+			body["auto_policy"]["boost_slot"] = int(body["auto_policy"].get("boost_slot", -1))
+		if not body.has("slot_settings") or not (body.slot_settings is Dictionary):
+			var ss := {}
+			var old_settings = body.get("settings", {})
+			var gslots = body.get("slots", {})
+			for s in 6:
+				var ref := str(gslots.get(str(s), ""))
+				if ref != "" and old_settings is Dictionary and old_settings.has(ref):
+					var pair = old_settings[ref]
+					if pair is Array and pair.size() >= 2:
+						ss[str(s)] = {"choices": pair[0].duplicate(true) if pair[0] is Dictionary else {}, "active_instinct": str(pair[1])}
+			body["slot_settings"] = ss
 	if not parsed.has("gallery"):
 		for index in 2:
 			for s in 6:
 				if slot_uid(index,s)>=0:
 					collect_work(index,index,false)
 					break
+	if old_ver < 2 and persistent:
+		save()
 
 func save():
 	if not persistent:
 		return
-	var f := FileAccess.open(path, FileAccess.WRITE)
+	var payload := JSON.stringify(data, "\t")
+	var tmp_path := path + ".tmp"
+	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify(data, "\t"))
+	f.store_string(payload)
 	f.close()
+	var verify := FileAccess.open(tmp_path, FileAccess.READ)
+	if verify == null:
+		return
+	var check_parsed = JSON.parse_string(verify.get_as_text())
+	verify.close()
+	if typeof(check_parsed) != TYPE_DICTIONARY:
+		return
+	var abs_tmp := ProjectSettings.globalize_path(tmp_path)
+	var wf := FileAccess.open(path, FileAccess.WRITE)
+	if wf != null:
+		wf.store_string(payload)
+		wf.close()
+	DirAccess.remove_absolute(abs_tmp)
+
+func _preset_slot_settings(preset_idx: int) -> Dictionary:
+	var pr = data.presets[preset_idx]
+	if not pr.has("slot_settings") or not (pr.slot_settings is Dictionary):
+		pr["slot_settings"] = {}
+	return pr["slot_settings"]
 
 func collect_work(index,source=-1,commit=true):
 	if source<0:source=int(data.active_preset)
 	while data.gallery.size()<6:data.gallery.append(null)
 	var body=data.presets[source].slots.duplicate(true)
+	var p_ss := _preset_slot_settings(source)
 	var settings={}
-	for ref in body.values():
-		if str(ref)=="":continue
+	var slot_settings={}
+	for s in 6:
+		var sk := str(s)
+		var ref := str(body.get(sk, ""))
+		if ref == "":
+			continue
 		var o=organ(int(ref))
 		if o.is_empty():return
-		settings[str(ref)]=[o.choices.duplicate(true),o.active_instinct]
-	data.gallery[index]={"slots":body,"settings":settings,"gene_seeds":data.gene_seeds.duplicate(true),"heart":str(data.get("heart","heart_embryo"))}
+		var sc: Dictionary = p_ss[sk].choices.duplicate(true) if (p_ss.has(sk) and p_ss[sk] is Dictionary and p_ss[sk].has("choices")) else o.choices.duplicate(true)
+		var si: String = str(p_ss[sk].active_instinct) if (p_ss.has(sk) and p_ss[sk] is Dictionary and p_ss[sk].has("active_instinct")) else str(o.active_instinct)
+		settings[ref]=[sc.duplicate(true),si]
+		slot_settings[sk]={"choices":sc.duplicate(true),"active_instinct":si}
+	data.gallery[index]={
+		"slots":body,
+		"settings":settings,
+		"slot_settings":slot_settings,
+		"skeleton":current_skeleton(),
+		"stance":str(data.get("stance","default")),
+		"links":data.get("links",{}).duplicate(true),
+		"auto_policy":data.get("auto_policy",{}).duplicate(true),
+		"gene_seeds":data.gene_seeds.duplicate(true),
+		"heart":str(data.get("heart","heart_embryo")),
+	}
 	if not commit:return
 	save()
 
@@ -243,33 +618,52 @@ func organ_display_name(o: Dictionary) -> String:
 	var custom := str(o.get("custom_name", ""))
 	if custom != "":
 		return custom
-	return NAMES[int(o.part)]
+	return Registry.name_of(int(o.part))
 
 func work_label(index):
 	if index>=data.gallery.size() or data.gallery[index]==null:return ""
 	var slots=data.gallery[index].slots
 	var labels=[]
 	for s in [0,1,2]:
-		var ref=str(slots[str(s)])
+		var ref=str(slots.get(str(s),""))
 		var o=organ(int(ref)) if ref!="" else {}
 		if o.is_empty():
 			labels.append("素体")
 		elif str(o.get("custom_name", "")) != "":
 			labels.append(str(o.custom_name))
 		else:
-			labels.append(["肉钻","血镰","锯盾","触手","锅炉","母巢"][o.part])
+			labels.append(Registry.short_of(int(o.part)))
 	return "0%d  ·  "%(index+1)+" / ".join(labels)
 
 func wear_work(index):
 	if work_label(index)=="":return false
 	var body=data.gallery[index]
-	for ref in body.settings:
-		if organ(int(ref)).is_empty():return false
-	for ref in body.settings:
-		var o=organ(int(ref))
-		o.choices=body.settings[ref][0].duplicate(true)
-		o.active_instinct=body.settings[ref][1]
-	data.presets[int(data.active_preset)].slots=body.slots.duplicate(true)
+	var gslots = body.get("slots", {})
+	for ref in gslots.values():
+		if str(ref)!="" and organ(int(ref)).is_empty():return false
+	var preset_idx := int(data.active_preset)
+	data.presets[preset_idx].slots=gslots.duplicate(true)
+	var new_ss := {}
+	if body.has("slot_settings") and body.slot_settings is Dictionary and not body.slot_settings.is_empty():
+		new_ss = body.slot_settings.duplicate(true)
+	else:
+		var old_settings = body.get("settings", {})
+		for s in 6:
+			var sk := str(s)
+			var ref := str(gslots.get(sk, ""))
+			if ref != "" and old_settings is Dictionary and old_settings.has(ref):
+				var pair = old_settings[ref]
+				if pair is Array and pair.size() >= 2:
+					new_ss[sk] = {"choices": pair[0].duplicate(true) if pair[0] is Dictionary else {}, "active_instinct": str(pair[1])}
+	data.presets[preset_idx]["slot_settings"] = new_ss
+	if body.has("skeleton") and str(body.skeleton) in Registry.SKELETONS:
+		data["skeleton"] = str(body.skeleton)
+	if body.has("stance"):
+		data["stance"] = str(body.stance)
+	if body.has("links") and body.links is Dictionary:
+		data["links"] = body.links.duplicate(true)
+	if body.has("auto_policy") and body.auto_policy is Dictionary:
+		data["auto_policy"] = body.auto_policy.duplicate(true)
 	if body.has("gene_seeds") and body.gene_seeds is Dictionary:
 		data.gene_seeds={"frame":str(body.gene_seeds.get("frame","")),"dermal":str(body.gene_seeds.get("dermal","")),"gland":str(body.gene_seeds.get("gland",""))}
 	if body.has("heart") and HEARTS.has(str(body.heart)):
@@ -286,7 +680,7 @@ func organ(uid: int) -> Dictionary:
 func add_organ(part: int, rarity := "white", trait_id := "", origin := "drop", faction_variant := "wild", relic_power := "", relic_tier := 0) -> int:
 	var uid: int = int(data.next_uid)
 	data.next_uid = uid + 1
-	data.organs.append({"uid": uid, "part": part, "rarity": rarity, "innate_trait": trait_id, "origin": origin, "species_key": PARTS[part], "faction_variant": faction_variant, "relic_power": relic_power, "relic_tier": relic_tier, "active_instinct": "", "choices": {}, "locked": origin == "drop" and data.organs.is_empty()})
+	data.organs.append({"uid": uid, "part": part, "rarity": rarity, "innate_trait": trait_id, "origin": origin, "species_key": Registry.key_of(part), "faction_variant": faction_variant, "relic_power": relic_power, "relic_tier": relic_tier, "active_instinct": "", "choices": {}, "locked": origin == "drop" and data.organs.is_empty()})
 	return uid
 
 func seed_unlocked(seed_id: String) -> bool:
@@ -388,48 +782,51 @@ func preset_parts(preset := -1) -> Array:
 	return out
 
 func circuit_parts(preset := -1) -> Array:
-	# 六槽试战只认已实装的 10 件；空槽回落到同槽的灼烧锅炉套部件。
-	var fire := [0, 2, 4, 6, 7, 8]
-	var parts := preset_parts(preset)
-	for s in 6:
-		if parts[s] < 0:
-			parts[s] = fire[s]
-	return parts
+	# 下潜真实读取当前装配，空槽保持 -1（主臂回落素体短钳，其余槽位未激活）。
+	return preset_parts(preset)
 
 # Only equipped instances carry upgrades. A trial replacement with the same
 # part number as a vacant slot must never inherit another item's properties.
 func combat_effects() -> Dictionary:
 	var out := {}
+	var preset_idx := int(data.active_preset)
+	var p_ss := _preset_slot_settings(preset_idx)
 	for slot in 6:
-		var o := organ(slot_uid(int(data.active_preset),slot))
+		var o := organ(slot_uid(preset_idx, slot))
 		if o.is_empty():continue
 		var part := int(o.part)
-		if SLOT_OF[part]!=slot:continue
-		out[slot]=organ_effects(o,slot)
+		var expected_slot := Registry.slot_of(part)
+		# 允许裂变脊柱（32）在背槽（4）装配第二把主臂（0）
+		var dual_arm_ok := (slot == 4 and expected_slot == 0 and equipped_part(preset_idx, 2) == 32)
+		if expected_slot != slot and not dual_arm_ok:continue
+		out[slot]=organ_effects(o, slot, p_ss.get(str(slot), {}))
 	return out
 
-func organ_effects(o:Dictionary,slot:int) -> Dictionary:
+func organ_effects(o:Dictionary,slot:int,slot_override:Dictionary={}) -> Dictionary:
 	var part := int(o.part)
 	var tier := int(data.sockets[slot])
+	var use_choices: Dictionary = slot_override.get("choices", o.choices) if (slot_override is Dictionary and slot_override.has("choices")) else o.choices
+	var use_instinct: String = str(slot_override.get("active_instinct", o.active_instinct)) if (slot_override is Dictionary and slot_override.has("active_instinct")) else str(o.active_instinct)
 	var branch := ""
 	if tier >= 3 and BRANCH3.has(part):
 		var options:Array=BRANCH3[part]
 		branch=options[0][0]
 		for opt in options:
-			if o.choices.get("3","")==opt[0]:branch=opt[0]
+			if use_choices.get("3","")==opt[0]:branch=opt[0]
 	var branch5 := ""
 	if tier >= 5 and BRANCH5.has(part):
 		var options5:Array=BRANCH5[part]
 		branch5=options5[0][0]
 		for opt in options5:
-			if o.choices.get("5","")==opt[0]:branch5=opt[0]
+			if use_choices.get("5","")==opt[0]:branch5=opt[0]
 	return {
+		"uid": int(o.get("uid", -1)),
 		"part": part,
 		"tier": tier,
 		"branch": branch,
 		"branch5": branch5,
 		"innate": str(o.innate_trait),
-		"instinct": str(o.active_instinct),
+		"instinct": use_instinct,
 		"faction_variant": str(o.get("faction_variant", "wild")),
 		"relic_power": str(o.get("relic_power", "")),
 		"relic_tier": int(o.get("relic_tier", 0)),
@@ -542,12 +939,17 @@ func equip(uid: int, preset := -1) -> bool:
 	var o := organ(uid)
 	if o.is_empty():
 		return false
-	var slot: int = SLOT_OF[int(o.part)]
+	var slot: int = Registry.slot_of(int(o.part))
+	if slot < 0:
+		return false
+	var p_ss := _preset_slot_settings(preset)
 	for s in 6:
 		if slot_uid(preset, s) == uid and s != slot:
 			data.presets[preset].slots[str(s)] = ""
+			p_ss.erase(str(s))
 	data.presets[preset].slots[str(slot)] = str(uid)
-	message = "已将%s装入%s · %s" % [NAMES[int(o.part)], data.presets[preset].name, SLOTS[slot]]
+	p_ss[str(slot)] = {"choices": o.choices.duplicate(true), "active_instinct": str(o.active_instinct)}
+	message = "已将%s装入%s · %s" % [Registry.name_of(int(o.part)), data.presets[preset].name, SLOTS[slot]]
 	save()
 	return true
 
@@ -555,6 +957,7 @@ func unequip(slot: int, preset := -1):
 	if preset < 0:
 		preset = int(data.active_preset)
 	data.presets[preset].slots[str(slot)] = ""
+	_preset_slot_settings(preset).erase(str(slot))
 	save()
 
 func select_preset(n: int):
@@ -607,8 +1010,8 @@ func sign_hunt_contract(part: int, faction := "bone_court", relic := "") -> bool
 	if not bool(data.get("endless_unlocked", false)):
 		message = "通关造物主心室后开放追猎契约"
 		return false
-	if part < 0 or part >= PARTS.size():
-		message = "无效的契约器官"
+	if not Registry.is_enabled(part):
+		message = "该器官尚未在当前批次开放契约"
 		return false
 	if not FACTION_VARIANTS.has(faction):
 		faction = "wild"
@@ -629,7 +1032,7 @@ func sign_hunt_contract(part: int, faction := "bone_court", relic := "") -> bool
 		"fulfilled": false,
 	}
 	var rp_lbl := (" · " + str(RELIC_POWERS[relic][0])) if relic != "" else ""
-	message = "已签发追猎契约：%s · %s%s（消耗 %d 营养液）" % [NAMES[part], str(FACTION_VARIANTS[faction][0]), rp_lbl, CONTRACT_COST]
+	message = "已签发追猎契约：%s · %s%s（消耗 %d 营养液）" % [Registry.name_of(part), str(FACTION_VARIANTS[faction][0]), rp_lbl, CONTRACT_COST]
 	save()
 	return true
 
@@ -665,19 +1068,30 @@ func apply_branch(uid: int, branch: String, tier := 3):
 	var options: Array = table.get(int(o.part), [])
 	if options.is_empty():
 		return
+	var chosen := ""
 	for opt in options:
 		if opt[0] == branch:
-			o.choices[key] = branch
-			return
-	if not o.choices.has(key):
-		o.choices[key] = options[0][0]
+			chosen = branch
+			break
+	if chosen == "":
+		chosen = str(o.choices.get(key, options[0][0]))
+	o.choices[key] = chosen
+	var preset_idx := int(data.active_preset)
+	var p_ss := _preset_slot_settings(preset_idx)
+	for s in 6:
+		if slot_uid(preset_idx, s) == uid:
+			var sk := str(s)
+			if not p_ss.has(sk) or not (p_ss[sk] is Dictionary):
+				p_ss[sk] = {"choices": o.choices.duplicate(true), "active_instinct": str(o.active_instinct)}
+			else:
+				p_ss[sk]["choices"][key] = chosen
 
 func choose_branch(uid: int, branch: String, tier := 3) -> bool:
 	var o := organ(uid)
 	var table: Dictionary = BRANCH5 if tier == 5 else BRANCH3
 	if o.is_empty() or not table.has(int(o.part)):
 		return false
-	var slot: int = SLOT_OF[int(o.part)]
+	var slot: int = Registry.slot_of(int(o.part))
 	if int(data.sockets[slot]) < tier:
 		message = "该接驳位尚未达到 +%d" % tier
 		return false
@@ -709,14 +1123,20 @@ func upgrade(slot: int) -> bool:
 
 func mark_hunt(part: int):
 	data.hunt = -1 if int(data.hunt) == part else part
-	message = "已取消追猎" if int(data.hunt) < 0 else "已标记追猎：" + NAMES[part]
+	message = "已取消追猎" if int(data.hunt) < 0 else "已标记追猎：" + Registry.name_of(part)
 	save()
 
 func clone_cost() -> int:
 	return 0 if not bool(data.clone_free_used) else CLONE_COST
 
 func clone(part: int) -> bool:
-	var need=15 if part in BOSS_PARTS else (12 if part==3 else 6)
+	if not Registry.is_enabled(part):
+		message = "该器官尚未开放克隆"
+		return false
+	var need: int = Registry.clone_need(part)
+	if need <= 0:
+		message = "该器官通过研究或蓝图复造"
+		return false
 	if samples_of(part) < need:
 		message = "样本不足：%d / %d" % [samples_of(part), need]
 		return false
@@ -728,7 +1148,7 @@ func clone(part: int) -> bool:
 	data.nutrition = int(data.nutrition) - cost
 	data.clone_free_used = true
 	add_organ(part, "white", "", "clone")
-	message = "定向克隆完成：" + NAMES[part] + ("（首次补缺免费）" if cost == 0 else "（消耗营养液 %d）" % cost)
+	message = "定向克隆完成：" + Registry.name_of(part) + ("（首次补缺免费）" if cost == 0 else "（消耗营养液 %d）" % cost)
 	save()
 	return true
 
@@ -745,7 +1165,7 @@ func put_growth(uid: int) -> bool:
 		message = "请先在仓库选择一件器官"
 		return false
 	data.growth = {"uid": uid, "steps": 0}
-	message = NAMES[int(organ(uid).part)] + " 已放入活性槽，原件永久安全入库"
+	message = Registry.name_of(int(organ(uid).part)) + " 已放入活性槽，原件永久安全入库"
 	save()
 	return true
 
@@ -787,7 +1207,16 @@ func withdraw_growth(instinct := "") -> bool:
 			list.append(instinct)
 		data.species_instincts[key] = list
 		o.active_instinct = instinct
-		message = "固化普通「%s」，写入%s物种档案" % [INSTINCTS[instinct][0], NAMES[int(o.part)]]
+		var preset_idx := int(data.active_preset)
+		var p_ss := _preset_slot_settings(preset_idx)
+		for s in 6:
+			if slot_uid(preset_idx, s) == int(o.uid):
+				var sk := str(s)
+				if not p_ss.has(sk) or not (p_ss[sk] is Dictionary):
+					p_ss[sk] = {"choices": o.choices.duplicate(true), "active_instinct": instinct}
+				else:
+					p_ss[sk]["active_instinct"] = instinct
+		message = "固化普通「%s」，写入%s物种档案" % [INSTINCTS[instinct][0], Registry.name_of(int(o.part))]
 	else:
 		message = "已取回活性槽器官，未固化生长消散"
 	data.growth = {}
@@ -795,7 +1224,7 @@ func withdraw_growth(instinct := "") -> bool:
 	return true
 
 func species_instincts(part: int) -> Array:
-	return data.species_instincts.get(PARTS[part], [])
+	return data.species_instincts.get(Registry.key_of(part), [])
 
 func set_instinct(uid: int, instinct: String) -> bool:
 	var o := organ(uid)
@@ -805,6 +1234,15 @@ func set_instinct(uid: int, instinct: String) -> bool:
 		message = "该物种尚未登记此本能"
 		return false
 	o.active_instinct = instinct
+	var preset_idx := int(data.active_preset)
+	var p_ss := _preset_slot_settings(preset_idx)
+	for s in 6:
+		if slot_uid(preset_idx, s) == uid:
+			var sk := str(s)
+			if not p_ss.has(sk) or not (p_ss[sk] is Dictionary):
+				p_ss[sk] = {"choices": o.choices.duplicate(true), "active_instinct": instinct}
+			else:
+				p_ss[sk]["active_instinct"] = instinct
 	save()
 	return true
 

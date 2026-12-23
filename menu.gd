@@ -51,7 +51,7 @@ func read_slot():
 	resume_scene=""
 	if not exists:return
 	var parsed=JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not parsed is Dictionary or parsed.get("version",0)!=1 or not parsed.get("organs") is Array or not parsed.get("presets") is Array or parsed.presets.size()!=2:
+	if not parsed is Dictionary or int(parsed.get("version",0)) not in [1,2] or not parsed.get("organs") is Array or not parsed.get("presets") is Array or parsed.presets.size()!=2:
 		notice="存档无法读取，已保留原文件"
 		return
 	if not parsed.get("reef",{}).is_empty():

@@ -59,7 +59,8 @@ func _init(store):
 		if z=="spire" and not bool(lab.data.get("spire_unlocked",false)):z="furnace" if bool(lab.data.get("furnace_unlocked",false)) else "reef"
 		if z=="chamber" and not bool(lab.data.get("chamber_unlocked",false)):z="spire" if bool(lab.data.get("spire_unlocked",false)) else "reef"
 		if z=="endless" and not bool(lab.data.get("endless_unlocked",false)):z="chamber" if bool(lab.data.get("chamber_unlocked",false)) else "reef"
-		r={"zone":z,"phase":"start","room":"A","hp":100,"ward":0,"cool":[],"charge":0,"depth":1,
+		var init_depth:int=clampi(int(lab.data.get("dive_pressure",1)),1,lab.max_pressure_for(z)) if z!="endless" else 1
+		r={"zone":z,"phase":"start","room":"A","hp":_player_max_hp(),"ward":0,"cool":[],"charge":0,"depth":init_depth,
 		"path":"","visited":"","side":5 if (z=="reef" and int(lab.data.hunt)==2) else 4,"log":[],"reward_log":[],"amount":0,"points":0,
 		"seed":randi()%10000000,"route":0,"goal":-1,"stop":"","wins":0,"attempt":0,"settled_rooms":[],"claimed_contracts":[],
 		"mutations":[],"pending_mutation_offer":[],"mutation_node":"","resume_phase":"","pending_continue":"","claimed_nodes":[]}
@@ -118,13 +119,20 @@ func checkpoint():
 	lab.data.reef=r
 	lab.save()
 
+func _player_max_hp()->int:
+	var frame:=str(lab.data.get("gene_seeds",{}).get("frame",""))
+	if frame=="seed_ossmodula":return 130
+	if frame=="seed_chitin_limb":return 85
+	return 100
+
 func start_room(key):
 	lab.data.dive_active=false
 	r.room=key
 	if key in ["B","C"]:r.path=key
 	if key=="E":
-		r.ward=maxf(0,(r.hp-75)*.5)
-		r.hp=mini(100,r.hp+25)
+		var mhp:=_player_max_hp()
+		r.ward=maxf(0.0,(float(r.hp)+25.0-float(mhp))*0.5)
+		r.hp=mini(mhp,int(r.hp)+25)
 		r.visited+="E"
 		r.room="G"
 	elif key=="A":
@@ -806,8 +814,9 @@ func claim_mutation(mut_id:String, replace_idx:int=-1)->bool:
 func claim_mutation_fallback()->bool:
 	var nid=str(r.get("mutation_node",""))
 	if nid=="" or nid in r.get("claimed_nodes",[]):return false
-	var heal_amt=roundi(100.0*0.18)
-	r.hp=mini(100,int(r.hp)+heal_amt)
+	var mhp:=_player_max_hp()
+	var heal_amt=roundi(float(mhp)*0.18)
+	r.hp=mini(mhp,int(r.hp)+heal_amt)
 	r.ward=minf(150.0,float(r.ward)+20.0)
 	var cn:Array=r.get("claimed_nodes",[])
 	cn.append(nid)
@@ -1153,6 +1162,14 @@ func settle(f):
 			var gain=16+mini(20,(int(r.depth)-1)*2) if z=="endless" else (16 if z=="chamber" else 12)
 			if "mut_pact_greed" in r.get("mutations",[]):gain+=4
 			lab.data.nutrition+=gain
+			if z!="endless":
+				var granted_cats:Dictionary=lab.grant_segment_catalysts(z,int(r.depth))
+				for ck in granted_cats:
+					var cname:=str(lab.Registry.CATALYSTS.get(str(ck),{}).get("name",ck))
+					r.log.push_front("触媒收获 · %s ×%d"%[cname,int(granted_cats[ck])])
+			var new_res:Array=lab.check_research_rewards()
+			for rpid in new_res:
+				r.log.push_front("章节研究完成 · 获得 %s"%lab.Registry.name_of(int(rpid)))
 			r.amount+=gain
 			r.wins+=1
 			lab.grow(true)

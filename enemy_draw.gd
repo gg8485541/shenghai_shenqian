@@ -46,6 +46,25 @@ const REEF_LIMB_REGIONS := [
 	Rect2(1071, 433, 221, 282),
 ]
 
+const CHAMBER_BG := "res://art/chamber/ventricle.png"
+const CREATOR_BODY := "res://art/chamber/creator.png"
+const CREATOR_ATLAS := "res://art/chamber/regalia.png"
+const CREATOR_ARMS := {
+	"mech":{"organ":Rect2(10,0,617,620),"pivot":Vector2(553,70),"size":1.06},
+	"bio":{"organ":Rect2(631,0,623,626),"pivot":Vector2(1183,69),"size":1.08},
+	"sacred":{"organ":Rect2(0,628,627,626),"pivot":Vector2(556,699),"size":1.12},
+}
+const CREATOR_HEART := {"organ":Rect2(644,633,598,615),"pivot":Vector2(939,939),"size":0.36}
+const CREATOR_PIVOT := Vector2(512,1518)
+const CREATOR_SHOULDER := Vector2(254,461)-CREATOR_PIVOT
+const CREATOR_CHEST := Vector2(549,471)-CREATOR_PIVOT
+const CREATOR_PALM := Vector2(605,883)-CREATOR_PIVOT
+const ANGEL_ATLAS := "res://art/chamber/angel.png"
+const ANGEL_BODY := {"organ":Rect2(201,0,204,624), "pivot":Vector2(300,304), "size":0.335}
+const ANGEL_WING := {"organ":Rect2(625,2,620,617), "pivot":Vector2(688,550), "size":0.205}
+const ANGEL_STUMP := {"organ":Rect2(120,699,386,508), "pivot":Vector2(310,902), "size":0.094}
+const ANGEL_HALO := {"organ":Rect2(629,625,625,629), "pivot":Vector2(941,930), "size":0.173}
+const ANGEL_HINGE := Vector2(20,-32)
 const FOUNDRY_BG := "res://art/furnace/foundry.png"
 const PUMP_ATLAS := "res://art/furnace/pumps.png"
 const PUMP_BODY := Rect2(50,2,395,507)
@@ -256,6 +275,13 @@ const CHASSIS_SPECS := {
 		"crest_local": Vector2(22, -78),
 		"cap_local": Vector2(-18, 6),
 		"seam_local": Vector2(-42, 24),
+	},
+	"ch_fission_angel": {
+		"name": "裂变天使", "art_mode": "split_atlas", "independent_socket": true,
+		"socket_type": "back_socket", "body_asset": ANGEL_ATLAS,
+		"native_limb_asset": ANGEL_ATLAS, "stump_asset": ANGEL_ATLAS,
+		"skill_origin_local": ANGEL_HINGE, "stump_local": ANGEL_HINGE,
+		"crest_local": Vector2(14,-36), "cap_local": Vector2(3,12),
 	},
 	"ch_pump_priest": {
 		"name": "血泵司祭", "art_mode": "split_atlas", "independent_socket": true,
@@ -1120,7 +1146,9 @@ static func chassis_id_for(zone: String, species: int) -> String:
 			return ["ch_abyss_hound", "ch_sentinel", "ch_spider", "ch_pump_priest"][s]
 		"spire":
 			return SPIRE_IDS[s]
-		"chamber", "endless":
+		"chamber":
+			return ["ch_fission_angel", "ch_golem", "ch_sacred_seraph", "ch_tuner"][s]
+		"endless":
 			return ["ch_gear_guard", "ch_golem", "ch_sacred_seraph", "ch_tuner"][s]
 		_:
 			return ["ch_gear_guard", "ch_golem", "ch_vulture", "ch_tuner"][s]
@@ -1245,6 +1273,107 @@ func _draw_atlas_organ(ci: CanvasItem, sheet: Texture2D, rig: Dictionary, joint:
 	var region: Rect2 = rig.organ
 	ci.draw_set_transform_matrix(joint * Transform2D(angle, stretch * float(rig.size), 0.0, Vector2.ZERO))
 	ci.draw_texture_rect_region(sheet, Rect2(region.position - Vector2(rig.pivot), region.size), region, tint)
+
+static func creator_transform(feet:Vector2, sc:float, t:float, pose:Dictionary)->Transform2D:
+	var lean := 0.034 * float(pose.get("hit",0)) - 0.045 * float(pose.get("arm_wind",0))
+	return Transform2D(lean,Vector2.ONE * sc,0,feet+Vector2(0,sin(t*2.3)*sc*15))
+
+static func creator_arm_xf(t:float,pose:Dictionary)->Transform2D:
+	var attach := float(pose.get("attach",1))
+	var turn := 0.075*sin(t*2.7) + 0.66*float(pose.get("arm_wind",0)) - 0.35*(1.0-attach)
+	return Transform2D(turn,CREATOR_SHOULDER+Vector2(-315,-245)*(1.0-attach))
+
+static func creator_anchor(part:int,t:float,pose:Dictionary)->Vector2:
+	if part==5:return CREATOR_CHEST
+	return creator_arm_xf(t,pose)*Vector2(-270,268)
+
+func draw_creator(ci:CanvasItem,feet:Vector2,sc:float,t:float,pose:Dictionary={}):
+	var sheet := tex(CREATOR_ATLAS)
+	var ornaments := tex(ANGEL_ATLAS)
+	if not sheet or not ornaments:return
+	var body := creator_transform(feet,sc,t,pose)
+	var chest := body.translated_local(CREATOR_CHEST)
+	var halo := body.translated_local(Vector2(479,259)-CREATOR_PIVOT)
+	var phase := int(pose.get("phase",1))
+	var miniature := bool(pose.get("miniature",false))
+	var opening := float(pose.get("opening",0))
+	var tint := _tint_for(float(pose.get("hit",0)),0)
+	var arm_wind := float(pose.get("arm_wind",0))
+	var heart_wind := float(pose.get("heart_wind",0))
+	var arm_broken := bool(pose.get("arm_broken",false))
+	var heart_broken := bool(pose.get("heart_broken",false))
+	if not miniature:
+		_draw_contact_shadow(ci,Vector2.ZERO,429,44,Color(0.02,0.01,0.05,0.58),Transform2D(0,Vector2.ONE*sc,0,feet))
+	# 头冠随阶段展开，第三阶段的外环独立反转。
+	_draw_atlas_organ(ci,ornaments,ANGEL_HALO,halo,t*.13,Vector2.ONE*(4.65+phase*.55),Color("eac787"))
+	if phase>=2 and not miniature:
+		_draw_atlas_organ(ci,ornaments,ANGEL_HALO,halo,-t*.32,Vector2.ONE*(4.15+3.65*opening),Color("ffcc88b0"))
+	_draw_part(ci,CREATOR_BODY,CREATOR_PIVOT,body,tint)
+	if not arm_broken:
+		var arm:Dictionary=CREATOR_ARMS[pose.get("kind","mech")]
+		_draw_atlas_organ(ci,sheet,arm,body*creator_arm_xf(t,pose),0,Vector2.ONE,tint*Color(1.0+arm_wind*.5,1.0+arm_wind*.24,1.0))
+	if phase>=2:
+		_draw_atlas_organ(ci,ornaments,ANGEL_STUMP,body.translated_local(CREATOR_PALM),0.15,Vector2(1.28,1.04),tint)
+	if opening>0:
+		for sign_x in [-1,1]:
+			var hinge := chest.translated_local(Vector2(sign_x*84,60))
+			_draw_atlas_organ(ci,ornaments,ANGEL_WING,hinge,sign_x*(1.52-opening*1.56),Vector2(sign_x,1)*opening*1.48,tint)
+	if not heart_broken:
+		var pulse := pow(maxf(0.0,sin(t*6.6)),4.0)
+		var size := 1.0 + .08*pulse + .24*heart_wind + .32*opening
+		_draw_atlas_organ(ci,sheet,CREATOR_HEART,chest,0,Vector2.ONE*size,tint*Color(1.0+heart_wind*.4,1.0+heart_wind*.27,1.0))
+	var side := int(pose.get("side",-1))
+	if side in [4,5] and not pose.get("locked",false):
+		ci.draw_set_transform_matrix(body)
+		var center := creator_anchor(side,t,pose)
+		for a in [0.0,PI]:
+			ci.draw_arc(center,152 if side==4 else 128,a-.48,a+.48,16,Color("ffe299"),9,true)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+# 同一背座上的两扇翼刃。待机、蓄力与断翼时共用同一躯干坐标。
+static func angel_transform(pos: Vector2, sc: float, t: float, hit: float, wind: float) -> Transform2D:
+	var wave := sin(t * 3.1 + pos.x * 0.014)
+	return Transform2D(0.025 * wave + 0.13 * hit - 0.08 * wind, Vector2.ONE * sc, 0, pos + Vector2(0,sc * (5 * wave - 6 * wind)))
+
+func draw_fission_angel(ci: CanvasItem, u: Dictionary, pos: Vector2, sc: float, t: float, hit := 0.0, wind := 0.0, miniature := false):
+	var sheet := tex(ANGEL_ATLAS)
+	if not sheet: return
+	var limb := _limb_info(u)
+	var broken := bool(limb.get("broken",int(u.get("shell",1))<=0))
+	var grafted := bool(limb.get("grafted",false))
+	var native := not broken and not grafted
+	var faction := str(limb.get("faction_variant",u.get("faction_variant","wild")))
+	var decorated := not miniature and FACTION_REGIONS.has(faction)
+	var spec: Dictionary = CHASSIS_SPECS.ch_fission_angel
+	var tint := _tint_for(hit,wind).darkened(0.19 if broken else 0.0)
+	var body := angel_transform(pos,sc,t,hit,wind)
+	var joint := body.translated_local(ANGEL_HINGE)
+	var halo := body.translated_local(Vector2(-6,-61))
+	var flare := smoothstep(0.0,0.9,wind) if native else 0.0
+	var angle := 0.76 + 0.09 * sin(t * 4.6 + pos.x * 0.02) - 0.48 * flare
+	var wing_tint := tint * Color(1.0 + flare * 0.42,1.0 + flare * 0.27,1.0)
+	if not miniature:
+		var base := Transform2D(0.0, Vector2.ONE * sc, 0, pos)
+		_draw_contact_shadow(ci,Vector2(0,111),74,11,Color(0.01,0.015,0.05,0.53),base)
+	_draw_atlas_organ(ci,sheet,ANGEL_HALO,halo,t * 0.24 + flare * 0.6,Vector2.ONE * (1.0 + 0.12 * flare),wing_tint)
+	if native:
+		_draw_atlas_organ(ci,sheet,ANGEL_WING,body.translated_local(Vector2(-1,-32)),-angle,Vector2(-0.82,0.86),wing_tint.darkened(0.20))
+	if decorated:
+		_draw_faction_piece(ci,faction,"crest",body.translated_local(spec.crest_local),Vector2(72,60),Vector2(0.5,0.84),tint)
+	_draw_atlas_organ(ci,sheet,ANGEL_BODY,body,0,Vector2.ONE,tint)
+	if decorated:
+		_draw_faction_piece(ci,faction,"cap",body.translated_local(spec.cap_local),Vector2(39,39),Vector2(0.5,0.5),tint)
+	if broken:
+		_draw_atlas_organ(ci,sheet,ANGEL_STUMP,joint,-0.12,Vector2.ONE,tint)
+	elif grafted:
+		var graft := joint.translated_local(Vector2(38,12)).scaled_local(Vector2.ONE * 0.59)
+		if _draw_graft_organ(ci,str(limb.get("limb_part","")),graft,tint) and decorated:
+			_draw_faction_piece(ci,faction,"seam",joint,Vector2(47,24),Vector2(0.5,0.5),tint)
+	else:
+		_draw_atlas_organ(ci,sheet,ANGEL_WING,joint,angle,Vector2.ONE,wing_tint)
+	if not miniature:
+		_draw_trait_overlay(ci,u.get("traits",{}),body,ANGEL_HINGE if broken else Vector2(1,6),Vector2(0.13,0.13),broken,t)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # 骨钟与跨层复用底盘。骨翼分前后两层，共用一个可破拆部位。
 func draw_bell_chassis(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale_by: float, t_sec: float, hit_f: float = 0.0, wind: float = 0.0):
@@ -1433,6 +1562,13 @@ func flying_limb_spec(zone: String, species: int, limb_part: String = "") -> Dic
 		return {"path": "shared/shared_organs.png", "region": SHARED_ORGAN_REGIONS.venom.rect, "scale": 0.22}
 	if "lung" in limb_part:
 		return {"path": "crab/lung.png", "region": Rect2(), "scale": 0.16}
+	if zone == "chamber" and species == 4:
+		if limb_part=="chamber:5":
+			return {"path":CREATOR_ATLAS,"region":CREATOR_HEART.organ,"scale":0.135}
+		var arm:Dictionary=CREATOR_ARMS.get(limb_part.trim_prefix("chamber:"),CREATOR_ARMS.mech)
+		return {"path":CREATOR_ATLAS,"region":arm.organ,"scale":0.29}
+	if zone == "chamber" and species == 0:
+		return {"path": ANGEL_ATLAS, "region": ANGEL_WING.organ, "scale": 0.16}
 	if zone == "spire" and species == 4:
 		return {"path": PRIEST_LUNG if limb_part == "spire:5" else PRIEST_CROWN, "region": Rect2(), "scale": 0.22}
 	if (zone == "spire" and species in [0,1,2,3]) or (zone in ["chamber","endless"] and species == 2):
@@ -1488,6 +1624,8 @@ func required_pack_paths() -> Array:
 		"art/reef/enemies.png",
 		BELL_ATLAS.trim_prefix("res://"),
 		FOUNDRY_BG.trim_prefix("res://"), PUMP_ATLAS.trim_prefix("res://"),
+		CHAMBER_BG.trim_prefix("res://"), ANGEL_ATLAS.trim_prefix("res://"),
+		CREATOR_BODY.trim_prefix("res://"), CREATOR_ATLAS.trim_prefix("res://"),
 		SPIRE_BG.trim_prefix("res://"), SPIRE_ATLAS.trim_prefix("res://"),
 		PRIEST_BODY.trim_prefix("res://"), PRIEST_CROWN.trim_prefix("res://"),
 		PRIEST_LUNG.trim_prefix("res://"), PRIEST_BUD.trim_prefix("res://"),

@@ -15,13 +15,36 @@ const PIECES={
 	9:[1,Rect2(528,448,434,562),Vector2(662,985)],
 	1:[1,Rect2(1005,506,502,462),Vector2(1060,611)],
 	0:[2,Rect2(0,600,766,302),Vector2(707,752)],
-	2:[2,Rect2(898,515,510,494),Vector2(1153,757)]
+	2:[2,Rect2(898,515,510,494),Vector2(1153,757)],
+	11:["batch1a",Rect2(46,68,328,289),Vector2(88,130)],
+	24:["batch1a",Rect2(428,62,391,297),Vector2(624,195)],
+	59:["batch1a",Rect2(903,61,279,309),Vector2(1010,215)],
+	46:["batch1a",Rect2(43,470,327,314),Vector2(205,627)],
+	51:["batch1a",Rect2(477,461,283,320),Vector2(618,668)],
+	39:["batch1a",Rect2(866,488,346,285),Vector2(920,540)],
+	"crawler_torso":["crawler",Rect2(71,194,598,344),Vector2(370,366)],
+	"crawler_leg":["crawler",Rect2(735,183,550,422),Vector2(818,255)],
+	22:["batch1b_a",Rect2(72,81,684,688),Vector2(215,175)],
+	40:["batch1b_a",Rect2(876,90,750,690),Vector2(1015,185)],
+	45:["batch1b_a",Rect2(1725,74,709,714),Vector2(2080,430)],
+	47:["batch1b_a",Rect2(121,898,558,708),Vector2(400,1252)],
+	33:["batch1b_a",Rect2(936,895,632,712),Vector2(1252,1460)],
+	52:["batch1b_a",Rect2(1775,911,605,692),Vector2(2030,1440)],
+	60:["batch1b_b",Rect2(82,310,823,941),Vector2(494,780)],
+	64:["batch1b_b",Rect2(905,107,878,1353),Vector2(1280,1410)],
+	65:["batch1b_b",Rect2(1966,101,579,1354),Vector2(2260,1420)],
+	14:["batch1b_bp",Rect2(67,91,714,686),Vector2(185,180)],
+	57:["batch1b_bp",Rect2(894,67,700,687),Vector2(1180,580)],
+	16:["batch1b_bp",Rect2(1709,88,741,639),Vector2(1825,185)],
+	23:["batch1b_bp",Rect2(69,947,694,615),Vector2(416,1254)],
+	37:["batch1b_bp",Rect2(1018,846,488,781),Vector2(1250,1590)]
 }
 const DARK=Color("29151a")
 const BRASS=Color("cc883f")
 const LIGHT=Color("ffe0a1")
 const OrganDraw=preload("res://organ_draw.gd")
 const RibbonDraw=preload("res://ribbon_draw.gd")
+const Registry=preload("res://organ_registry.gd")
 const GRAFT_REGIONS={
 	"seed_pustule_sac": Rect2(57,18,540,548),
 	"seed_black_carapace": Rect2(650,8,555,578),
@@ -31,8 +54,10 @@ const GRAFT_REGIONS={
 var grafts:Texture2D
 # 同一游戏进程内复用四张图集，换场时无需重新处理透明边缘或生成缩略层。
 static var cached_sheets=[]
+static var cached_extra_sheets={}
 static var cached_grafts:Texture2D
 var sheets=[]
+var extra_sheets={}
 var joints=[Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
 var canvas
 var root:Transform2D
@@ -43,6 +68,7 @@ var look=Vector2.ZERO
 func _init():
 	if not cached_sheets.is_empty():
 		sheets=cached_sheets
+		extra_sheets=cached_extra_sheets
 		grafts=cached_grafts
 		return
 	var graft_image=Image.new()
@@ -65,20 +91,49 @@ func _init():
 		image.fix_alpha_edges()
 		image.generate_mipmaps()
 		sheets.append(ImageTexture.create_from_image(image))
+	var extra_files={
+		"batch1a":"rig/batch1a_organs",
+		"crawler":"rig/crawler_body",
+		"batch1b_a":"rig/batch1b_organs_a",
+		"batch1b_b":"rig/batch1b_organs_b",
+		"batch1b_bp":"rig/batch1b_blueprints",
+	}
+	for ek in extra_files:
+		var epath="res://art/"+str(extra_files[ek])+".png"
+		if FileAccess.file_exists(epath):
+			var eimg=Image.new()
+			if eimg.load_png_from_buffer(FileAccess.get_file_as_bytes(epath))==OK:
+				eimg.fix_alpha_edges()
+				eimg.generate_mipmaps()
+				extra_sheets[ek]=ImageTexture.create_from_image(eimg)
 	cached_sheets=sheets
+	cached_extra_sheets=extra_sheets
 	cached_grafts=grafts
+
+func _sheet_of(key)->Texture2D:
+	if key is String:
+		return extra_sheets.get(key,null)
+	var idx:=int(key)
+	return sheets[idx] if idx>=0 and idx<sheets.size() else null
+
+func has_piece(id)->bool:
+	return PIECES.has(id) and _sheet_of(PIECES[id][0])!=null
 
 func icon(host,id,p,size):
 	var data=PIECES[id]
+	var tex:=_sheet_of(data[0])
+	if tex==null:return
 	var r=data[1]
 	var dim=r.size*size/maxf(r.size.x,r.size.y)
-	host.draw_texture_rect_region(sheets[data[0]],Rect2(p-dim*.5,dim),r)
+	host.draw_texture_rect_region(tex,Rect2(p-dim*.5,dim),r)
 
 func projectile(host,id,p,size,angle):
 	var data=PIECES[id]
+	var tex:=_sheet_of(data[0])
+	if tex==null:return
 	var r=data[1]
 	host.draw_set_transform(p,angle,Vector2.ONE*size)
-	host.draw_texture_rect_region(sheets[data[0]],Rect2(r.position-data[2],r.size),r)
+	host.draw_texture_rect_region(tex,Rect2(r.position-data[2],r.size),r)
 	host.draw_set_transform(Vector2.ZERO)
 
 func at(pos=Vector2.ZERO,angle=0.0,factor=Vector2.ONE):
@@ -86,9 +141,11 @@ func at(pos=Vector2.ZERO,angle=0.0,factor=Vector2.ONE):
 
 func piece(id,pos,scale,angle=0.0,tint=Color.WHITE):
 	var data=PIECES[id]
+	var tex:=_sheet_of(data[0])
+	if tex==null:return
 	var r=data[1]
 	at(pos,angle,Vector2.ONE*scale)
-	canvas.draw_texture_rect_region(sheets[data[0]],Rect2(r.position-data[2],r.size),r,tint)
+	canvas.draw_texture_rect_region(tex,Rect2(r.position-data[2],r.size),r,tint)
 	at()
 
 func socket(p,r):
@@ -158,12 +215,14 @@ func _shoulder_plates(waist,bulk_sc,len_sc,side):
 		_graft("seed_black_carapace",joint+Vector2(side*6,3),86*bulk_sc,side*.12,side<0)
 
 func legs(id, len_sc=1.0, bulk_sc=1.0):
-	var limb=id if id in [8,9] else "boot"
+	var limb=id if (id in [8,9,64,65,37] and has_piece(id)) else "boot"
 	var data=PIECES[limb]
+	var tex:=_sheet_of(data[0])
+	if tex==null:return
 	var src:Rect2=data[1]
 	# 素材脚底到髋关节的实际向量，倾角随步幅变化，髋部始终接在腰带下。
-	var axis=Vector2(-33,-476) if id==9 else (Vector2(9,-485) if id==8 else Vector2(18,-445))
-	var width_scale=(.376 if id==9 else (.39 if id==8 else .432))*sqrt(bulk_sc)
+	var axis=Vector2(-33,-476) if id==9 else (Vector2(9,-485) if id==8 else (Vector2(0,-src.size.y*0.88) if id in [64,65,37] else Vector2(18,-445)))
+	var width_scale=(.376 if id==9 else (.39 if id==8 else (160.0/maxf(1.0,src.size.x) if id in [64,65,37] else .432)))*sqrt(bulk_sc)
 	var walk=float(state.get("walk",0.0))
 	var wp=float(state.get("walk_phase",0.0))
 	for side in [1,-1]:
@@ -178,7 +237,7 @@ func legs(id, len_sc=1.0, bulk_sc=1.0):
 		# 行走时顺着髋部到脚底的向量转动。
 		var angle=(axis*scale_xy).angle_to(hip-pivot)
 		at(pivot,angle,scale_xy)
-		canvas.draw_texture_rect_region(sheets[data[0]],Rect2(src.position-data[2],src.size),src,Color("bea999") if side==1 else Color.WHITE)
+		canvas.draw_texture_rect_region(tex,Rect2(src.position-data[2],src.size),src,Color("bea999") if side==1 else Color.WHITE)
 		at()
 		if state.get("gene_seeds",{}).get("frame")=="seed_chitin_limb":
 			_graft("seed_chitin_limb",hip.lerp(pivot,.25),108,angle-.33)
@@ -214,6 +273,9 @@ func chest(id,waist,len_sc=1.0,bulk_sc=1.0):
 			var amount=.38+.26*sin(4*t+j)
 			canvas.glow(p,22,Color(1,.18,.27,amount))
 			if j<state.get("eggs",0):eye(p,6,j*.23)
+	elif id in [46,45,47] and has_piece(id):
+		var t_sc:=.36 if id==46 else .20
+		piece(id,mid,t_sc*bulk_sc)
 	joints[2]=mid
 
 func side_arm(id,shoulder,fx):
@@ -255,6 +317,8 @@ func side_arm(id,shoulder,fx):
 			tendril(wrist,tip.lerp(look+Vector2(j*12,0),grab),j,16.,style)
 		RibbonDraw.draw_wrist_organ(canvas,root,wrist,style,t,float(state.get("pressure",0.)))
 		at()
+	elif id in [22,40] and has_piece(id):
+		piece(id,wrist,.22,angle-.35)
 	joints[1]=wrist
 
 # 伸缩轴在局部空间随主臂变长。高光、管箍和铆钉保持原宽。
@@ -313,11 +377,159 @@ func weapon(id,shoulder,fx):
 		var rest=-.12 if state.get("combat",false) else .87
 		var blade_size=.37 if state.get("combat",false) else .315
 		piece(1,hand,blade_size+.15*slash,rest-slash*1.34+.04*sin(t*2))
+	elif id==11 and has_piece(11):
+		var ram_base=hand+Vector2.from_angle(angle)*reach*88.0
+		piece(11,ram_base,.46+reach*.16,angle-.26)
+	elif id==39 and has_piece(39):
+		piece(39,hand,.42,angle-.22+.08*sin(t*5.0))
+	elif id in [14,16] and has_piece(id):
+		piece(id,hand,.24+reach*.08,angle-.28)
 	else:piece("claw",hand,.24,angle)
 	joints[0]=hand
 
+# 独立实例沿用玩家主臂的袖管、器官外观和词缀。只改变根变换。
+func draw_transferred_arm(host,id:int,xf:Transform2D,seconds:float,fx:Dictionary,strike:float):
+	canvas=host
+	t=seconds
+	root=xf
+	look=Vector2(400,0)
+	state={"combat":true,"thrust":strike*.42,"slash":strike*.45,"extension":135.0}
+	weapon(id,Vector2.ZERO,fx)
+	canvas.draw_set_transform(Vector2.ZERO)
+	canvas=null
+
+static func mount_points(skeleton:String="humanoid")->Dictionary:
+	var sk:=skeleton if Registry.SKELETON_MOUNTS.has(skeleton) else "humanoid"
+	return Registry.SKELETON_MOUNTS[sk]
+
+func _draw_crawler(parts,len_sc,bulk_sc,pose,effects):
+	var walk=float(pose.get("walk",0.0))
+	var wp=float(pose.get("walk_phase",0.0))
+	var hurt=float(pose.get("hurt",0.0))
+	var bob=sin(t*2.8)*4.0-absf(sin(wp))*5.0*walk
+	var body_pos=Vector2(-hurt*16.0,-172.0*len_sc+bob)
+	# 低伏虫兽：手绘步足 + 蛙足/撞桩腿挂点
+	var leg_id=parts[5]
+	for k in 3:
+		var sx=(-92.0+k*74.0)*bulk_sc
+		var stride=sin(wp+k*1.7)*22.0*walk
+		var foot=Vector2(sx+stride,(-4.0 if k%2==0 else 4.0))
+		var hip=body_pos+Vector2(sx*0.68,30.0*len_sc)
+		if leg_id in [8,9] and k==2:
+			var ldata=PIECES[leg_id]
+			var lsrc:Rect2=ldata[1]
+			var laxis=Vector2(-33,-476) if leg_id==9 else Vector2(9,-485)
+			var lscale=Vector2(0.32*sqrt(bulk_sc),maxf(0.28,(hip-foot).length()/laxis.length()))
+			var lang=(laxis*lscale).angle_to(hip-foot)
+			at(foot,lang,lscale)
+			canvas.draw_texture_rect_region(sheets[ldata[0]],Rect2(lsrc.position-ldata[2],lsrc.size),lsrc,Color.WHITE)
+			at()
+		elif has_piece("crawler_leg"):
+			var leg_ang=sin(wp+k*1.7)*0.18*walk+(0.22 if k==0 else (-0.12 if k==2 else 0.04))
+			piece("crawler_leg",hip,0.39*bulk_sc,leg_ang,Color("c8b6a2") if k==1 else Color.WHITE)
+		else:
+			var knee=hip.lerp(foot,0.5)+Vector2(18.0*bulk_sc,-26.0*len_sc)
+			canvas.ln(hip,knee,DARK,13.0*bulk_sc)
+			canvas.ln(hip,knee,Color("7a503a"),7.0*bulk_sc)
+			canvas.ln(knee,foot,DARK,10.0*bulk_sc)
+			canvas.ln(knee,foot,Color("b68c64"),5.0*bulk_sc)
+			canvas.disk(knee,6.0*bulk_sc,BRASS)
+	joints[5]=Vector2(-12.0*bulk_sc,-42.0*len_sc)
+	# 背部挂点（07 蜂巢 / 24 腐翼 / 59 翻壳蟹背）
+	var back_pos=body_pos+Vector2(-46.0*bulk_sc,-66.0*len_sc)
+	if parts[4]==7:
+		var recoil=float(pose.get("rocket",0.0))
+		piece(7,back_pos,0.34*bulk_sc,-0.22+recoil*0.18)
+		if recoil>0:canvas.glow(back_pos-Vector2(24,48),56,Color(1,.68,.13,recoil))
+	elif parts[4] in [24,59,23,60] and has_piece(parts[4]):
+		var cb_sc:=0.44 if parts[4] in [24,59] else 0.21
+		piece(parts[4],back_pos,cb_sc*bulk_sc,-0.10+0.04*sin(t*3.2))
+	joints[4]=back_pos
+	# 虫兽低伏胸腹甲（Nano Banana 手绘底盘）+ 躯干器官
+	if has_piece("crawler_torso"):
+		piece("crawler_torso",body_pos,0.42*bulk_sc,0.02*sin(t*2.2))
+	else:
+		canvas.ln(body_pos+Vector2(-94*bulk_sc,8),body_pos+Vector2(92*bulk_sc,-6),DARK,76*bulk_sc)
+		canvas.ln(body_pos+Vector2(-90*bulk_sc,8),body_pos+Vector2(88*bulk_sc,-6),Color("5c3b34"),62*bulk_sc)
+	if parts[2]==4:
+		piece(4,body_pos+Vector2(-4*bulk_sc,-6*len_sc),0.26*bulk_sc,0.12)
+	elif parts[2]==5:
+		piece(5,body_pos+Vector2(-10*bulk_sc,-4*len_sc),0.29*bulk_sc,0.12)
+	elif parts[2] in [46,45,47] and has_piece(parts[2]):
+		var ct_sc:=0.32 if parts[2]==46 else 0.18
+		piece(parts[2],body_pos+Vector2(6*bulk_sc,-8*len_sc),ct_sc*bulk_sc,0.12)
+	joints[2]=body_pos
+	# 头部复眼/面具/听潮耳冠挂点
+	var head_pos=body_pos+Vector2(118*bulk_sc,-34*len_sc)
+	if parts[3] in [51,33,52,57] and has_piece(parts[3]):
+		var ch_sc:=0.44 if parts[3]==51 else 0.20
+		piece(parts[3],head_pos,ch_sc*bulk_sc,0.12+0.02*sin(t*2.0))
+	else:
+		piece("helmet",head_pos,0.36*bulk_sc,0.22+0.02*sin(t*2.0))
+		if parts[3]==6:
+			eye(head_pos+Vector2(26,-34),12,0.0)
+			eye(head_pos+Vector2(-6,-46),6,0.23)
+	joints[3]=head_pos+Vector2(24,-34)
+	# 副臂（颚下捕食肢）与主臂（前探镰肢/肉钻/撞锤，保持在地面之上前伸）
+	var saved_combat=state.get("combat",false)
+	state["combat"]=true
+	side_arm(parts[1],body_pos+Vector2(36*bulk_sc,-18*len_sc),effects.get(1,{}))
+	if pose.get("arm_detached",false):
+		joints[0]=body_pos+Vector2(102*bulk_sc,-34*len_sc)
+		socket(joints[0],28)
+	else:
+		weapon(parts[0],body_pos+Vector2(102*bulk_sc,-34*len_sc),effects.get(0,{}))
+	state["combat"]=saved_combat
+
+func _draw_hover(parts,len_sc,bulk_sc,pose,effects):
+	var hurt=float(pose.get("hurt",0.0))
+	var float_y=sin(t*2.4)*14.0
+	var core=Vector2(-hurt*16.0,-296.0*len_sc+float_y)
+	# 悬浮圣骸底部光环
+	canvas.glow(Vector2(0,-24),132*bulk_sc,Color(0.38,0.88,0.82,0.22+0.08*sin(t*3.0)),0.16)
+	canvas.ring(Vector2(0,-28),68*bulk_sc,Color(0.86,0.78,0.52,0.45),2.5)
+	# 悬垂下肢/尾节（09 蛙足 / 08 撞桩腿）
+	var leg_anchor=core+Vector2(6*bulk_sc,124*len_sc)
+	if parts[5] in [8,9]:
+		piece(parts[5],leg_anchor,0.28*bulk_sc,0.14+0.06*sin(t*2.2))
+	else:
+		for s in [-1,1]:
+			var p1=core+Vector2(s*24*bulk_sc,64*len_sc)
+			var p2=leg_anchor+Vector2(s*18*bulk_sc,48*len_sc+sin(t*2.6+s)*8.0)
+			canvas.ln(p1,p2,DARK,12*bulk_sc)
+			canvas.ln(p1,p2,Color("d8cbb4"),6*bulk_sc)
+	joints[5]=leg_anchor
+	# 环背挂点（07 蜂巢等）
+	var back_pos=core+Vector2(-80*bulk_sc,-42*len_sc)
+	if parts[4]==7:
+		var recoil=float(pose.get("rocket",0.0))
+		piece(7,back_pos,0.35*bulk_sc,-0.12+recoil*0.18)
+		if recoil>0:canvas.glow(back_pos-Vector2(26,48),58,Color(1,.68,.13,recoil))
+	elif parts[4] in [24,59,23,60] and has_piece(parts[4]):
+		var hb_sc:=0.45 if parts[4] in [24,59] else 0.21
+		piece(parts[4],back_pos,hb_sc*bulk_sc,-0.08+0.04*sin(t*3.0))
+	joints[4]=back_pos
+	# 垂直圣骸核心/躯干
+	canvas.ring(core,64*bulk_sc,Color("d4b672"),3.0)
+	chest(parts[2],core+Vector2(0,96*len_sc),len_sc*0.92,bulk_sc*0.95)
+	joints[2]=core
+	# 悬浮主臂与副臂
+	if pose.get("arm_detached",false):
+		joints[0]=core+Vector2(62*bulk_sc,-32*len_sc)
+		socket(joints[0],28)
+	else:
+		weapon(parts[0],core+Vector2(62*bulk_sc,-32*len_sc),effects.get(0,{}))
+	side_arm(parts[1],core+Vector2(-62*bulk_sc,-22*len_sc),effects.get(1,{}))
+	# 悬浮头冠
+	var head_pos=core+Vector2(12*bulk_sc,-128*len_sc)
+	piece("helmet",head_pos,0.42*bulk_sc,0.03*sin(t*1.8))
+	if parts[3]==6:
+		eye(head_pos+Vector2(34,-48),13,0.0)
+		eye(head_pos+Vector2(-8,-60),7,0.23)
+	joints[3]=head_pos+Vector2(34,-48)
+
 func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
-	if sheets.size()!=3:return
+	if sheets.size()<3:return
 	canvas=host
 	state=pose
 	t=seconds
@@ -331,6 +543,19 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 	look=root.affine_inverse()*target
 	at()
 	canvas.glow(Vector2.ZERO,154*bulk_sc,Color(0,.055,.05,.86),.115)
+	var skel=str(pose.get("skeleton","humanoid"))
+	if skel=="crawler":
+		_draw_crawler(parts,len_sc,bulk_sc,pose,effects)
+		for s in 6:joints[s]=root*joints[s]
+		canvas.draw_set_transform(Vector2.ZERO)
+		canvas=null
+		return
+	elif skel=="hover":
+		_draw_hover(parts,len_sc,bulk_sc,pose,effects)
+		for s in 6:joints[s]=root*joints[s]
+		canvas.draw_set_transform(Vector2.ZERO)
+		canvas=null
+		return
 	legs(parts[5],len_sc,bulk_sc)
 	var walk_bob=absf(sin(float(pose.get("walk_phase",0.0))))*7.0*float(pose.get("walk",0.0))
 	var waist=Vector2(-pose.get("hurt",0.)*18,-186*len_sc+sin(t*2.3)*3-walk_bob)
@@ -358,9 +583,16 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		var recoil=pose.get("rocket",0.)
 		piece(7,back,.365,-.15+recoil*.18)
 		if recoil>0:canvas.glow(back-Vector2(31,55),61,Color(1,.68,.13,recoil))
+	elif parts[4] in [24,59,23,60] and has_piece(parts[4]):
+		var b_sc:=.48 if parts[4] in [24,59] else .22
+		piece(parts[4],back+Vector2(18,-18),b_sc*bulk_sc,-.06+.04*sin(t*3.0))
 	joints[4]=back
 	var shoulder=waist+Vector2(49*bulk_sc,-123*len_sc)
-	weapon(parts[0],shoulder,effects.get(0,{}))
+	if pose.get("arm_detached",false):
+		joints[0]=shoulder
+		socket(shoulder,31)
+	else:
+		weapon(parts[0],shoulder,effects.get(0,{}))
 	chest(parts[2],waist,len_sc,bulk_sc)
 	# The collar and notched fastener stay attached across torso swaps (hidden for relic heads with own brass collar).
 	var head_kind=str(pose.get("head","helmet"))
@@ -370,6 +602,9 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 	if head_kind in ["servo","twin"]:
 		RibbonDraw.draw_forbidden_head(canvas,root,head_kind,neck,t)
 		at()
+	elif parts[3] in [51,33,52,57] and has_piece(parts[3]):
+		var h_sc:=.46 if parts[3]==51 else .22
+		piece(parts[3],neck+Vector2(4,-8),h_sc*bulk_sc,.02*sin(t*1.6))
 	else:
 		piece("helmet",neck,.445,.02*sin(t*1.6))
 		if parts[3]==6:

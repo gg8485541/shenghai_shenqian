@@ -157,7 +157,7 @@ func reset():
 	sound.stop_all()
 	d=Circuit.new(parts,wired,pairs,offset_ticks,training,tags_on,loadout if lab_applied else {})
 	d.pulse.connect(receive)
-	accent=EMBER if parts[2]==4 else ROSE
+	accent=EMBER if parts[2]==4 else (ROSE if parts[2]==5 else G)
 	custom=parts!=Circuit.FIRE and parts!=Circuit.BROOD
 	events.clear()
 	sparks.clear()
@@ -221,6 +221,14 @@ func receive(kind,src,dst,value,label):
 		events["slot"+str(src)]=time
 		events["type"+str(src)]=dst
 		var id=d.ids[src]
+		if id<0:
+			if src==0:
+				events["use_claw"]=time
+				last_target=d.victim()
+				shake=maxf(shake,3.5)
+				delay=maxf(delay,.025)
+				sound.play("claw",-9,1.15)
+			return
 		events["use"+str(id)]=time
 		if id==3 or id==9:events.drag=time
 		if id in [0,1]:
@@ -391,8 +399,11 @@ func run_action(code):
 		_:
 			if code.begins_with("swap"):
 				var s=int(code.substr(4))
-				if Circuit.FIRE[s]==Circuit.BROOD[s]:return
-				parts[s]=Circuit.BROOD[s] if parts[s]==Circuit.FIRE[s] else Circuit.FIRE[s]
+				if parts[s]<0:
+					parts[s]=Circuit.FIRE[s]
+				else:
+					if Circuit.FIRE[s]==Circuit.BROOD[s]:return
+					parts[s]=Circuit.BROOD[s] if parts[s]==Circuit.FIRE[s] else Circuit.FIRE[s]
 				offset_ticks=50 if parts[0]==0 and pairs else 0
 				reset()
 				paused=true
@@ -494,6 +505,9 @@ func draw_targets():
 	if lunge>0:
 		ln(main,HERO-Vector2(0,125),Color(R,lunge),12*lunge)
 
+func main_arm_detached()->bool:
+	return false
+
 func draw_body():
 	var run=sin(PI*clampf(ago("use9")/.48,0,1))
 	var rush=sin(PI*clampf(ago("use1")/.33,0,1))
@@ -502,10 +516,12 @@ func draw_body():
 	var boom=flash("blast",.84)
 	var extra=flash("pair",.54)
 	var thrust=smoothstep(.05,.7,maxf(flash("use0",.53),boom))
+	var claw_hit=flash("use_claw",.36)
 	var slash=maxf(flash("use1",.47),boom)
+	if parts[0]<0:slash=maxf(slash,claw_hit)
 	var blocking=parts[1]==2 and d.barrier!=null and d.clock<d.shield_end
 	var pose={
-		"combat":true, "stride":maxf(run,rush), "stomp":stomp, "hurt":flash("wound",.36),
+		"combat":true, "arm_detached":main_arm_detached(), "stride":maxf(run,rush), "stomp":stomp, "hurt":flash("wound",.36),
 		"heat":1.0 if d.clock<d.until else d.pressure*.01,
 		"eggs":d.eggs, "rocket":flash("rocket",.55), "thrust":thrust,
 		"extension":640+extra*250+boom*365, "slash":slash,
@@ -519,11 +535,11 @@ func draw_body():
 	var organ=diver.joints[0]
 	var mark=flash("use6",.55)
 	if mark>0:ln(diver.joints[3],point(d.victim()),Color(A,mark),3)
-	if parts[0]==0 and thrust>0:
+	if not pose.arm_detached and parts[0]==0 and thrust>0:
 		for j in 6:
 			var vec=Vector2(114+j*103,sin(time*28+j)*79)
 			ln(organ+vec,organ+vec+Vector2(195*thrust,0),Color(H,thrust*.72),3)
-	elif parts[0]==1:
+	elif not pose.arm_detached and parts[0]==1:
 		var power=maxf(slash,flash("moon",.48))
 		if power>0:
 			for j in 2:
@@ -531,6 +547,11 @@ func draw_body():
 				var angle=(1-power)*.76
 				arc(p,215+22*j,-1.25+angle,1.18-angle,Color(ROSE,power),22*power)
 				arc(p,220+22*j,-1.18+angle,1.1-angle,Color(P,power),5)
+	elif not pose.arm_detached and parts[0]<0 and claw_hit>0:
+		var cp=point(last_target)+Vector2(-108,8)
+		var c_ang=(1.0-claw_hit)*.62
+		arc(cp,126,-0.95+c_ang,0.88-c_ang,Color(G,claw_hit*.92),11*claw_hit)
+		arc(cp,132,-0.86+c_ang,0.78-c_ang,Color(P,claw_hit),3)
 	if ago("guard")<.4:diver.projectile(self,2,diver.joints[1].lerp(point(0),ago("guard")/.4),.19,time*16)
 	for s in 2:
 		var age=ago("twin"+str(s))
@@ -581,8 +602,17 @@ func volleys():
 		glow(p,112,Color(EMBER,.88))
 func socket_x(i):
 	return 329+ORDER.find(i)*187
-func emblem(id,p,c):
+func emblem(id,p,c,slot:=-1):
 	disk(p,29,BLACK)
+	if id<0:
+		if slot==0:
+			glow(p,28,Color(c,.18))
+			ring(p,29,Color(G,.58),1.5)
+			diver.icon(self,"claw",p,46)
+		else:
+			ring(p,26,Color(MUTED,.45),1.5)
+			txt("◇",p.x,p.y+10,24,Color(MUTED,.65),1)
+		return
 	glow(p,32,Color(c,.22))
 	ring(p,29,Color(G,.65),1.5)
 	arc(p,26,-2.9,-.25,Color(H,.5),1)
@@ -592,12 +622,17 @@ func emblem(id,p,c):
 		diver.icon(self,"helmet" if id==6 else id,p,53 if id==0 else 48)
 
 func slot_state(j):
+	if not d.slot_active(j):return "空槽"
 	if d.locked_slots.get(j,false):return "已封锁"
 	if d.due[j]>=0:return "等待共振"
 	if flash("slot"+str(j),.44)>.22:return ["释放","重置","追击"][events["type"+str(j)]]
 	return "%.2f s"%(d.cd[j]*.01) if d.cd[j]>0 else "就绪"
 
 func slot_detail(j):
+	if parts[j]<0:
+		if j==0:
+			return ["素体自带短钳，单目标基础斩击并削减敌方甲壳。","破拆敌人后可借招反打，并在实验室装入新器官替换。"]
+		return ["尚未接驳器官，该槽位当前未激活。","下潜获取器官并在实验室装配后开启对应技能与管路联动。"]
 	var lines=HELP[parts[j]].duplicate()
 	if parts[j]==0 and d.effects.get(j,{}).get("branch","")=="pierce_burn_3":
 		lines[0]="贯穿敌阵，对每个目标施加 6 层灼烧。"
@@ -608,6 +643,7 @@ func slot_detail(j):
 	return lines
 
 func slot_color(j):
+	if parts[j]<0:return G if j==0 else MUTED
 	return accent if parts[j] in [0,1,4,5,8,9] else A
 
 func hovered_slot():
@@ -623,24 +659,28 @@ func show_slots():
 	for j in 6:
 		var x=socket_x(j)
 		var id=parts[j]
-		var f=clampf(1-float(d.cd[j])/Circuit.CD[id],0,1)
+		var is_active=d.slot_active(j)
+		var max_cd=d.slot_cd_max(j)
+		var f=clampf(1.0-float(d.cd[j])/float(max_cd),0.0,1.0) if (is_active and max_cd>0) else 0.0
 		var active_f=flash("slot"+str(j),.44)
 		var c=slot_color(j)
 		var bright=active_f>0 or hovered==j
-		var edge=c if bright else Color("6d604b")
-		cut(x-88,732,176,144,I.lerp(c,.05+active_f*.14),edge,10)
-		if bright:glow(Vector2(x,798),112,Color(c,.28),.81)
-		emblem(id,Vector2(x-42,779),c)
-		txt(TYPES[j],x+6,765,16,G)
-		txt(Circuit.SHORT[id],x+5,796,25,P)
+		var edge=c if bright else (Color("423b32") if not is_active else Color("6d604b"))
+		cut(x-88,732,176,144,I.lerp(c,(.01 if not is_active else .05)+active_f*.14),edge,10)
+		if bright and is_active:glow(Vector2(x,798),112,Color(c,.28),.81)
+		emblem(id,Vector2(x-42,779),c,j)
+		txt(TYPES[j],x+6,765,16,G if is_active else Color(MUTED,.75))
+		txt(d.slot_short(j) if is_active else "未接驳",x+5,796,25 if is_active else 20,P if is_active else Color(MUTED,.8))
 		gauge(x-68,817,136,6,f,c)
-		txt(slot_state(j),x,858,22,c if bright or f>=1 else P,1)
-		disk(Vector2(x,732),6,G if j in [5,0] and pairs else M)
+		txt(slot_state(j),x,858,22,c if bright or f>=1 else (P if is_active else Color(MUTED,.75)),1)
+		disk(Vector2(x,732),6,G if j in [5,0] and pairs and d.pair() else M)
 	if d.pair() and pairs:
 		cord(Vector2(socket_x(5),733),Vector2(socket_x(0),733),21,G,2,1-flash("pair",.6) if ago("pair")<.6 else -1)
 	if wired or tags_on:
-		var paths=[[5,1 if parts[5]==9 else 0]] if wired else []
-		if wired and (parts[0]==0 or parts[2]==5):paths.append([0,4])
+		var paths=[]
+		if wired and parts[5]==8:paths.append([5,0])
+		elif wired and parts[5]==9 and d.slot_active(1):paths.append([5,1])
+		if wired and (parts[0]==0 or parts[2]==5) and d.slot_active(4):paths.append([0,4])
 		if wired and parts[1]==3:paths.append([1,0])
 		if tags_on and parts[2]==4:
 			for k in [4,0,5]:
@@ -657,8 +697,8 @@ func show_slots():
 		if life_span>.7:glow(to_p,96,Color(j[3],.65))
 	show_slot_controls()
 	if hovered>=0 and not paused and ended<0:
-		var id=parts[hovered]
-		skill_tip(socket_x(hovered),Circuit.NAMES[id],TYPES[hovered]+"   /   基础冷却 %.1f 秒"%(Circuit.CD[id]*.01),slot_detail(hovered),slot_color(hovered))
+		var sub=TYPES[hovered]+("   /   基础冷却 %.1f 秒"%(d.slot_cd_max(hovered)*.01) if d.slot_active(hovered) else "   /   空槽")
+		skill_tip(socket_x(hovered),d.slot_name(hovered),sub,slot_detail(hovered),slot_color(hovered))
 
 func show_slot_controls():
 	btn("fire",18,735,205,58,"1   灼烧锅炉",EMBER,not lab_applied and parts==Circuit.FIRE)
@@ -670,7 +710,8 @@ func heads_up():
 	hud_band(0,134,Color("08171c"),Color("071018e3"))
 	rect(0,133,1600,2,G)
 	txt("圣 骸 深 潜",38,51,31,H,0,true)
-	var build_name="混合组装" if custom else ("灼烧锅炉" if parts[2]==4 else "流血母巢")
+	var eq_n=d.equipped_count()
+	var build_name="初始素体" if eq_n==0 else ("成长组装 (%d/6)"%eq_n if eq_n<6 else ("混合组装" if custom else ("灼烧锅炉" if parts[2]==4 else "流血母巢")))
 	txt("泄压肉渠  /  "+build_name,40,93,21,accent)
 	if not lab_parts.is_empty():btn("equipped",254,14,182,42,"3   工坊配装",LIME,lab_applied)
 	txt("铆 骨 司 闸 官" if not training else "单 靶 试 验",800,46,32,P,1,true)
@@ -740,8 +781,8 @@ func inspect():
 	txt("信号记录    /    最近优先",889,215,21,H)
 	for i in 6:
 		var y=237+i*56
-		if i in [3,4]:txt(Circuit.NAMES[parts[i]],223,y+30,21,MUTED)
-		else:btn("swap"+str(i),197,y,292,43,Circuit.NAMES[parts[i]]+"  ⇄",accent)
+		if i in [3,4]:txt(d.slot_name(i),223,y+30,21,MUTED)
+		else:btn("swap"+str(i),197,y,292,43,d.slot_name(i)+"  ⇄",accent)
 		for j in 3:txt(d.stats[i][j],550+j*109,y+30,22,P,1)
 		if replay_pos+i<d.history.size():
 			var entry=d.history[replay_pos+i]

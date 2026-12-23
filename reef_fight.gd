@@ -256,7 +256,7 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 		# doc15 §6：分层耐久对照实验（默认 current 保持现有逻辑不变）
 		if room in ["A","B","C","D","F"] and species<3:
 			if exp_durability_mode=="current":
-				if zone in ["reef","bell"]:
+				if zone in ["reef","bell"] and not (zone=="reef" and room=="A" and not high):
 					life=roundi(life*1.25)
 					sh=roundi(sh*1.15)
 			elif exp_durability_mode=="tiered":
@@ -688,7 +688,7 @@ func enter(run):
 		if zone=="bell":
 			if run.path=="B":
 				for s in 6:
-					if is_mech_slot(s):cd[s]=cd[s]/2
+					if slot_active(s) and is_mech_slot(s):cd[s]=cd[s]/2
 			else:
 				poison=0
 		else:
@@ -735,8 +735,11 @@ func enter(run):
 			mark(i,false,3)
 	if run.cool.size()==6:
 		for i in 6:
+			if not slot_active(i):
+				cd[i]=0
+				continue
 			if not effects.has(i) or effects[i].instinct!="irritable":
-				var c=int(run.cool[i])
+				var c=mini(int(run.cool[i]),slot_cd_max(i))
 				if zone=="bell" and room=="D" and run.path=="B" and is_mech_slot(i):c=c/2
 				cd[i]=c
 	_refresh_squad_synergies()
@@ -862,6 +865,43 @@ func _record_heal_stat(source:String, raw_eff:float, gained:float, over_heal:flo
 	entry["count"]=int(entry.get("count",0))+1
 	bs[source]=entry
 	fight_stats["heal_by_source"]=bs
+
+func _incoming_enemy_hit_in()->int:
+	var best:=9999
+	for i in targets.size():
+		if not active(i):continue
+		var w:=int(targets[i].get("windup",0))
+		if w>0 and w<best:best=w
+	if boss_shock_wind>0 and boss_shock_wind<best:
+		best=boss_shock_wind
+	return best
+
+func _find_soonest_cast_to_delay(window_cs:int=50)->int:
+	var best_idx:=-1
+	var best_w:=window_cs+1
+	for i in targets.size():
+		if not active(i):continue
+		var w:=int(targets[i].get("windup",0))
+		if w>0 and w<best_w:
+			best_w=w
+			best_idx=i
+	return best_idx
+
+func _delay_enemy_cast(idx:int, delta_cs:int)->bool:
+	if not active(idx):return false
+	var t:Dictionary=targets[idx]
+	if int(t.get("windup",0))<=0:return false
+	# 首领抗控：同一读条累计硬停/直接延迟上限 1.2s（120 cs）
+	var is_boss:bool=(room=="H" and idx==0)
+	if is_boss:
+		var used:=int(t.get("cc_delay_used",0))
+		if used>=120:return false
+		var actual:=mini(delta_cs,120-used)
+		t["cc_delay_used"]=used+actual
+		t["windup"]=int(t.windup)+actual
+		return actual>0
+	t["windup"]=int(t.windup)+delta_cs
+	return true
 
 func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, is_dot:bool=false)->Dictionary:
 	var res:Dictionary=super.take_player_damage(raw_dmg,multi_hit,ward_mult,is_dot)
@@ -1495,7 +1535,12 @@ func hit(i,damage,src,ctx=null,force=0):
 		var reg_t=trait_tier(foe,"tr_limb_regen")
 		if reg_t>0 and room!="H":
 			foe.trait_regen_cd=int(ENEMY_TRAITS["tr_limb_regen"][1][reg_t-1])
-		if stage_before==1:
+		# 替换臂耗尽只触发自断，不再登记原生战利品。后续仍需处理夺臂和倒灌。
+		if stage_before==1 and zone=="chamber" and room=="H" and i==0 and boss_native_locked:
+			if boss_phase==1 and boss_swap_count==1 and active(0):
+				torn.append(4)
+				note("creator_shed",-1,0,4)
+		elif stage_before==1:
 			var is_boss_unit=(room=="H" and i==0)
 			var part=part_at(i)
 			# doc15 §1.3：首领原生部位整场最多拆取 1 件，跨阶段/韧性重蓄不重置
@@ -1612,7 +1657,8 @@ func hit(i,damage,src,ctx=null,force=0):
 			foe.hp=maxi(0,foe.hp-160)
 			dealt+=bud_dmg
 			pulse.emit("damage",-1,0,160,"")
-			for s in 6:cd[s]=maxi(0,cd[s]-80)
+			for s in 6:
+				if slot_active(s):cd[s]=maxi(0,cd[s]-80)
 			if boss_regen_count<2 and active(0):
 				boss_regen_tick=1
 
@@ -1651,7 +1697,7 @@ func _start_reverse_graft():
 	grafted_max_shell=55
 	grafted_atk_cd=240
 	locked_slots[0]=true
-	announce("二阶段 · 反向嫁接！造物主强夺主臂「%s」"% (["肉钻","血镰","锯盾","触手","锅炉","母巢","复眼","蜂巢","撞桩腿","蛙足"][grafted_part] if grafted_part>=0 and grafted_part<10 else "主臂"))
+	announce("二阶段 · 反向嫁接！造物主强夺主臂「%s」"% (["肉钻","血镰","锯盾","触手","锅炉","母巢","复眼","蜂巢","撞桩腿","蛙足"][grafted_part] if grafted_part>=0 and grafted_part<10 else "素体短钳"))
 	note("reverse_graft",-1,0,55,"反向嫁接 · 击破嫁接壳夺回主臂！")
 
 func _reclaim_grafted_arm():
@@ -1855,7 +1901,8 @@ func borrow():
 				announce(("拟态残臂" if zone=="chamber" else "孢血腺囊")+"  ·  拟态×%d + 超频"%mimic_stacks)
 			3:
 				heal_player(18.0*bm,"borrow")
-				for s in 6:cd[s]=maxi(0,cd[s]-120)
+				for s in 6:
+					if slot_active(s):cd[s]=maxi(0,cd[s]-120)
 				announce(("圣骸法印" if zone=="chamber" else "契约印记")+"  ·  回血 + 全槽 -1.2s")
 			4:
 				reversed_at=maxi(clock+80,entry[1])
@@ -1884,7 +1931,8 @@ func borrow():
 						hit(i,roundi(28*bm),-1)
 			3:
 				heal_player(16.0*bm,"borrow")
-				for s in 6:cd[s]=maxi(0,cd[s]-110)
+				for s in 6:
+					if slot_active(s):cd[s]=maxi(0,cd[s]-110)
 				announce("灵视菌囊  ·  回血 + 全槽 -1.1s")
 			4:
 				reversed_at=maxi(clock+80,entry[1])
@@ -1915,7 +1963,8 @@ func borrow():
 						hit(i,26,-1)
 			3:
 				heal_player(14,"borrow")
-				for s in 6:cd[s]=maxi(0,cd[s]-100)
+				for s in 6:
+					if slot_active(s):cd[s]=maxi(0,cd[s]-100)
 				announce("心泵腺体  ·  回血 +14 · 全槽 -1.0s")
 			4:
 				reversed_at=maxi(clock+80,entry[1])
@@ -1935,7 +1984,7 @@ func borrow():
 						targets[i].atk_cd=int(targets[i].get("atk_cd",0))+80
 						hit(i,32,-1)
 				for s in 6:
-					if is_mech_slot(s):cd[s]=maxi(0,cd[s]-100)
+					if slot_active(s) and is_mech_slot(s):cd[s]=maxi(0,cd[s]-100)
 				announce("发条撞锤  ·  震晕并加速机巧")
 			2:
 				heal_player(10,"borrow")
@@ -1943,7 +1992,8 @@ func borrow():
 				for i in targets.size():
 					if active(i):hit(i,26,-1)
 			3:
-				for s in 6:cd[s]=maxi(0,cd[s]-100)
+				for s in 6:
+					if slot_active(s):cd[s]=maxi(0,cd[s]-100)
 				grant_overclock(1.25,250,"调律钟芯 · 超频 1.25×")
 				announce("调律钟芯  ·  全槽 -1.0s + 超频")
 			4:
@@ -2163,10 +2213,10 @@ func _resolve_enemy_skill(i:int):
 			note("enemy_shield",-1,i,100,"齿轮盾卫 · 发条联盾")
 		"hammer_crush":
 			_deliver_enemy_attack(13.0*scale_d,false,1.5,true)
-			var best_s=0
+			var best_s=-1
 			for s in 6:
-				if cd[s]>0 and (cd[best_s]==0 or cd[s]<cd[best_s]):best_s=s
-			cd[best_s]+=60
+				if slot_active(s) and cd[s]>0 and (best_s<0 or cd[s]<cd[best_s]):best_s=s
+			if best_s>=0:cd[best_s]+=60
 			note("crush",-1,i,13,"撞锤 · 裂膜重击")
 		"vulture_dive":
 			_deliver_enemy_attack(9.0*scale_d,false,1.0)
@@ -2181,7 +2231,7 @@ func _resolve_enemy_skill(i:int):
 			apply_player_status("burn",2,400)
 			announce("司闸官 · 暴胀巨钻贯穿！")
 		"warden_shield":
-			t.shield=220.0*(1.25 if high else 1.0)
+			t.shield=140.0*(1.25 if high else 1.0)
 			t.shield_end=clock+420
 			announce("司闸官 · 折跃闸盾护膜")
 		"overseer_hammer":
@@ -2253,10 +2303,10 @@ func _resolve_enemy_skill(i:int):
 			_deliver_enemy_attack(10.0*scale_d,false,1.0)
 		"abyss_shock":
 			_deliver_enemy_attack(12.0*scale_d,false,1.2)
-			var slow_s=0
+			var slow_s=-1
 			for s in 6:
-				if cd[s]>0 and (cd[slow_s]==0 or cd[s]<cd[slow_s]):slow_s=s
-			cd[slow_s]+=75
+				if slot_active(s) and cd[s]>0 and (slow_s<0 or cd[s]<cd[slow_s]):slow_s=s
+			if slow_s>=0:cd[slow_s]+=75
 		"bone_rite":
 			_deliver_enemy_attack(11.0*scale_d,false,1.25)
 			apply_player_status("fragile",2,350)
@@ -2302,7 +2352,7 @@ func _trigger_bell_chime():
 	bell_pulse_tick=clock
 	var boosted=0
 	for s in 6:
-		if is_mech_slot(s) and cd[s]>0:
+		if slot_active(s) and is_mech_slot(s) and cd[s]>0:
 			cd[s]=maxi(0,cd[s]-100)
 			boosted+=1
 	grant_overclock(1.20,200,"")
@@ -2345,13 +2395,15 @@ func _step_boss_mechanics():
 					pulse.emit("damage",-1,0,bf_dmg,"")
 				else:
 					_deliver_enemy_attack(18.0*(1.15 if high else 1.0),false,1.2)
+					note("graft_strike",-1,0,grafted_part)
 					announce("造物主以你的主臂发动反击！")
 		if hijack_active and not hijack_reversed:
 			hijack_wind-=1
 			if hijack_wind<=0:
 				hijack_wind=550
 				_deliver_enemy_attack(22.0*(1.15 if high else 1.0),false,1.3)
-				for s in [0,2]:cd[s]+=100
+				for s in [0,2]:
+					if slot_active(s):cd[s]+=100
 				announce("管路接管脉冲 · 冷却延迟 1.0s！（放压/破韧倒灌）")
 	# 半血二阶段转场（一至四层与无尽）
 	elif boss_phase==1 and b.hp*2<=b.maximum:
@@ -2404,7 +2456,8 @@ func _step_boss_mechanics():
 				var sdmg=(16.0 if zone=="furnace" else (14.0 if zone=="bell" else 12.0))*(1.25 if high else 1.0)
 				_deliver_enemy_attack(sdmg,false,1.15)
 				if zone=="bell":
-					for s in [0,4]:cd[s]+=70
+					for s in [0,4]:
+						if slot_active(s):cd[s]+=70
 					announce("失律钟鸣 · 延迟冷却！")
 				elif zone=="furnace":
 					apply_player_status("burn",2,400)
@@ -2443,6 +2496,7 @@ func enemy_step():
 		boss_swap_kind="bio" if boss_swap_kind=="mech" else "sacred"
 		torn.erase(4)
 		targets[0].shell=maxi(65,roundi(targets[0].max_shell*0.65))
+		note("creator_swap",-1,0,boss_swap_count)
 		announce("造物主自断换装 · 切换至「%s」武装！"%{"bio":"虫群","sacred":"圣骸"}[boss_swap_kind])
 	if (zone=="bell" or echo_mode=="bell" or zone=="chamber") and next_bell>=0 and clock>=next_bell:
 		next_bell+=bell_interval
@@ -2625,7 +2679,7 @@ func enemy_step():
 			if 5 not in torn:
 				t.sk2_cd=maxi(0,int(t.get("sk2_cd",0))-dec)
 				if t.sk2_cd==0:
-					t.sk2_cd=760 if zone=="reef" else 820
+					t.sk2_cd=920 if zone=="reef" else 820
 					if zone in ["chamber","endless"]:_start_windup(i,200,"creator_heart","黄金律心护膜" if zone=="chamber" else "深渊核过载")
 					elif zone=="spire":_start_windup(i,200,"priest_lung","孢子肺喷发蓄力")
 					elif zone=="furnace":_start_windup(i,200,"mother_furnace","焚炉心囊喷发")
