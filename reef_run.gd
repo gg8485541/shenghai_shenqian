@@ -1,11 +1,11 @@
 extends RefCounted
 const Fight=preload("res://reef_fight.gd")
-const PARTS=[1,2,9,3,0,2]
-const BELL_PARTS=[2,0,7,4,8,6]
-const FURNACE_PARTS=[1,0,9,5,0,4]
-const SPIRE_PARTS=[3,6,9,5,0,2]
-const CHAMBER_PARTS=[0,2,6,7,0,2]
-const ENDLESS_PARTS=[1,3,5,7,0,2]
+const PARTS=[1,59,9,3,0,2]
+const BELL_PARTS=[22,11,24,4,8,6]
+const FURNACE_PARTS=[53,10,36,20,29,5]
+const SPIRE_PARTS=[13,19,67,25,34,30]
+const CHAMBER_PARTS=[17,21,69,35,27,32]
+const ENDLESS_PARTS=[17,10,36,35,27,32]
 const ROOMS={"A":"进水口","B":"剥壳浅滩","C":"毒囊池","D":"汇流井","E":"止血龛","F":"蜕壳巢","G":"修复母虫","H":"铆骨司闸官"}
 const BELL_ROOMS={"A":"钟摆入口","B":"齿轮车间","C":"悬骨回廊","D":"主轴井","E":"静钟室","F":"共振腔","G":"调律台","H":"钟楼监工"}
 const FURNACE_ROOMS={"A":"心泵闸口","B":"沸血浅池","C":"熔丝巢穴","D":"涡轮汇井","E":"冷血静龛","F":"血池加战","G":"血泵圣坛","H":"泵房圣母"}
@@ -16,15 +16,28 @@ const MAX_EXTRA_SAMPLES=2
 const GRAFT_WHITELIST={
 	"back_socket":[
 		{"limb_part":"back_hive","drop_part":7,"faction_variant":"brass_order","label":"修会蜂巢"},
+		{"limb_part":"back_hive","drop_part":24,"faction_variant":"brood_hive","label":"骨膜腐翼"},
+		{"limb_part":"crab_lung","drop_part":25,"faction_variant":"rot_garden","label":"孢云背囊"},
 	],
 	"arm_socket":[
 		{"limb_part":"arm_drill","drop_part":0,"faction_variant":"brass_order","label":"修会肉钻"},
 		{"limb_part":"arm_blade","drop_part":1,"faction_variant":"heretic_lab","label":"渎神血镰"},
 		{"limb_part":"arm_shield","drop_part":2,"faction_variant":"bone_court","label":"圣庭锯盾"},
+		{"limb_part":"arm_blade","drop_part":10,"faction_variant":"heretic_lab","label":"啮骨链锯"},
+		{"limb_part":"arm_drill","drop_part":11,"faction_variant":"brass_order","label":"发条撞锤"},
+		{"limb_part":"arm_drill","drop_part":13,"faction_variant":"deep_abyss","label":"霜核喷口"},
+		{"limb_part":"arm_blade","drop_part":17,"faction_variant":"bone_court","label":"圣裁炽刃"},
 	],
 	"gland_head_socket":[
 		{"limb_part":"gland_eye","drop_part":6,"faction_variant":"deep_abyss","label":"深海复眼"},
 		{"limb_part":"gland_venom","drop_part":9,"faction_variant":"rot_garden","label":"腐生毒囊"},
+		{"limb_part":"gland_eye","drop_part":51,"faction_variant":"deep_abyss","label":"耳蜗听骨冠"},
+		{"limb_part":"gland_venom","drop_part":53,"faction_variant":"heretic_lab","label":"沸血狼颚"},
+		{"limb_part":"gland_eye","drop_part":35,"faction_variant":"bone_court","label":"戒律目镜"},
+	],
+	"leg_socket":[
+		{"limb_part":"arm_blade","drop_part":36,"faction_variant":"brood_hive","label":"蛛皇步足"},
+		{"limb_part":"arm_shield","drop_part":67,"faction_variant":"bone_court","label":"圣骨步足"},
 	],
 }
 const FACTION_POOLS={
@@ -63,7 +76,8 @@ func _init(store):
 		r={"zone":z,"phase":"start","room":"A","hp":_player_max_hp(),"ward":0,"cool":[],"charge":0,"depth":init_depth,
 		"path":"","visited":"","side":5 if (z=="reef" and int(lab.data.hunt)==2) else 4,"log":[],"reward_log":[],"amount":0,"points":0,
 		"seed":randi()%10000000,"route":0,"goal":-1,"stop":"","wins":0,"attempt":0,"settled_rooms":[],"claimed_contracts":[],
-		"mutations":[],"pending_mutation_offer":[],"mutation_node":"","resume_phase":"","pending_continue":"","claimed_nodes":[]}
+		"mutations":[],"pending_mutation_offer":[],"mutation_node":"","resume_phase":"","pending_continue":"","claimed_nodes":[],
+		"last_battle_loot":[],"haul_loot":[]}
 	else:
 		if not r.has("zone"):r["zone"]="reef"
 		if not r.has("reward_log"):r["reward_log"]=[]
@@ -76,11 +90,14 @@ func _init(store):
 		if not r.has("resume_phase"):r["resume_phase"]=""
 		if not r.has("pending_continue"):r["pending_continue"]=""
 		if not r.has("claimed_nodes"):r["claimed_nodes"]=[]
+		if not r.has("last_battle_loot"):r["last_battle_loot"]=[]
+		if not r.has("haul_loot"):r["haul_loot"]=[]
 
 func zone_id()->String:
 	return str(r.get("zone","reef"))
 
 func room_name(key:String)->String:
+	if key=="X":return "章节裂隙"
 	if zone_id()=="endless":return ENDLESS_ROOMS[key]
 	if zone_id()=="chamber":return CHAMBER_ROOMS[key]
 	if zone_id()=="spire":return SPIRE_ROOMS[key]
@@ -95,11 +112,7 @@ func zone_title()->String:
 	return "骨 钟 工 坊" if zone_id()=="bell" else "泄 压 肉 渠"
 
 func part_table()->Array:
-	if zone_id()=="endless":return ENDLESS_PARTS
-	if zone_id()=="chamber":return CHAMBER_PARTS
-	if zone_id()=="spire":return SPIRE_PARTS
-	if zone_id()=="furnace":return FURNACE_PARTS
-	return BELL_PARTS if zone_id()=="bell" else PARTS
+	return Fight.part_table_for(zone_id())
 
 func limb_names()->Array:
 	if zone_id()=="endless":return Fight.ENDLESS_LIMBS
@@ -125,6 +138,44 @@ func _player_max_hp()->int:
 	if frame=="seed_chitin_limb":return 85
 	return 100
 
+# 17 号 §5.6 可选章节裂隙 X：已解锁骨钟且本趟加压(depth>=2)时在第二岔路独立出现，永不挤走 E/F
+func roll_chapter_rift(force_roll:int=-1)->bool:
+	if zone_id()=="endless" or not bool(lab.data.get("bell_unlocked",false)) or int(r.get("depth",1))<2:
+		r["rift_open"]=false
+		return false
+	var misses:int=int(lab.data.get("rift_misses",0))
+	var rate:int=25 if int(r.depth)==2 else (35 if int(r.depth)==3 else 50)
+	var hit_rift:bool=false
+	if misses>=2:
+		hit_rift=true
+	else:
+		var rv:int=force_roll if force_roll>=0 else (int(r.get("seed",1))%100)
+		hit_rift=(rv<rate)
+	r["rift_open"]=hit_rift
+	r["rift_cleared"]=false
+	lab.data["rift_misses"]=0 if hit_rift else (misses+1)
+	return hit_rift
+
+func settle_rift_win()->Dictionary:
+	if not bool(r.get("rift_open",false)) or bool(r.get("rift_cleared",false)):
+		return {}
+	r["rift_cleared"]=true
+	lab.add_catalyst("aberrant_fluid",1)
+	var fpool:Array=FACTION_POOLS.get(zone_id(),["brass_order","brood_hive"])
+	var fv:String=str(fpool[int(r.get("seed",0))%fpool.size()])
+	var rpart:int=int(part_table()[0])
+	var is_new_r:bool=true
+	for o in lab.data.organs:
+		if int(o.part)==rpart:
+			is_new_r=false
+			break
+	var uid:int=lab.add_organ(rpart,"blue",lab.roll_trait(int(r.get("seed",1))),"rift",fv)
+	_record_battle_loot({"kind":"catalyst","catalyst_id":"aberrant_fluid","rarity":"special","amount":1,"reason":"章节裂隙","source":"章节裂隙","title":"禁忌畸变液","full_name":"禁忌畸变液","outcome":"禁忌畸变液 ×1"})
+	_record_battle_loot({"kind":"organ","part":rpart,"rarity":"blue","faction":fv,"amount":1,"is_new":is_new_r,"reason":"章节裂隙","source":"章节裂隙","outcome":"跨章变体完整件"})
+	r.log.push_front("章节裂隙突破 · 禁忌畸变液 ×1 + 跨章变体")
+	checkpoint()
+	return {"catalyst":"aberrant_fluid","organ_uid":uid,"faction_variant":fv}
+
 func start_room(key):
 	lab.data.dive_active=false
 	r.room=key
@@ -142,6 +193,12 @@ func start_room(key):
 	r["break_pref"]=lab.break_pref()
 	r["collected_genes"]=lab.data.genes.duplicate()
 	r["hunt_part"]=int(lab.data.hunt)
+	r["auto_policy"]=lab.data.get("auto_policy",{}).duplicate(true)
+	var tb=lab.data.get("tide_bounty",{})
+	if tb is Dictionary and bool(tb.get("accepted",false)) and str(tb.get("zone",""))==zone_id():
+		r["tide_echo"]=str(tb.get("echo",""))
+	else:
+		r["tide_echo"]=""
 	r["attempt"]=int(r.get("attempt",0))+1
 	r.phase="fight"
 	checkpoint()
@@ -214,13 +271,13 @@ func _is_wave_valid(units:Array, rm_key:String, max_grafts:int)->bool:
 	if link_or_regen>1:return false
 	return true
 
-func _build_unit_spec(z:String, depth:int, rm_key:String, wave_no:int, seat:int, sp:int, fv:String="wild")->Dictionary:
+func _build_unit_spec(z:String, depth:int, rm_key:String, wave_no:int, seat:int, sp:int, fv:String="wild", use_variant:bool=false)->Dictionary:
 	var uid="%d/%s/%d/%s/%d/%02d"%[int(r.seed),z,depth,rm_key,wave_no,seat+1]
 	var is_boss=(rm_key=="H" and sp==4)
 	var limb_sp=int(r.get("side",4)) if is_boss else sp
 	var sock_id=Fight.socket_for(z,limb_sp)
-	var ptbl=Fight.part_table_for(z)
-	var dp=int(ptbl[clampi(limb_sp,0,ptbl.size()-1)])
+	var pick_var:bool=(not is_boss) and (use_variant or (fv!="wild" and (depth>=2 or rm_key in ["F_B","F_C","G"])))
+	var dp=Fight.drop_part_for(z,limb_sp,pick_var)
 	return {
 		"uid":uid,
 		"wave":wave_no,
@@ -358,7 +415,14 @@ func _ensure_species_in_room(fm:Dictionary, units_map:Dictionary, rm_key:String,
 	var old_u:Dictionary=units_map[old_uid]
 	var seat=int(old_u.get("seat",replace_idx))
 	var keep_fv=fv if fv!="wild" else str(old_u.get("faction_variant","wild"))
-	var nu=_build_unit_spec(z,depth,rm_key,1,seat,sp,keep_fv)
+	var nu=_build_unit_spec(z,depth,rm_key,1,seat,sp,keep_fv,require_part>=0 and require_part==Fight.drop_part_for(z,sp,true))
+	if require_part>=0:
+		nu.limbs[0]["drop_part"]=require_part
+		if keep_fv=="wild" and require_part==Fight.drop_part_for(z,sp,true) and require_part!=Fight.drop_part_for(z,sp,false):
+			var fp:Array=FACTION_POOLS.get(z,["brass_order"])
+			var vfv:=str(fp[sp%fp.size()])
+			nu["faction_variant"]=vfv
+			nu.limbs[0]["faction_variant"]=vfv
 	nu["traits"]=old_u.get("traits",{})
 	units_map.erase(old_uid)
 	units_map[nu.uid]=nu
@@ -494,13 +558,14 @@ func freeze_segment(force:bool=false):
 				host_uid=chosen_uid
 			if hunt_uid=="":hunt_uid=host_uid
 			if "G" not in hunt_rooms:hunt_rooms.append("G")
-	# 2. 器官追猎（优先级高于普通登记 r.goal）
+	# 2. 器官追猎（优先级高于普通登记 r.goal；同时覆盖 HUNT_TABLE 常规件与变体件）
 	var hunt_part=int(lab.data.get("hunt",-1))
 	var ptbl=Fight.part_table_for(z)
+	var vtbl=Fight.variant_part_table_for(z)
 	if hunt_part>=0:
 		var match_sp:Array=[]
 		for sp_i in range(4):
-			if int(ptbl[sp_i])==hunt_part:match_sp.append(sp_i)
+			if int(ptbl[sp_i])==hunt_part or int(vtbl[sp_i])==hunt_part:match_sp.append(sp_i)
 		var boss_has=(int(ptbl[4])==hunt_part or int(ptbl[5])==hunt_part)
 		if not match_sp.is_empty():
 			var sp_t=int(match_sp[0])
@@ -678,8 +743,19 @@ func body_mutation_tags()->Dictionary:
 	var has_bleed:bool=(1 in parts or 3 in parts or 5 in parts or (fx.has(0) and str(fx[0].get("branch",""))=="return_rend"))
 	var has_blight:bool=(9 in parts or str(seeds.get("dermal",""))=="seed_pustule_sac" or h=="heart_rot")
 	var has_stasis:bool=(h=="heart_abyss")
-	var has_ward:bool=(1 in parts or h in ["heart_ichor","heart_frenzy"] or str(seeds.get("dermal",""))=="seed_porcelain")
+	var has_ward:bool=(2 in parts or h in ["heart_ichor","heart_frenzy"] or str(seeds.get("dermal",""))=="seed_sacred_porcelain")
 	var has_sync:bool=((parts.size()>=6 and ((parts[0]==0 and parts[5]==8) or (parts[0]==1 and parts[5]==9))) or h=="heart_mimic" or str(seeds.get("gland",""))=="seed_furnace_gland" or (fx.has(0) and str(fx[0].get("faction_variant",""))=="brass_order"))
+	for p in parts:
+		var pid:=int(p)
+		if pid<0 or not lab.Registry.has_id(pid):continue
+		var ptags:Array=lab.Registry.tags_of(pid)
+		if "burn" in ptags or "detonate_burn" in ptags or "consume_burn" in ptags:has_burn=true
+		if "bleed" in ptags or "reap" in ptags or "consume_bleed" in ptags:has_bleed=true
+		if "blight" in ptags:has_blight=true
+		if "stasis" in ptags or "arc" in ptags:has_stasis=true
+		if "ward" in ptags or "ward_synergy" in ptags or "ichor" in ptags:has_ward=true
+		if pid>=10 and ("cdr" in ptags or "cdr_main" in ptags or "cdr_overflow" in ptags or "reset_off" in ptags or "overclock" in ptags or "followup" in ptags or "broadcast" in ptags):
+			has_sync=true
 	for k in fx:
 		var fv=str(fx[k].get("faction_variant",""))
 		var rp=str(fx[k].get("relic_power",""))
@@ -821,7 +897,7 @@ func claim_mutation_fallback()->bool:
 	var cn:Array=r.get("claimed_nodes",[])
 	cn.append(nid)
 	r["claimed_nodes"]=cn
-	r.log.push_front("代谢稳态 · 回复 +18 生命 / +20 护膜")
+	r.log.push_front("代谢稳态 · 回复 +18%% 生命（+%d） / +20 护膜"%heal_amt)
 	_apply_mutation_exit()
 	return true
 
@@ -886,9 +962,43 @@ func _push_reward_log(source:String, part_name:String, fv:String, reason:String,
 	for k in meta:entry[k]=meta[k]
 	r.reward_log.push_front(entry)
 
+func _record_battle_loot(item:Dictionary):
+	if not r.has("last_battle_loot"):r["last_battle_loot"]=[]
+	if not r.has("haul_loot"):r["haul_loot"]=[]
+	var part:int=int(item.get("part",-1))
+	var slot:int=lab.part_slot(part) if part>=0 else -1
+	var title:String=str(item.get("title",""))
+	var full_name:String=str(item.get("full_name",""))
+	if part>=0:
+		if title=="":title=lab.Registry.short_of(part)
+		if full_name=="":full_name=lab.part_name(part)
+	var entry:Dictionary={
+		"kind":str(item.get("kind","organ")),
+		"part":part,
+		"slot":slot,
+		"rarity":str(item.get("rarity","white")),
+		"faction":str(item.get("faction","wild")),
+		"relic":str(item.get("relic","")),
+		"relic_tier":int(item.get("relic_tier",0)),
+		"amount":int(item.get("amount",1)),
+		"is_new":bool(item.get("is_new",false)),
+		"broken":bool(item.get("broken",false)),
+		"reason":str(item.get("reason","")),
+		"source":str(item.get("source","")),
+		"title":title,
+		"full_name":full_name if full_name!="" else title,
+		"outcome":str(item.get("outcome","")),
+		"origin_uid":str(item.get("origin_uid","")),
+		"catalyst_id":str(item.get("catalyst_id","")),
+		"room":str(r.get("room","")),
+		"won":true,
+	}
+	r["last_battle_loot"].append(entry)
+	r["haul_loot"].push_front(entry.duplicate(true))
+
 func _register_gene_and_research(species:int, broken:bool, complete:bool):
 	var z=zone_id()
-	var key=("b" if z=="bell" else "")+str(species)
+	var key=str(species) if z=="reef" else ("%s_%d"%[z,species])
 	var boss=species>=4
 	var elite=species==3
 	if broken and not lab.data.genes.has(key):
@@ -949,8 +1059,11 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 	rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,int(r.depth),str(r.room),str(r.path),wave_num,origin_uid,"loot",origin_socket)
 	if is_extra_sample:
 		_register_gene_and_research(species,broken,false)
+		if broken:lab.register_organ_gene(part)
 		lab.data.samples[str(part)]=lab.samples_of(part)+1
-		_push_reward_log(_source_label(host_sp,preset_fv),part_label,preset_fv,reason,"额外样本 +1",meta)
+		var ex_src:String=_source_label(host_sp,preset_fv)
+		_push_reward_log(ex_src,part_label,preset_fv,reason,"额外样本 +1",meta)
+		_record_battle_loot({"kind":"sample","part":part,"rarity":"sample","faction":preset_fv,"amount":1,"broken":broken,"reason":reason,"source":ex_src,"outcome":"额外样本 +1","origin_uid":origin_uid})
 		return
 	_register_gene_and_research(species,broken,killed)
 	var boss_defeat_sample=(boss and not killed and broken and loot_rules in ["doc14","doc15"])
@@ -959,6 +1072,8 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 		give_complete=true
 	elif not boss_defeat_sample:
 		give_complete=rng.randi_range(1,100)<=_complete_rate(species,broken,is_variant)
+	if broken or give_complete:
+		lab.register_organ_gene(part)
 	if give_complete:
 		var om=_roll_organ_meta(rng,z,part,elite,boss,preset_fv)
 		var first=true
@@ -971,8 +1086,10 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 		meta["faction"]=om.faction
 		meta["rarity"]=om.rarity
 		meta["amount"]=1
-		_push_reward_log(_source_label(host_sp,om.faction),part_label,om.faction,reason,outcome,meta)
-		if first:r.stop="首次获得 · "+lab.NAMES[part]
+		var org_src:String=_source_label(host_sp,om.faction)
+		_push_reward_log(org_src,part_label,om.faction,reason,outcome,meta)
+		_record_battle_loot({"kind":"organ","part":part,"rarity":om.rarity,"faction":om.faction,"relic":om.relic,"relic_tier":om.relic_tier,"amount":1,"is_new":first,"broken":broken,"reason":reason,"source":org_src,"outcome":outcome,"origin_uid":origin_uid})
+		if first:r.stop="首次获得 · "+lab.part_name(part)
 	else:
 		var n=rng.randi_range(4,6) if (elite or boss_defeat_sample) else rng.randi_range(1,2)
 		if "mut_pact_greed" in r.get("mutations",[]):n+=1
@@ -980,7 +1097,9 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 		meta["kind"]="sample"
 		meta["amount"]=n
 		var outcome=("样本 +%d（首领战败）"%n) if boss_defeat_sample else ("样本 +%d"%n)
-		_push_reward_log(_source_label(host_sp,preset_fv),part_label,preset_fv,reason,outcome,meta)
+		var smp_src:String=_source_label(host_sp,preset_fv)
+		_push_reward_log(smp_src,part_label,preset_fv,reason,outcome,meta)
+		_record_battle_loot({"kind":"sample","part":part,"rarity":"sample","faction":preset_fv,"amount":n,"broken":broken,"reason":reason,"source":smp_src,"outcome":outcome,"origin_uid":origin_uid})
 
 func reward(species,broken,complete=true):
 	var part=part_table()[clampi(species,0,part_table().size()-1)]
@@ -1051,6 +1170,8 @@ func settle(f):
 	if not r.has("settled_rooms"):r["settled_rooms"]=[]
 	if rkey in r.settled_rooms:return
 	r.settled_rooms.append(rkey)
+	r["last_battle_loot"]=[]
+	var haul_before:int=r.get("haul_loot",[]).size()
 	var win=f.hp>0
 	r.hp=f.hp
 	r.ward=0
@@ -1108,16 +1229,19 @@ func settle(f):
 		if win:
 			lab.data.boss_wins+=1
 			var hunt=int(lab.data.hunt)
+			var b_ptbl=Fight.part_table_for(z)
+			if hunt in [int(b_ptbl[4]),int(b_ptbl[5])] and int(b_ptbl[f.side])!=hunt:
+				lab.data.samples[str(hunt)]=lab.samples_of(hunt)+5
+				r.log.push_front(lab.part_name(hunt)+"  追猎样本 +5")
+				_record_battle_loot({"kind":"sample","part":hunt,"rarity":"sample","amount":5,"reason":"首领追猎","source":"首领追猎","outcome":"追猎样本 +5"})
+			elif hunt==int(b_ptbl[f.side]):
+				r.stop="首领追猎完成"
 			if z=="reef":
-				if hunt in lab.BOSS_PARTS and PARTS[f.side]!=hunt:
-					lab.data.samples[str(hunt)]=lab.samples_of(hunt)+5
-					r.log.push_front(lab.NAMES[hunt]+"  追猎样本 +5")
-				elif hunt==PARTS[f.side]:r.stop="首领追猎完成"
 				if not bool(lab.data.bell_unlocked):
 					lab.data.bell_unlocked=true
 					r.stop="已解锁第二层 · 骨钟工坊"
 					r.log.push_front(r.stop)
-				if int(r.depth)==2:lab.data.deep_clear=true
+				if int(r.depth)>=2:lab.data.deep_clear=true
 			elif z=="bell":
 				var first_bell=int(lab.data.bell_wins)==0
 				lab.data.bell_wins=int(lab.data.bell_wins)+1
@@ -1154,6 +1278,7 @@ func settle(f):
 					r.stop="心室首胜 · 开放无尽深渊与追猎契约！"
 					r.log.push_front(r.stop)
 				if int(r.depth)>=2:lab.data["chamber_deep_clear"]=true
+				r["ending_pending"]=true
 			else:
 				lab.data["endless_wins"]=int(lab.data.get("endless_wins",0))+1
 				lab.data["endless_best"]=maxi(int(lab.data.get("endless_best",0)),int(r.depth))
@@ -1162,14 +1287,40 @@ func settle(f):
 			var gain=16+mini(20,(int(r.depth)-1)*2) if z=="endless" else (16 if z=="chamber" else 12)
 			if "mut_pact_greed" in r.get("mutations",[]):gain+=4
 			lab.data.nutrition+=gain
+			_record_battle_loot({"kind":"nutrition","rarity":"nutrition","amount":gain,"reason":"首领通关","source":"首领通关","title":"营养液","full_name":"营养液","outcome":"营养液 +%d"%gain})
 			if z!="endless":
-				var granted_cats:Dictionary=lab.grant_segment_catalysts(z,int(r.depth))
+				var cur_d:int=int(r.depth)
+				lab.record_pressure_clear(z,cur_d)
+				var is_chain:bool=int(r.get("wins",0))>1
+				var granted_cats:Dictionary=lab.grant_segment_catalysts(z,cur_d,is_chain)
 				for ck in granted_cats:
 					var cname:=str(lab.Registry.CATALYSTS.get(str(ck),{}).get("name",ck))
-					r.log.push_front("触媒收获 · %s ×%d"%[cname,int(granted_cats[ck])])
+					var cnt_c:int=int(granted_cats[ck])
+					r.log.push_front("触媒收获 · %s ×%d"%[cname,cnt_c])
+					_record_battle_loot({"kind":"catalyst","catalyst_id":str(ck),"rarity":"special" if str(ck)=="aberrant_fluid" else "blue","amount":cnt_c,"reason":"触媒收获","source":"首领通关","title":cname,"full_name":cname,"outcome":"%s ×%d"%[cname,cnt_c]})
+				if cur_d==3:
+					lab.add_catalyst("aberrant_fluid",1)
+					r.log.push_front("超压保底 · 禁忌畸变液 ×1")
+					_record_battle_loot({"kind":"catalyst","catalyst_id":"aberrant_fluid","rarity":"special","amount":1,"reason":"超压保底","source":"超压保底","title":"禁忌畸变液","full_name":"禁忌畸变液","outcome":"禁忌畸变液 ×1"})
+				elif cur_d>=4:
+					lab.add_catalyst("aberrant_fluid",2)
+					r.log.push_front("禁忌深度保底 · 禁忌畸变液 ×2")
+					_record_battle_loot({"kind":"catalyst","catalyst_id":"aberrant_fluid","rarity":"special","amount":2,"reason":"禁忌深度保底","source":"禁忌深度保底","title":"禁忌畸变液","full_name":"禁忌畸变液","outcome":"禁忌畸变液 ×2"})
+				elif cur_d==2 and (int(r.get("seed",1))%4)==0:
+					lab.add_catalyst("aberrant_fluid",1)
+					r.log.push_front("加压首领 · 禁忌畸变液 ×1")
+					_record_battle_loot({"kind":"catalyst","catalyst_id":"aberrant_fluid","rarity":"special","amount":1,"reason":"加压首领","source":"加压首领","title":"禁忌畸变液","full_name":"禁忌畸变液","outcome":"禁忌畸变液 ×1"})
+				var tide_bonus:Dictionary=lab.settle_tide_bounty_on_clear(z)
+				if not tide_bonus.is_empty():
+					r.log.push_front("潮汐悬赏箱 · 额外 2 份本章触媒")
+					for tck in tide_bonus:
+						var tcname:=str(lab.Registry.CATALYSTS.get(str(tck),{}).get("name",tck))
+						_record_battle_loot({"kind":"catalyst","catalyst_id":str(tck),"rarity":"blue","amount":int(tide_bonus[tck]),"reason":"潮汐悬赏箱","source":"潮汐悬赏箱","title":tcname,"full_name":tcname,"outcome":"%s ×%d"%[tcname,int(tide_bonus[tck])]})
 			var new_res:Array=lab.check_research_rewards()
 			for rpid in new_res:
-				r.log.push_front("章节研究完成 · 获得 %s"%lab.Registry.name_of(int(rpid)))
+				var rname:String=lab.Registry.name_of(int(rpid))
+				r.log.push_front("章节研究完成 · 获得 %s"%rname)
+				_record_battle_loot({"kind":"research","part":int(rpid),"rarity":"purple","amount":1,"is_new":true,"reason":"章节研究","source":"章节研究","outcome":"研究成品"})
 			r.amount+=gain
 			r.wins+=1
 			lab.grow(true)
@@ -1213,7 +1364,7 @@ func settle(f):
 				if not f.active(i) or sp in f.torn:
 					rewarded_sp[sp]=true
 					reward(sp,sp in f.torn,not f.active(i))
-		var ekey="b_early" if zone_id()=="bell" else "early"
+		var ekey="early" if zone_id()=="reef" else ("b_early" if zone_id()=="bell" else (zone_id()+"_early"))
 		if f.special and not lab.data.genes.has(ekey):
 			lab.data.genes[ekey]=true
 			r.stop="首次登记 · 断律钟芯" if zone_id()=="bell" else "首次登记 · 抑制修复"
@@ -1231,8 +1382,27 @@ func settle(f):
 		if not offer_mutations(g_nid,"H",""):
 			r.phase="H"
 	else:
-		r.phase={"A":"fork","B":"D","C":"D","D":"rest","F":"G","G":"H","H":"bell"}[r.room]
+		if r.room=="D":
+			roll_chapter_rift()
+		elif r.room=="X":
+			settle_rift_win()
+		r.phase={"A":"fork","B":"D","C":"D","D":"rest","F":"G","X":"G","G":"H","H":"bell"}[r.room]
+	for bl in r.get("last_battle_loot",[]):
+		bl["won"]=win
+	var added_haul:int=maxi(0,r.get("haul_loot",[]).size()-haul_before)
+	for hi in added_haul:
+		r["haul_loot"][hi]["won"]=win
 	checkpoint()
+
+func choose_ending(ending_id:String)->Dictionary:
+	if not lab.record_ending(ending_id):
+		return {}
+	r["ending_pending"]=false
+	r["chosen_ending"]=ending_id
+	var edef:Dictionary=lab.ENDINGS[ending_id]
+	r.log.push_front("终局达成 · %s（%s）"%[str(edef.title).replace(" ",""),str(edef.short)])
+	checkpoint()
+	return edef
 
 func _fulfill_contract(meta:Dictionary={}):
 	if zone_id()!="endless" or not lab.contract_active():return
@@ -1248,26 +1418,31 @@ func _fulfill_contract(meta:Dictionary={}):
 	rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),zone_id(),int(r.depth),str(r.room),str(r.path),1,cid,"contract")
 	var trait_id=lab.roll_trait(rng.randi_range(1,50000))
 	lab.add_organ(part,"purple",trait_id,"contract",fv,rp,rt)
+	lab.register_organ_gene(part)
 	c["fulfilled"]=true
 	lab.data["hunt_contract"]=c
 	r.claimed_contracts.append(cid)
 	var outcome="契约保底完整件"+(" · "+str(lab.RELIC_POWERS[rp][0])+"%d"%rt if rp!="" else "")
 	var src=str(meta.get("source","追猎契约"))
+	var pname=lab.part_name(part)
 	if meta.is_empty():
 		var tag=str(lab.FACTION_VARIANTS.get(fv,["",""])[0])+(" · "+str(lab.RELIC_POWERS[rp][0])+"%d"%rt if rp!="" else "")
-		r.stop="契约达成 · 获得 %s（%s）"%[lab.NAMES[part],tag]
-		_push_reward_log(src,lab.NAMES[part],fv,"契约兑现",outcome,{"kind":"contract","part":part,"amount":1,"contract_id":cid})
+		r.stop="契约达成 · 获得 %s（%s）"%[pname,tag]
+		_push_reward_log(src,pname,fv,"契约兑现",outcome,{"kind":"contract","part":part,"amount":1,"contract_id":cid})
+		_record_battle_loot({"kind":"contract","part":part,"rarity":"purple","faction":fv,"relic":rp,"relic_tier":rt,"amount":1,"reason":"契约兑现","source":src,"outcome":outcome})
 	else:
-		r.stop="契约达成 · 获得 %s"%lab.NAMES[part]
+		r.stop="契约达成 · 获得 %s"%pname
 		var m=meta.duplicate()
 		m["kind"]="contract"
 		m["amount"]=1
 		m["contract_id"]=cid
-		_push_reward_log(_source_label(int(meta.get("species",0)),fv),lab.NAMES[part],fv,"契约兑现",outcome,m)
+		var csrc:String=_source_label(int(meta.get("species",0)),fv)
+		_push_reward_log(csrc,pname,fv,"契约兑现",outcome,m)
+		_record_battle_loot({"kind":"contract","part":part,"rarity":"purple","faction":fv,"relic":rp,"relic_tier":rt,"amount":1,"broken":bool(meta.get("broken",false)),"reason":"契约兑现","source":csrc,"outcome":outcome,"origin_uid":str(meta.get("uid",""))})
 
 func deeper():
 	if r.phase!="bell":return
-	if zone_id()!="endless" and r.depth!=1:return
+	if zone_id()!="endless" and int(r.depth)>=maxi(2,lab.max_pressure_for(zone_id())):return
 	r.depth=int(r.depth)+1
 	r.cool=[]
 	r.charge=0

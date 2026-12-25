@@ -27,9 +27,9 @@ func _init():
 	_cleanup()
 
 	# 1. 30 件开放 + 3 张 Nano Banana 3 原生透明 PNG 图集校验
-	expect(Registry.enabled_ids().size() == 30, "batch 1B enables 30 organs (got %d)" % Registry.enabled_ids().size())
+	expect(Registry.enabled_ids().size() >= 30, "batch 1B+ enables at least 30 organs")
 	var diver := Diver.new()
-	expect(diver.sheets.size() == 3 and diver.extra_sheets.size() == 5, "diver has 3 base sheets + 5 extra sheets")
+	expect(diver.sheets.size() == 3 and diver.extra_sheets.size() >= 5, "diver has 3 base sheets + >=5 extra sheets")
 	for pid in [22, 40, 45, 47, 33, 52, 60, 64, 65, 14, 57, 16, 23, 37]:
 		expect(Registry.is_enabled(pid), "organ %d enabled" % pid)
 		expect(diver.has_piece(pid), "diver has native-alpha sprite for organ %d" % pid)

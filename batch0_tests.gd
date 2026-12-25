@@ -192,12 +192,12 @@ func _init():
 			expect(m.has("anchor") and m.anchor is Vector2 and is_finite(m.anchor.x) and is_finite(m.anchor.y),
 				"valid mount for organ %d on %s" % [pid, sk])
 
-	# 8. 未开放批次器官禁止契约与克隆
+	# 8. 未解锁蓝图/无效器官禁止契约与克隆
 	re.data.endless_unlocked = true
 	re.data.nutrition = 100
-	re.data.samples["12"] = 20
-	expect(not re.sign_hunt_contract(12), "future batch organ 12 cannot be contracted yet")
-	expect(not re.clone(12), "future batch organ 12 cannot be cloned yet")
+	re.data.samples["999"] = 20
+	expect(not re.sign_hunt_contract(49), "locked blueprint 49 cannot be contracted before unlock")
+	expect(not re.clone(999), "invalid organ 999 cannot be cloned")
 
 	# 9. 单次施放来源编号与单源防重入校验
 	var c_id := Circuit.new([0, 2, 4, 6, 7, 8])

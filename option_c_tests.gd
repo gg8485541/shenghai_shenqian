@@ -43,7 +43,7 @@ func _test_slice_3a_hive_crab():
 	var l0: Dictionary = f.targets[0].limbs[0]
 	var l1: Dictionary = f.targets[1].limbs[0]
 	ok(bool(l0.grafted) and str(l0.limb_part) == "back_hive" and int(l0.drop_part) == 7 and str(l0.faction_variant) == "brass_order", "seat 0 应为修会蜂巢蟹（drop_part=7）")
-	ok(not bool(l1.grafted) and str(l1.limb_part) == "reef:1" and int(l1.drop_part) == 2, "seat 1 应保留原生清理蟹对照（drop_part=2）")
+	ok(not bool(l1.grafted) and str(l1.limb_part) == "reef:1" and int(l1.drop_part) == 59, "seat 1 应保留原生清理蟹对照（drop_part=59）")
 	# 蜂巢蟹蓄力应发 hive_volley 而非 crab_shell
 	f.targets[0].sk_cd = 1
 	f.targets[0].atk_cd = 999

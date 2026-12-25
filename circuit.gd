@@ -149,6 +149,51 @@ var prism_end:int=0
 var siphon_queue:Array=[]
 var anchor_watch_end:int=0
 var anchor_triggered:bool=false
+var blood_gun_right:bool=false
+var pain_heart_shock_cd:int=0
+var cocoon_end:int=0
+var cocoon_broken:bool=false
+var pain_hood_end:int=0
+var pain_hood_max_loss:int=0
+var pain_hood_src:int=-1
+var suture_borrow_end:int=0
+var suture_borrow_used:bool=false
+var hot_zone_row:int=-1
+var hot_zone_end:int=0
+var hot_zone_moved:Dictionary={}
+var spider_corpses:int=0
+var spider_chip_used:Dictionary={}
+var ember_fuses:Array=[] # [{"target":idx,"end":clock,"src_id":cast_id}]
+var recoil_attack_count:int=0
+var reaction_busy:bool=false
+var lung_ward_end:int=0
+var lung_burst_done:bool=false
+var last_borrow_shape:String="" # "" | "single" | "pierce" | "scatter" | "utility"
+var jelly_pulses:Array=[] # [clock_at, ...]
+var sucker_ticks:Array=[] # [{"at":clock,"target":idx,"ctx":ctx}]
+var frost_rail_end:int=0
+var frost_rail_moved:Dictionary={}
+var frost_rail_primary:int=-1
+var mycelial_extended:Dictionary={}
+var mirror_lock_cast:int=-1
+var mirror_accum_dmg:float=0.0
+var mirror_src_enemy:int=-1
+var mirror_weak_cd:int=0
+var mirror_weak_seen:Dictionary={}
+var decoy_end:int=0
+var decoy_used:bool=false
+var shunt_end:int=0
+var shunt_used:bool=false
+var shunt_target_slot:int=-1
+var nail_target:int=-1
+var nail_end:int=0
+var nail_intercepted:bool=false
+var pilgrim_kick_at:int=0
+var pilgrim_ward_hit:bool=false
+var eye_wheel_beam_cd:int=0
+var fission_fallback_count:int=0
+var incubator_has_embryo:bool=false
+var incubator_hatch_blast:bool=false
 
 const EFFECT_NAMES={
 	"return_rend":"收钻撕裂","pierce_burn_3":"贯穿灼烧",
@@ -190,7 +235,7 @@ func _init(parts=FIRE, wires=true, paired=true, first_delay=0, training=0, allow
 			ichor_enabled=true
 	apply_gene_seeds(seeds)
 	heart=heart_id if heart_id!="" else "heart_embryo"
-	if heart=="heart_ichor" or gene_seeds.dermal=="seed_sacred_porcelain" or int(relic_tiers.get("relic_ichor_leech",0))>0:
+	if heart=="heart_ichor" or gene_seeds.dermal=="seed_sacred_porcelain" or int(relic_tiers.get("relic_ichor_leech",0))>0 or int(ids[1])==21 or int(ids[2])==31:
 		ichor_enabled=true
 	if int(relic_tiers.get("relic_dual_port",0))>0:
 		max_hops+=2 if int(relic_tiers["relic_dual_port"])>=3 else 1
@@ -226,6 +271,7 @@ func unit(life):
 		"burn":0,"blood":0,"fire_end":0,"bleed_end":0,
 		"blight":0,"blight_end":0,
 		"stasis":0,"stasis_end":0,
+		"frost":0,"frost_end":0,"freeze_end":0,"freeze_cd_end":0,"ice_crack_end":0,
 		"fragile":0,"fragile_end":0,
 		"brand_judge":0.0,"brand_judge_end":0,
 		"brand_hex":0.0,"brand_hex_end":0,
@@ -313,55 +359,55 @@ static func compute_resonances(p_ids:Array, p_effects:Dictionary={}, p_heart:Str
 	var out:Array=[]
 
 	# === 一、五大跨系异化共鸣 ===
-	var bf_src=(s0==1 or s1==3 or s2==5 or _any_tag(p_ids,"bleed") or _any_tag(p_ids,"brood") or _has_variant(p_effects,"brood_hive") or _has_variant(p_effects,"heretic_lab"))
-	var bf_dst=(s0==0 or s1==2 or s2==4 or s4==7 or _any_tag(p_ids,"mech") or _has_variant(p_effects,"brass_order"))
+	var bf_src=(s0==1 or s1==3 or s2==5 or _any_tag(p_ids,"bleed") or _any_tag(p_ids,"brood") or _any_tag(p_ids,"blight") or _any_tag(p_ids,"frenzy") or _has_variant(p_effects,"brood_hive") or _has_variant(p_effects,"heretic_lab"))
+	var bf_dst=(s0==0 or s1==2 or s2==4 or s4==7 or _any_tag(p_ids,"mech") or _any_tag(p_ids,"burn") or _has_variant(p_effects,"brass_order"))
 	var bf_st="active" if (p_linked and bf_src and bf_dst) else ("near" if ((bf_src and bf_dst and not p_linked) or (bf_src!=bf_dst)) else "off")
 	var bf_hint="管路断开，接通管路即可点亮" if (bf_src and bf_dst and not p_linked) else ("缺血肉/虫族触发件" if bf_dst else "缺机巧接收端")
 	out.append({"id":"blood_fuel","category":"cross","name":"血燃驱动","state":bf_st,"missing_hint":"" if bf_st=="active" else bf_hint,"color":Color("ff7f45")})
 
-	var go_src=(s2==4 or s1==2 or p_heart=="heart_brass" or _has_variant(p_effects,"brass_order"))
-	var go_dst=(s0==1 or s1==3 or s2==5 or s5==9 or _any_tag(p_ids,"brood") or _any_tag(p_ids,"blight") or _has_variant(p_effects,"brood_hive") or _has_variant(p_effects,"rot_garden"))
+	var go_src=(s2==4 or s1==2 or p_heart=="heart_brass" or _any_tag(p_ids,"mech") or _any_tag(p_ids,"overclock") or _has_variant(p_effects,"brass_order"))
+	var go_dst=(s0==1 or s1==3 or s2==5 or s5==9 or _any_tag(p_ids,"bleed") or _any_tag(p_ids,"brood") or _any_tag(p_ids,"blight") or _any_tag(p_ids,"summon") or _has_variant(p_effects,"brood_hive") or _has_variant(p_effects,"rot_garden"))
 	var go_st="active" if (p_linked and go_src and go_dst) else ("near" if ((go_src and go_dst and not p_linked) or (go_src!=go_dst)) else "off")
 	var go_hint="管路断开，接通管路即可点亮" if (go_src and go_dst and not p_linked) else ("缺机巧超频源" if go_dst else "缺血肉/虫族下游")
 	out.append({"id":"gear_overclock","category":"cross","name":"齿轮超频","state":go_st,"missing_hint":"" if go_st=="active" else go_hint,"color":Color("64d9ff")})
 
-	var bb_src=(s5==9 or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac" or p_heart=="heart_rot")
-	var bb_dst=(s2==4)
+	var bb_src=(s5==9 or _any_tag(p_ids,"blight") or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac" or p_heart=="heart_rot")
+	var bb_dst=(s2==4 or _any_tag(p_ids,"detonate_burn") or _any_tag(p_ids,"consume_burn"))
 	var bb_st="active" if (bb_src and bb_dst) else ("near" if (bb_src or bb_dst) else "off")
 	var bb_hint="缺孢蚀供给(蛙足/腐生/脓球)" if bb_dst else "缺锅炉引爆出口"
 	out.append({"id":"blight_burn","category":"cross","name":"毒火爆燃","state":bb_st,"missing_hint":"" if bb_st=="active" else bb_hint,"color":Color("c4ec84")})
 
-	var ib_src=(s0==1 or _has_variant(p_effects,"heretic_lab") or p_heart=="heart_frenzy")
-	var ib_dst=(p_heart=="heart_ichor" or _has_variant(p_effects,"bone_court") or dermal=="seed_sacred_porcelain")
+	var ib_src=(s0==1 or _any_tag(p_ids,"bleed") or _any_tag(p_ids,"self_dmg") or _has_variant(p_effects,"heretic_lab") or p_heart=="heart_frenzy")
+	var ib_dst=(p_heart=="heart_ichor" or _any_tag(p_ids,"ichor") or _any_tag(p_ids,"brand_judge") or _has_variant(p_effects,"bone_court") or dermal=="seed_sacred_porcelain")
 	var ib_st="active" if (ib_src and ib_dst) else ("near" if (ib_src or ib_dst) else "off")
 	var ib_hint="缺流血/自损源(血镰/渎神)" if ib_dst else "缺圣膏载体(圣心/圣庭/圣瓷)"
 	out.append({"id":"ichor_blood","category":"cross","name":"净血祝圣","state":ib_st,"missing_hint":"" if ib_st=="active" else ib_hint,"color":Color("f4d47c")})
 
-	var ni_src=(s5==9 or _has_variant(p_effects,"deep_abyss") or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac")
-	var ni_dst=(s0==0 or s3==6 or p_heart=="heart_abyss")
+	var ni_src=(s5==9 or _any_tag(p_ids,"stasis") or _any_tag(p_ids,"arc") or _any_tag(p_ids,"blight") or _has_variant(p_effects,"deep_abyss") or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac")
+	var ni_dst=(s0==0 or s3==6 or _any_tag(p_ids,"heavy_break") or _any_tag(p_ids,"mark") or p_heart=="heart_abyss")
 	var ni_st="active" if (ni_src and ni_dst) else ("near" if (ni_src or ni_dst) else "off")
 	var ni_hint="缺麻痹/孢蚀供给" if ni_dst else "缺高频破拆(肉钻/复眼)"
 	out.append({"id":"neural_intercept","category":"cross","name":"神经截停","state":ni_st,"missing_hint":"" if ni_st=="active" else ni_hint,"color":Color("7fb8ff")})
 
 	# === 二、四大核心引擎闭环 ===
-	var lb_src=(s0==0 or s4==7 or _has_variant(p_effects,"brass_order"))
-	var lb_dst=(s2==4)
+	var lb_src=(s0==0 or s4==7 or _any_tag(p_ids,"burn") or _has_variant(p_effects,"brass_order"))
+	var lb_dst=(s2==4 or _any_tag(p_ids,"detonate_burn") or _any_tag(p_ids,"consume_burn"))
 	var lb_st="active" if (lb_src and lb_dst) else ("near" if (lb_src or lb_dst) else "off")
 	out.append({"id":"loop_boiler","category":"loop","name":"熔炉引爆环","state":lb_st,"missing_hint":"" if lb_st=="active" else ("缺铺火源(肉钻/蜂巢)" if lb_dst else "缺锅炉引爆"),"color":Color("ff9d4a")})
 
 	var has_retract=(p_effects.has(0) and str(p_effects[0].get("branch",""))=="return_rend")
-	var bl_src=(s1==3 or s0==1 or has_retract)
-	var bl_dst=(s0==1)
+	var bl_src=(s1==3 or s0==1 or _any_tag(p_ids,"bleed") or has_retract)
+	var bl_dst=(s0==1 or _any_tag(p_ids,"reap") or _any_tag(p_ids,"consume_bleed"))
 	var bl_st="active" if (bl_src and bl_dst) else ("near" if (bl_src or bl_dst) else "off")
 	out.append({"id":"loop_blood","category":"loop","name":"血月收割环","state":bl_st,"missing_hint":"" if bl_st=="active" else ("缺高效叠血源" if bl_dst else "缺血镰螳臂收割"),"color":Color("f07186")})
 
-	var br_src=(s0==1 or s1==3 or _has_variant(p_effects,"brood_hive") or gland=="seed_shoulder_maw")
-	var br_dst=(s2==5)
+	var br_src=(s0==1 or s1==3 or _any_tag(p_ids,"produce_nutrient") or _any_tag(p_ids,"brood") or _has_variant(p_effects,"brood_hive") or gland=="seed_shoulder_maw")
+	var br_dst=(s2==5 or _any_tag(p_ids,"consume_nutrient") or _any_tag(p_ids,"summon"))
 	var br_st="active" if (br_src and br_dst) else ("near" if (br_src or br_dst) else "off")
 	out.append({"id":"loop_brood","category":"loop","name":"虫潮吞噬环","state":br_st,"missing_hint":"" if br_st=="active" else ("缺养料产出源" if br_dst else "缺寄生母巢胸腔"),"color":Color("d2b578")})
 
-	var lw_src=(s1==2 or _has_variant(p_effects,"bone_court") or dermal=="seed_sacred_porcelain")
-	var lw_dst=(s1==2 or _has_innate(p_effects,"shatter_ward") or _has_innate(p_effects,"payback") or p_heart=="heart_ichor")
+	var lw_src=(s1==2 or _any_tag(p_ids,"ward") or _any_tag(p_ids,"ichor") or _has_variant(p_effects,"bone_court") or dermal=="seed_sacred_porcelain")
+	var lw_dst=(s1==2 or _any_tag(p_ids,"counter") or _any_tag(p_ids,"ward_synergy") or _any_tag(p_ids,"molt") or _any_tag(p_ids,"reflect") or _has_innate(p_effects,"shatter_ward") or _has_innate(p_effects,"payback") or p_heart=="heart_ichor")
 	var lw_st="active" if (lw_src and lw_dst) else ("near" if (lw_src or lw_dst) else "off")
 	out.append({"id":"loop_ward","category":"loop","name":"厚膜反打环","state":lw_st,"missing_hint":"" if lw_st=="active" else ("缺护膜生成件" if lw_dst else "缺护膜反打出口"),"color":Color("78e6d5")})
 
@@ -370,6 +416,22 @@ static func compute_resonances(p_ids:Array, p_effects:Dictionary={}, p_heart:Str
 	var sp_name="跃月斩" if (s0==1 and s5==9) else "地狱贯地钻"
 	var sp_st="active" if (is_pair and p_sync) else ("near" if is_pair else "off")
 	out.append({"id":"sync_pair","category":"sync","name":sp_name,"state":sp_st,"missing_hint":"" if sp_st=="active" else ("开启同步共振即可点亮" if is_pair else "需肉钻+撞桩或血镰+蛙足"),"color":Color("ffd97a")})
+
+	# === 四、17 号方案三条元素/生态反应共鸣 ===
+	var ts_src=_any_tag(p_ids,"frost")
+	var ts_dst=(_any_tag(p_ids,"burn") or _any_tag(p_ids,"detonate_burn") or _any_tag(p_ids,"consume_burn"))
+	var ts_st="active" if (ts_src and ts_dst) else ("near" if (ts_src or ts_dst) else "off")
+	out.append({"id":"thermal_shock","category":"reaction","name":"骤冷热爆","state":ts_st,"missing_hint":"" if ts_st=="active" else ("缺霜冻供给" if ts_dst else "缺灼烧/引爆源"),"color":Color("6ce5ff")})
+
+	var sc_src=_any_tag(p_ids,"frost")
+	var sc_dst=(_any_tag(p_ids,"stasis") or _any_tag(p_ids,"arc") or p_heart=="heart_abyss" or _has_variant(p_effects,"deep_abyss"))
+	var sc_st="active" if (sc_src and sc_dst) else ("near" if (sc_src or sc_dst) else "off")
+	out.append({"id":"superconduct","category":"reaction","name":"超导脆断","state":sc_st,"missing_hint":"" if sc_st=="active" else ("缺霜冻供给" if sc_dst else "缺麻痹/电弧触发"),"color":Color("9eb4ff")})
+
+	var fr_src=(_any_tag(p_ids,"blight") or dermal=="seed_pustule_sac" or p_heart=="heart_rot" or _has_variant(p_effects,"rot_garden"))
+	var fr_dst=(_any_tag(p_ids,"bleed") or _any_tag(p_ids,"reap") or _any_tag(p_ids,"consume_bleed"))
+	var fr_st="active" if (fr_src and fr_dst) else ("near" if (fr_src or fr_dst) else "off")
+	out.append({"id":"fester_rot","category":"reaction","name":"脓血溃烂","state":fr_st,"missing_hint":"" if fr_st=="active" else ("缺孢蚀供给" if fr_dst else "缺流血收割/耗血源"),"color":Color("b6e86b")})
 	return out
 
 func active_resonances()->Array:
@@ -463,6 +525,157 @@ func _on_enemy_displaced(idx:int):
 			if active(int(snare.a)):hit(int(snare.a),16,1,s_ctx,0)
 			if int(snare.b)>=0 and active(int(snare.b)):hit(int(snare.b),16,1,s_ctx,0)
 			note("snare",1,idx,16,"棘轮绞索 · 拉紧绞伤")
+	if hot_zone_end>0 and clock<=hot_zone_end and active(idx) and int(targets[idx].get("row",1 if idx>0 else 0))==hot_zone_row and not hot_zone_moved.has(idx):
+		hot_zone_moved[idx]=true
+		hit(idx,14,5,null,0)
+		note("hot_zone",5,idx,14,"烙铁热区 · 位移爆灼")
+	if frost_rail_end>0 and clock<=frost_rail_end and active(idx) and not frost_rail_moved.has(idx):
+		frost_rail_moved[idx]=true
+		apply_status(idx,"frost",2)
+		note("frost_rail",5,idx,2,"霜轨鳍足 · 位移挂霜 ×2")
+
+func is_frozen(i:int)->bool:
+	return active(i) and clock<int(targets[i].get("freeze_end",0))
+
+func is_ice_cracked(i:int)->bool:
+	return active(i) and clock<int(targets[i].get("ice_crack_end",0))
+
+func _trigger_thermal_shock(i:int):
+	if reaction_busy or not active(i):return
+	reaction_busy=true
+	var t=targets[i]
+	t["frost"]=0
+	t["frost_end"]=0
+	t["freeze_end"]=0
+	t.burn=0
+	t.fire_end=0
+	if int(t.shell)>0:
+		t.shell=maxi(0,t.shell-roundi(float(t.shell)*0.35))
+	_record_resonance("thermal_shock")
+	note("resonate",2,i,24,"骤冷热爆  ·  +24 伤 · 削韧 35%")
+	hit(i,24,-1)
+	reaction_busy=false
+
+func _trigger_superconduct(i:int):
+	if reaction_busy or not active(i):return
+	var t=targets[i]
+	var frozen_now:bool=is_frozen(i)
+	var fr:int=int(t.get("frost",0))
+	if not frozen_now and fr<2:return
+	reaction_busy=true
+	if frozen_now:t["freeze_end"]=0
+	else:t["frost"]=maxi(0,fr-2)
+	var r_i:int=int(t.get("row",1 if i>0 else 0))
+	_record_resonance("superconduct")
+	note("resonate",3,i,12,"超导脆断  ·  同排电弧 + 延后 0.6s")
+	for j in targets.size():
+		if active(j) and int(targets[j].get("row",1 if j>0 else 0))==r_i:
+			var d_arc:int=24 if float(targets[j].get("shield",0.0))>0.0 else 12
+			hit(j,d_arc,-1)
+			_delay_enemy_cast(j,60)
+	reaction_busy=false
+
+func _trigger_fester_rot(i:int):
+	if reaction_busy or not active(i):return
+	if int(targets[i].get("blight",0))<=0:return
+	reaction_busy=true
+	var r_i:int=int(targets[i].get("row",1 if i>0 else 0))
+	for j in targets.size():
+		if j!=i and active(j) and int(targets[j].get("row",1 if j>0 else 0))==r_i:
+			apply_status(j,"blight",1)
+	_record_resonance("fester_rot")
+	note("resonate",4,i,2,"脓血溃烂  ·  传孢 + 2 蛆")
+	for m in 2:
+		flights.append([clock+24+m*10,i,-1,null,{"dmg":8,"force":0,"projectile":false,"bleed":1 if m==0 else 0,"blight":1 if m==1 else 0}])
+	reaction_busy=false
+
+func _has_mycelial_head()->bool:
+	for s in ids.size():
+		if int(ids[s])==55:return true
+	return false
+
+func _on_mycelial_debuff(i:int, kind:String, ctx):
+	if not _has_mycelial_head() or ctx==null or not (ctx is Dictionary):return
+	if kind not in ["burn","bleed","blight","stasis","fragile","frost"]:return
+	if not can_respond_to_source(ctx,3):return
+	mark_source_responded(ctx,3)
+	var r_i:int=int(targets[i].get("row",1 if i>0 else 0))
+	var spread_t:int=-1
+	for j in targets.size():
+		if j!=i and active(j) and int(targets[j].get("row",1 if j>0 else 0))!=r_i:
+			spread_t=j
+			break
+	if spread_t>=0:
+		apply_status(spread_t,kind,1)
+		note("mycelial",3,spread_t,1,"菌丝寄瞳 · 跨排复制 "+kind)
+	else:
+		var mkey:String="%d_%s"%[i,kind]
+		var used:int=int(mycelial_extended.get(mkey,0))
+		if used<200:
+			var add_cs:int=mini(60,200-used)
+			mycelial_extended[mkey]=used+add_cs
+			var end_map:Dictionary={"burn":"fire_end","bleed":"bleed_end","blight":"blight_end","stasis":"stasis_end","fragile":"fragile_end","frost":"frost_end"}
+			var ek:String=str(end_map[kind])
+			targets[i][ek]=int(targets[i].get(ek,clock))+add_cs
+			note("mycelial",3,i,add_cs,"菌丝寄瞳 · 延长 %.1fs"%(add_cs*0.01))
+
+func _record_player_real_loss(loss:int, src_enemy:int=-1):
+	if loss<=0:return
+	if clock<pain_hood_end and loss>pain_hood_max_loss:
+		pain_hood_max_loss=loss
+		if src_enemy>=0:pain_hood_src=src_enemy
+
+func _has_chimney_back()->bool:
+	for s in ids.size():
+		if int(ids[s])==61:return true
+	return false
+
+func _add_ember_fuse(target_idx:int, ctx):
+	if not _has_chimney_back() or not active(target_idx):return
+	if ember_fuses.size()>=3:return
+	var cid:int=int(ctx.get("cast_id",0)) if (ctx is Dictionary) else 0
+	ember_fuses.append({"target":target_idx,"end":clock+300,"src_id":cid})
+	note("chimney",4,target_idx,ember_fuses.size(),"余烬烟囱 · 挂引火线 ×%d"%ember_fuses.size())
+
+func _detonate_ember_fuses(ctx):
+	if ember_fuses.is_empty():return
+	var cid:int=int(ctx.get("cast_id",0)) if (ctx is Dictionary) else 0
+	var kept:Array=[]
+	var det_count:=0
+	for f in ember_fuses:
+		if cid>0 and int(f.src_id)==cid:
+			kept.append(f)
+			continue
+		var ti:int=int(f.target)
+		if active(ti):
+			mark(ti,true,2)
+			hit(ti,14,4,null,0)
+			det_count+=1
+	ember_fuses=kept
+	if det_count>0:
+		note("chimney",4,0,det_count,"余烬烟囱 · 贯穿引爆 ×%d"%det_count)
+
+func _on_recoil_natural_attack(ctx, src_slot:int):
+	if ctx==null:return
+	var pid:int=int(ids[src_slot]) if src_slot>=0 and src_slot<ids.size() else -1
+	if pid>=0 and not Registry.has_tag(pid,"attack"):return
+	for s in ids.size():
+		if int(ids[s])==71 and s!=src_slot:
+			if not can_respond_to_source(ctx,s):continue
+			mark_source_responded(ctx,s)
+			recoil_attack_count+=1
+			if recoil_attack_count>=3:
+				recoil_attack_count=0
+				stats[s][NORMAL]+=1
+				var front_any:=false
+				for j in targets.size():
+					if active(j) and int(targets[j].get("row",1 if j>0 else 0))==0:
+						front_any=true
+						hit(j,14,s,null,16)
+				if not front_any:
+					var vt:int=victim()
+					if active(vt):hit(vt,14,s,null,16)
+				note("recoil",s,0,14,"反冲桩足 · 三击震排")
 
 func _spawn_maggots(count:int, src_slot:int=0):
 	var alive_list:Array=[]
@@ -583,12 +796,55 @@ func is_mech_slot(slot:int)->bool:
 		return true
 	return false
 
+func _is_flesh_brood_slot(slot:int)->bool:
+	if slot<0 or slot>=ids.size():return false
+	var id:=int(ids[slot])
+	if id in [1,3,5,9]:return true
+	if id>=0 and Registry.has_id(id):
+		if Registry.has_tag(id,"bleed") or Registry.has_tag(id,"brood") or Registry.has_tag(id,"blight"):return true
+		if Registry.race_of(id) in ["insect","fungi","beast","heretic"]:return true
+	if effects.has(slot) and str(effects[slot].get("faction_variant","")) in ["brood_hive","heretic_lab","rot_garden"]:
+		return true
+	return false
+
+func slot_tier(slot:int)->int:
+	if slot<0 or not effects.has(slot):return 0
+	return clampi(int(effects[slot].get("tier",0)),0,10)
+
+func slot_branch_index(slot:int, tier_key:String)->int:
+	if slot<0 or slot>=ids.size() or not effects.has(slot):return -1
+	var code:String=str(effects[slot].get("branch" if tier_key=="3" else ("branch5" if tier_key=="5" else "branch8"),""))
+	if code=="":return -1
+	var pid:=int(ids[slot])
+	if tier_key=="8":
+		return 0 if code=="ult_overdrive" else (1 if code=="ult_siphon" else -1)
+	var d:Dictionary=Registry.get_def(pid)
+	var arr:Array=d.get("branch3" if tier_key=="3" else "branch5",[])
+	for idx in arr.size():
+		if str(arr[idx][0])==code:return idx
+	return -1
+
 func effect_text(slot):
 	var names=[]
 	if effects.has(slot):
-		for key in ["branch","branch5","innate","instinct","faction_variant"]:
+		var st:=slot_tier(slot)
+		if st>0:names.append("+%d"%st)
+		var pid:=int(ids[slot]) if slot>=0 and slot<ids.size() else -1
+		for key in ["branch","branch5","branch8","innate","instinct","faction_variant"]:
 			var code=str(effects[slot].get(key,""))
-			if code in EFFECT_NAMES:names.append(EFFECT_NAMES[code])
+			if code=="":continue
+			if code in EFFECT_NAMES:
+				names.append(EFFECT_NAMES[code])
+			elif code=="ult_overdrive":
+				names.append("+8 终极超频")
+			elif code=="ult_siphon":
+				names.append("+8 终极反哺")
+			elif key in ["branch","branch5"] and pid>=0 and Registry.has_id(pid):
+				var arr:Array=Registry.get_def(pid).get("branch3" if key=="branch" else "branch5",[])
+				for opt in arr:
+					if str(opt[0])==code:
+						names.append(str(opt[1]))
+						break
 	return " · ".join(names)
 
 func effect_note(slot,target,label):
@@ -614,6 +870,10 @@ func _trigger_ward_echo():
 
 func add_ward(amount:float, source:String="", duration_cs:int=0, dr:float=0.0, cap_source:bool=true, feed_ichor:bool=true)->float:
 	var eff_amt=amount*(1.10 if heart=="heart_embryo" else 1.0)
+	if source!="carry":
+		var def_t:=maxi(slot_tier(1),slot_tier(2))
+		if def_t>0:
+			eff_amt*=(1.0+0.03*float(def_t))
 	# 玩家带孢蚀时护膜效率降低（最高 -30%）
 	var p_blight=int(player_statuses.get("blight",0))
 	if p_blight>0:
@@ -655,6 +915,12 @@ func add_ichor(amount:float):
 			else:
 				note("ichor",2,v,dmg,"圣膏净蚀审判")
 			hit(v,dmg,-1)
+			# 27 圣光眼轮阵列：圣膏满池审判免费补一束半伤贯穿光（间隔2s，不回灌圣膏）
+			if int(ids[4])==27 and clock>=eye_wheel_beam_cd:
+				eye_wheel_beam_cd=clock+200
+				for tj in targets.size():
+					if active(tj):hit(tj,10,-1)
+				note("eye_wheel",4,v,10,"圣光眼轮 · 审判追光")
 		_trigger_ward_echo()
 
 func grant_overclock(rate:float, duration_cs:int, label:String=""):
@@ -684,6 +950,15 @@ func self_inflict_damage(amount:float, reason:String=""):
 	var loss=mini(hp-1,maxi(1,roundi(amount)))
 	hp-=loss
 	self_dmg_total+=float(loss)
+	_record_player_real_loss(loss,-1)
+	# 29 深渊痛觉圣心：暴走中每笔实际自损震全场 4 倍实损真伤（每秒限1次、每敌上限32）
+	if int(ids[2])==29 and clock<until and clock>=pain_heart_shock_cd:
+		pain_heart_shock_cd=clock+100
+		var shock_d:int=mini(32,loss*4)
+		if shock_d>0:
+			for j in targets.size():
+				if active(j):hit(j,shock_d,-1)
+			note("pain_heart",2,0,shock_d,"痛觉圣心 · 暴走自损反震 %d"%shock_d)
 	# 自损同步记账进敌方所有激活中的【血咒烙印】（严禁二次自损递归）
 	for j in targets.size():
 		if active(j) and int(targets[j].get("brand_hex_end",0))>clock:
@@ -800,8 +1075,31 @@ func _pop_pustule():
 		if active(j) and int(targets[j].get("row",0))==0:
 			apply_status(j,"blight",2)
 
-# 统一主角承伤结算：蜕壳次挡(仅单发直伤) -> 分层护膜(带 guard_dr 与碎膜回调) -> 生命
-func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, is_dot:bool=false)->Dictionary:
+# 56 镜面颅骨：按施放编号整轮拦截可反射弹丸（十发导弹测试边界）
+func deliver_enemy_projectile(cast_id:int, src_enemy:int, raw_dmg:float, is_last_in_cast:bool=true)->Dictionary:
+	var has_mirror:bool=(int(ids[3])==56)
+	if has_mirror:
+		if mirror_lock_cast<0 and cd[3]==0:
+			mirror_lock_cast=cast_id
+			mirror_accum_dmg=0.0
+			mirror_src_enemy=src_enemy
+			cd[3]=600
+			stats[3][NORMAL]+=1
+		if mirror_lock_cast==cast_id:
+			mirror_accum_dmg+=raw_dmg
+			if is_last_in_cast:
+				var refl_dmg:int=floori(mirror_accum_dmg*0.5)
+				var dst:int=mirror_src_enemy if active(mirror_src_enemy) else victim()
+				mirror_lock_cast=-1
+				mirror_accum_dmg=0.0
+				if refl_dmg>0 and active(dst):
+					hit(dst,refl_dmg,3,null,0)
+					note("mirror",3,dst,refl_dmg,"镜面颅骨 · 整轮折射 %d"%refl_dmg)
+			return {"reflected":true,"absorbed":raw_dmg,"hp_loss":0,"blocked":true,"ward_broken":false}
+	return take_player_damage(raw_dmg,false,1.0,false)
+
+# 统一主角承伤结算：56 镜面(弹丸已在前步拦截) -> 70 折光替身 -> 59 蟹壳 -> 蜕壳次挡 -> 分层护膜 -> 生命
+func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, is_dot:bool=false, cast_id:int=-1)->Dictionary:
 	if dummy or raw_dmg<=0.0:
 		return {"absorbed":0.0,"hp_loss":0,"blocked":false,"ward_broken":false}
 	var dmg=raw_dmg
@@ -809,6 +1107,15 @@ func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0
 	if p_frag>0:dmg*=1.0+0.10*p_frag
 	if not is_dot and int(player_statuses.get("bleed",0))>0:
 		dmg+=float(player_statuses["bleed"])*1.5
+	# 70 折光跃肢替身：仅代受单体单段直击至多 18 点（群攻/多段/持续伤不吞）
+	if not is_dot and not multi_hit and decoy_end>0 and clock<=decoy_end and not decoy_used:
+		decoy_used=true
+		decoy_end=0
+		var sub:float=minf(18.0,dmg)
+		dmg=maxf(0.0,dmg-18.0)
+		note("decoy",5,0,roundi(sub),"折光替身 · 代受 %d 伤"%roundi(sub))
+		if dmg<=0.01:
+			return {"absorbed":sub,"hp_loss":0,"blocked":true,"ward_broken":false}
 	if not is_dot and crab_shell!=null and clock<=int(crab_shell.end):
 		var reduced=minf(12.0,dmg)
 		dmg=maxf(0.0,dmg-12.0)
@@ -845,9 +1152,44 @@ func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0
 	var loss=ceili(left) if left>0.01 else 0
 	if loss>0:
 		hp=maxi(0,hp-loss)
+		_record_player_real_loss(loss,victim())
 		note("wound",-1,0,loss)
 		_check_low_hp_triggers()
+	if ward_broken and not is_dot and clock<=cocoon_end and not cocoon_broken:
+		if "molt_cocoon" in (wres.broken_sources as Array):
+			cocoon_broken=true
+			cocoon_end=0
+			var hit_fr:=false
+			for tj in targets.size():
+				if active(tj) and int(targets[tj].get("row",1 if tj>0 else 0))==0:
+					hit_fr=true
+					hit(tj,24,2,null,0)
+			if not hit_fr:
+				for tj in targets.size():
+					if active(tj):hit(tj,24,2,null,0)
+			note("cocoon",2,0,24,"蜕生茧腔 · 碎茧喷骨针")
+	if ward_broken and not is_dot and clock<=lung_ward_end and not lung_burst_done:
+		if "symbiont_lung" in (wres.broken_sources as Array):
+			lung_burst_done=true
+			lung_ward_end=0
+			for tj in targets.size():
+				if active(tj):
+					apply_status(tj,"blight",1)
+					hit(tj,8,2,null,0)
+			note("lung",2,0,8,"共生菌肺 · 碎膜播孢")
 	if (loss>0 or absorbed>0.0) and not is_dot:
+		if absorbed>0.0 and pilgrim_kick_at>0 and clock<pilgrim_kick_at:
+			pilgrim_ward_hit=true
+		# 56 镜面颅骨：不可反射直击触发 10 伤弱光（同招限1次、独立间隔3s，不耗挡弹）
+		if int(ids[3])==56 and clock>=mirror_weak_cd:
+			var ck:String="m_%d_%d"%[cast_id,clock/10] if cast_id<0 else "c_%d"%cast_id
+			if not mirror_weak_seen.has(ck):
+				mirror_weak_seen[ck]=true
+				mirror_weak_cd=clock+300
+				var mv:int=victim()
+				if active(mv):
+					hit(mv,10,3,null,0)
+					note("mirror",3,mv,10,"镜面颅骨 · 近战弱光 10")
 		for sl in effects:
 			if str(effects[sl].get("innate",""))=="payback":
 				payback_end=clock+300
@@ -881,6 +1223,24 @@ func apply_status(i:int, kind:String, stacks:int=1, duration_cs:int=-1):
 		"burn":
 			t.burn=mini(8,int(t.burn)+stacks)
 			t.fire_end=clock+(duration_cs if duration_cs>0 else 600)
+			if stacks>=3 and is_frozen(i) and not reaction_busy:
+				_trigger_thermal_shock(i)
+		"frost":
+			t["frost"]=mini(6,int(t.get("frost",0))+stacks)
+			t["frost_end"]=clock+roundi((duration_cs if duration_cs>0 else 550)*abyss_ext)
+			if int(t["frost"])>=6:
+				t["frost"]=0
+				t["frost_end"]=0
+				var is_boss_u:bool=(i==0 and int(t.maximum)>=500)
+				if clock<int(t.get("freeze_cd_end",0)) or is_boss_u:
+					t["ice_crack_end"]=clock+120
+					hit(i,0,-1,null,12)
+					note("frost",3,i,12,"冰裂 · 抗冻补 12 韧")
+				else:
+					t["freeze_end"]=clock+120
+					t["freeze_cd_end"]=clock+400
+					_delay_enemy_cast(i,120)
+					note("frost",3,i,120,"霜冻冻结 · 1.2s")
 		"bleed":
 			t.blood=mini(8,int(t.blood)+stacks)
 			t.bleed_end=clock+(duration_cs if duration_cs>0 else 600)
@@ -922,6 +1282,7 @@ func _on_stasis_spasm(i:int):
 	if i==0:next_hit+=120
 	if active(i) and targets[i].shell>0:
 		targets[i].shell=maxi(0,targets[i].shell-18)
+	_trigger_superconduct(i)
 
 func mark(i,fire,n):
 	apply_status(i,"burn" if fire else "bleed",n)
@@ -1071,12 +1432,13 @@ func resolve():
 				due[i]=-1
 				text+="  就绪"
 			else:text+="  −%.1f 秒"%(step*.01)
-		var src_id=ids[req.src]
-		var dst_id=ids[i]
-		if src_id in [1,3,5] and dst_id in [0,2,4,7,8]:
+		if _is_flesh_brood_slot(req.src) and is_mech_slot(i):
 			_record_resonance("blood_fuel")
-		elif src_id in [0,2,4,7,8] and dst_id in [1,3,5,9]:
+			pressure=mini(100,pressure+6)
+			add_frenzy(1)
+		elif is_mech_slot(req.src) and _is_flesh_brood_slot(i):
 			_record_resonance("gear_overclock")
+			grant_overclock(1.18,200)
 		note("resonate" if req.broadcast else "link",req.src,i,req.kind,text)
 
 func _on_shell_break(i:int, src:int, ctx):
@@ -1100,6 +1462,9 @@ func _on_shell_break(i:int, src:int, ctx):
 			effect_note(0,4,"+5 破拆齐射")
 		send_signal(ctx,0,4,0,FREE)
 	_trigger_anchor_followup(ctx)
+	if not spider_chip_used.has(i):
+		spider_chip_used[i]=true
+		spider_corpses=mini(6,spider_corpses+1)
 	# 触发审判烙印提前清算
 	if float(t.get("brand_judge",0.0))>0.0 and active(i):
 		var bd=mini(roundi(float(t.brand_judge)*0.25),roundi(float(t.maximum)*0.12))
@@ -1148,6 +1513,13 @@ func hit(i,damage,src,ctx=null,force=0):
 	if has_mutation("mut_pact_glass") and src>=0:dealt_bonus+=0.35
 	if has_mutation("mut_sync_surge") and src>=0 and (mut_sync_surge_active or clock<overclock_end):dealt_bonus+=0.25
 	if eff_f>0:dealt_bonus+=0.06*eff_f
+	if src>=0:
+		var st_dmg:=slot_tier(src)
+		if st_dmg>0:dealt_bonus+=0.04*float(st_dmg)
+		if src<ids.size() and int(ids[src]) not in [0,2] and slot_branch_index(src,"3")==0:
+			dealt_bonus+=0.12
+		if effects.has(src) and str(effects[src].get("branch8",""))=="ult_overdrive":
+			dealt_bonus+=0.20
 	if heart=="heart_abyss" and src>=0:dealt_bonus+=0.25
 	if heart=="heart_mimic" and mimic_stacks>0:dealt_bonus+=0.05*float(mimic_stacks)
 	if clock<payback_end and src>=0:
@@ -1173,13 +1545,33 @@ func hit(i,damage,src,ctx=null,force=0):
 	var was_alive:bool=t.hp>0
 	dealt+=mini(t.hp,points)
 	t.hp=maxi(0,t.hp-points)
-	if was_alive and t.hp<=0 and int(t.get("whip_mark_end",0))>clock:
-		t["whip_mark_end"]=0
-		_spawn_maggots(2,0)
+	if was_alive and t.hp<=0:
+		spider_corpses=mini(6,spider_corpses+1)
+		if int(t.get("whip_mark_end",0))>clock:
+			t["whip_mark_end"]=0
+			_spawn_maggots(2,0)
 	if src>=0 and points>0:
 		last_damage_clock=clock
-	if ctx!=null and src>=0 and src<ids.size() and int(ids[src])!=39:
-		_on_natural_attack_for_passive(ctx,src,i)
+	if ctx!=null and src>=0 and src<ids.size():
+		if int(ids[src])!=39:_on_natural_attack_for_passive(ctx,src,i)
+		_on_recoil_natural_attack(ctx,src)
+		if int(ids[src])>=0 and Registry.has_tag(int(ids[src]),"pierce"):
+			_detonate_ember_fuses(ctx)
+		# 49 分流隔膜心：增强下一件自然攻击首击穿排 50% 伤（单敌/已穿排改+20韧）
+		if shunt_end>0 and clock<=shunt_end and not shunt_used and src!=2:
+			if shunt_target_slot<0 or shunt_target_slot==src:
+				if int(ids[src])<0 or Registry.has_tag(int(ids[src]),"attack"):
+					shunt_used=true
+					shunt_end=0
+					var i_row:int=int(targets[i].get("row",1 if i>0 else 0))
+					var other_hit:=false
+					for tj in targets.size():
+						if tj!=i and active(tj) and int(targets[tj].get("row",1 if tj>0 else 0))!=i_row:
+							other_hit=true
+							hit(tj,maxi(1,roundi(float(points)*0.5)),src,null,0)
+					if not other_hit and active(i):
+						hit(i,0,src,null,20)
+					note("shunt",2,i,points,"分流隔膜心 · 首击穿排分流")
 	if src==0 and mut_next_main_fragile and active(i):
 		mut_next_main_fragile=false
 		apply_status(i,"fragile",1,350)
@@ -1203,6 +1595,12 @@ func hit(i,damage,src,ctx=null,force=0):
 	pulse.emit("damage",src,i,points,"")
 	if t.shell>0 and force>0:
 		var p_mult=(1.5 if clock<t.marked else 1.0)*(1.0+(0.04*frenzy if frenzy>0 and clock<frenzy_end else 0.0))
+		if is_frozen(i):p_mult*=1.60
+		if src>=0:
+			var st_poise:=slot_tier(src)
+			if st_poise>0:p_mult*=(1.0+0.03*float(st_poise))
+			if src<ids.size() and int(ids[src]) not in [0,2] and slot_branch_index(src,"3")==0:
+				p_mult*=1.15
 		if heart=="heart_abyss" and src>=0:p_mult*=1.25
 		if heart=="heart_mimic" and mimic_stacks>0:p_mult*=(1.0+0.05*float(mimic_stacks))
 		if gene_seeds.gland=="seed_ocular_node":p_mult*=1.15
@@ -1249,6 +1647,7 @@ func slice_target(i,ctx):
 			note("mutation",0,i,14,"血月反刍 · +14护膜 +脆化")
 		note("reap",0,i,8,"八层耗尽  ·  血月收割")
 		hit(i,58,0,ctx,24)
+		_trigger_fester_rot(i)
 		heal_player(5+(float(max_hp)*0.04 if gene_seeds.gland=="seed_leech_nest" else 0.0),"harvest")
 		if ichor_enabled:add_ichor(29.0)
 		if variant=="brood_hive" and ids[2]==5:
@@ -1297,8 +1696,12 @@ func boiler(ctx):
 		var n=t.burn
 		t.burn=0
 		hit(j,6+6*n,2,ctx,7)
-		# 跨系共鸣：毒火爆燃（引爆灼烧命中 ≥3 层孢蚀时提前引爆孢蚀）
-		if n>0 and int(t.get("blight",0))>=3:
+		var used_thermal:=false
+		if n>0 and (int(t.get("frost",0))>=3 or is_frozen(j)):
+			used_thermal=true
+			_trigger_thermal_shock(j)
+		# 跨系共鸣：毒火爆燃（引爆灼烧命中 ≥3 层孢蚀时提前引爆孢蚀；若火已用于热爆则不再引信）
+		if n>0 and not used_thermal and int(t.get("blight",0))>=3:
 			var bl=int(t.blight)
 			t.blight=0
 			_record_resonance("blight_burn")
@@ -1385,6 +1788,57 @@ func begin(slot,kind,source):
 					if tj!=v and active(tj):
 						mark(tj,ids[slot] in BURN,1)
 						break
+			# 全 72 器官通用 +3 / +5 / +8 分支实战效果（0/2 号保留既有专属 +3/+5 逻辑）
+			var spid:=int(ids[slot])
+			if spid>=0 and spid not in [0,2]:
+				var b3i:=slot_branch_index(slot,"3")
+				if b3i==0 and not Registry.has_tag(spid,"attack"):
+					add_ward(8.0,"branch3",300,0.0,false)
+				elif b3i==1 and active(v):
+					var btags:Array=Registry.tags_of(spid)
+					if "burn" in btags or "detonate_burn" in btags:apply_status(v,"burn",1)
+					elif "bleed" in btags or "reap" in btags:apply_status(v,"bleed",1)
+					elif "blight" in btags:apply_status(v,"blight",1)
+					elif "frost" in btags:apply_status(v,"frost",1)
+					elif "stasis" in btags or "arc" in btags:apply_status(v,"stasis",1)
+					elif "fragile" in btags:apply_status(v,"fragile",1)
+					else:add_ward(8.0,"branch3",300,0.0,false)
+				var b5i:=slot_branch_index(slot,"5")
+				if b5i==0:
+					var best_s:=-1
+					for os in 6:
+						if os!=slot and slot_active(os) and cd[os]>0 and (best_s<0 or cd[os]>cd[best_s]):
+							best_s=os
+					if best_s>=0:cd[best_s]=maxi(0,cd[best_s]-60)
+				elif b5i==1:
+					pressure=mini(100,pressure+6)
+					if Registry.has_tag(spid,"brood") or Registry.has_tag(spid,"summon"):
+						eggs=mini(6,eggs+1)
+					else:
+						add_ward(10.0,"branch5",300,0.0,false)
+			var b8:=str(effects[slot].get("branch8",""))
+			if b8=="ult_overdrive":
+				grant_overclock(1.25,150,"+8 终极超频")
+			elif b8=="ult_siphon":
+				heal_player(float(max_hp)*0.04,"ult_siphon")
+				add_ward(12.0,"ult_siphon",350,0.0,false)
+				var best_u:=-1
+				for os in 6:
+					if os!=slot and slot_active(os) and cd[os]>0 and (best_u<0 or cd[os]>cd[best_u]):
+						best_u=os
+				if best_u>=0:cd[best_u]=maxi(0,cd[best_u]-80)
+		# 32 异端裂变脊柱：主臂(0)与背部(4)自然发动互减 1.0s（若另一臂非主动则每2次给6膜）
+		if int(ids[2])==32 and slot in [0,4]:
+			var other_s:int=4 if slot==0 else 0
+			if slot_is_active_cast(other_s) and Registry.slot_of(int(ids[other_s]))==0:
+				cd[other_s]=maxi(0,cd[other_s]-100)
+				note("fission",2,other_s,100,"裂变脊柱 · 双臂互催 −1.0s")
+			else:
+				fission_fallback_count+=1
+				if fission_fallback_count>=2:
+					fission_fallback_count=0
+					add_ward(6.0,"fission_spine",300,0.0,false)
+					note("fission",2,0,6,"裂变脊柱 · 补膜 +6")
 	pulse.emit("cast",slot,kind,source.id,"")
 
 func perform(slot,ctx,stored=0,joined=false):
@@ -1491,6 +1945,7 @@ func perform(slot,ctx,stored=0,joined=false):
 					targets[j].blood=maxi(0,bl-take)
 					total_consumed+=take
 				hit(j,14+5*take,slot,ctx,4)
+				if take>0:_trigger_fester_rot(j)
 			if total_consumed>0:
 				var heal_pct:=minf(0.08,0.01*float(total_consumed))
 				heal_player(float(max_hp)*heal_pct,"rot_wings")
@@ -1728,7 +2183,472 @@ func perform(slot,ctx,stored=0,joined=false):
 				var solo65:int=int(row65[0])
 				if active(solo65):hit(solo65,14,slot,ctx,10)
 				note("skate",slot,solo65,27,"飞轮滑足 · 撞墙重击")
-		39, 47, 51:
+		10:
+			# 10 啮骨链锯臂：优先护膜/裂甲，0.6s锯4次每段7伤1血，碎膜后余段+3伤；末段留余烬引火线
+			var t10:int=i
+			for j in targets.size():
+				if active(j) and float(targets[j].get("shield",0.0))>0.0:
+					t10=j
+					break
+			note("chainsaw",slot,t10,28,"啮骨链锯 · 4 段锯切")
+			var saw_state:Dictionary={"broke_shield":false}
+			for n in 4:
+				flights.append([clock+15*n,t10,slot,ctx,{"dmg":7,"force":0,"projectile":false,"chainsaw":true,"saw_state":saw_state,"bleed":1,"last_multi":n==3}])
+		38:
+			# 38 自缝针线臂：恢复8%生命并移除1层流血，治疗前生命<40%再补4%
+			var low40:bool=hp*100<max_hp*40
+			if int(player_statuses.get("bleed",0))>0:
+				player_statuses["bleed"]=maxi(0,int(player_statuses["bleed"])-1)
+			var pct:float=0.12 if low40 else 0.08
+			heal_player(float(max_hp)*pct,"suture_needle")
+			note("suture",slot,0,roundi(pct*100),"自缝针线 · 回复 %d%%"%roundi(pct*100))
+		18:
+			# 18 巨口吞噬胃囊：非首领≤30%立吞产2养料并吐28伤骨炮；否则咬最弱者24伤12韧+1养料
+			var devour_t:int=-1
+			for j in targets.size():
+				if not active(j):continue
+				var is_boss_u:bool=(j==0 and int(targets[j].maximum)>=500)
+				if not is_boss_u and targets[j].hp*100<=targets[j].maximum*30:
+					devour_t=j
+					break
+			if devour_t>=0:
+				targets[devour_t].hp=0
+				spider_corpses=mini(6,spider_corpses+1)
+				eggs=mini(6,eggs+2)
+				note("maw",slot,devour_t,2,"巨口胃囊 · 吞杀 +2养料")
+				var next_e:int=victim()
+				if active(next_e):
+					flights.append([clock+34,next_e,slot,ctx,{"dmg":28,"force":0,"projectile":true}])
+			else:
+				var weak_t:int=i
+				for j in targets.size():
+					if active(j) and targets[j].hp<targets[weak_t].hp:weak_t=j
+				if active(weak_t):
+					hit(weak_t,24,slot,ctx,12)
+					eggs=mini(6,eggs+1)
+					note("maw",slot,weak_t,24,"巨口胃囊 · 啃咬 +1养料")
+		20:
+			# 20 炼金输血针：针刺14伤1脆；压力>=90或暴走改抽血(回4%，流血再+2%)，否则推压+18、+2狂怒
+			if active(i):
+				apply_status(i,"fragile",1)
+				hit(i,14,slot,ctx,0)
+			if pressure>=90 or clock<until:
+				var pct20:float=0.06 if (active(i) and int(targets[i].blood)>0) else 0.04
+				heal_player(float(max_hp)*pct20,"alchemical_needle")
+				note("needle",slot,i,roundi(pct20*100),"输血针 · 抽血回 %d%%"%roundi(pct20*100))
+			else:
+				pressure=mini(100,pressure+18)
+				add_frenzy(2)
+				note("needle",slot,i,18,"输血针 · 推压 +18 · 狂怒 +2")
+		43:
+			# 43 断肢缝线钳：夹16伤16韧，留5s借招副本窗；到期未借射14伤缝针(实体弹)
+			if active(i):
+				hit(i,16,slot,ctx,16)
+			suture_borrow_end=clock+500
+			suture_borrow_used=false
+			note("pliers",slot,i,16,"断肢缝线钳 · 缝合留窗")
+		44:
+			# 44 双管血铳：多敌交替左管(前排19伤2血)/右管(后排24伤)；独敌双管同发各13伤合1血(实体弹)
+			var alive44:Array=[]
+			for j in targets.size():
+				if active(j):alive44.append(j)
+			if alive44.size()==1:
+				var u0:int=int(alive44[0])
+				mark(u0,false,1)
+				flights.append([clock+24,u0,slot,ctx,{"dmg":13,"force":0,"projectile":true}])
+				flights.append([clock+32,u0,slot,ctx,{"dmg":13,"force":0,"projectile":false}])
+				note("blood_gun",slot,u0,26,"双管血铳 · 双管齐发")
+			elif alive44.size()>1:
+				if not blood_gun_right:
+					blood_gun_right=true
+					var fr44:int=0 if active(0) else int(alive44[0])
+					mark(fr44,false,2)
+					flights.append([clock+24,fr44,slot,ctx,{"dmg":19,"force":0,"projectile":true}])
+					note("blood_gun",slot,fr44,19,"双管血铳 · 左管挂血")
+				else:
+					blood_gun_right=false
+					var bk44:int=rear()
+					flights.append([clock+24,bk44,slot,ctx,{"dmg":24,"force":0,"projectile":true}])
+					note("blood_gun",slot,bk44,24,"双管血铳 · 右管越排")
+		29:
+			# 29 深渊痛觉圣心：全场血咒+12伤；生命>25%自损当前生命8%
+			for j in targets.size():
+				if active(j):
+					apply_status(j,"brand_hex",1,350)
+					hit(j,12,slot,ctx,0)
+			if hp*100>max_hp*25:
+				self_inflict_damage(float(hp)*0.08,"深渊痛觉圣心 · 献血")
+			note("pain_heart",slot,0,12,"深渊痛觉圣心 · 全场血咒")
+		50:
+			# 50 蜕生茧腔：套22膜2s；提前碎茧喷前排24伤；完整蜕出+1蜕壳(已有回5%)
+			add_ward(22.0,"molt_cocoon",200,0.0,false)
+			cocoon_end=clock+200
+			cocoon_broken=false
+			note("cocoon",slot,0,22,"蜕生茧腔 · 结茧 22膜")
+		53:
+			# 53 炉渣吞口：取主目标至多2火(支持keep_burn_for_boiler留1火)射渣弹；无火喷14伤2火
+			if active(i):
+				var cur_b:int=int(targets[i].burn)
+				var keep_one:bool=bool(auto_policy.get("keep_burn_for_boiler",false))
+				var avail:int=maxi(0,cur_b-(1 if keep_one else 0))
+				var take:int=mini(2,avail)
+				if take>0:
+					targets[i].burn=maxi(0,cur_b-take)
+					var d53:int=18+7*take
+					flights.append([clock+26,i,slot,ctx,{"dmg":d53,"force":10,"projectile":true}])
+					note("slag",slot,i,d53,"炉渣吞口 · 吞%d火射渣弹"%take)
+				else:
+					mark(i,true,2)
+					hit(i,14,slot,ctx,0)
+					note("slag",slot,i,14,"炉渣吞口 · 吐火星 ×2")
+		54:
+			# 54 缝眼痛觉罩：闭眼2s记录最大单笔实损，睁眼反击18+2×实损(额外上限36)；无伤挂3s破口
+			pain_hood_end=clock+200
+			pain_hood_max_loss=0
+			pain_hood_src=-1
+			note("pain_hood",slot,0,0,"缝眼痛觉罩 · 闭眼记痛 2s")
+		63:
+			# 63 脉冲折翼：双翼交叉切前后排各14伤，交点再爆14伤14韧；独敌双翼各中+交点
+			var alive63:Array=[]
+			for j in targets.size():
+				if active(j):alive63.append(j)
+			if alive63.size()==1:
+				var s63:int=int(alive63[0])
+				hit(s63,14,slot,ctx,0)
+				hit(s63,14,slot,ctx,0)
+				hit(s63,14,slot,ctx,14)
+				note("pulse_wings",slot,s63,42,"脉冲折翼 · 三段合击")
+			else:
+				for j in alive63:
+					hit(int(j),14,slot,ctx,0)
+				if active(i):hit(i,14,slot,ctx,14)
+				note("pulse_wings",slot,i,28,"脉冲折翼 · 交叉切排")
+		36:
+			# 36 蛛皇多节步足：连刺3次各7伤末击+2血；踏1具残骸/甲片回4%且自身与主臂各-0.8s
+			note("spider_leg",slot,i,21,"蛛皇步足 · 三刺")
+			for n in 3:
+				flights.append([clock+12*n,i,slot,ctx,{"dmg":7,"force":0,"projectile":false,"bleed":2 if n==2 else 0,"last_multi":n==2}])
+			if spider_corpses>0:
+				spider_corpses-=1
+				heal_player(float(max_hp)*0.04,"spider_steps")
+				cd[slot]=maxi(0,cd[slot]-80)
+				send_signal(ctx,slot,0,80)
+				note("spider_leg",slot,0,4,"蛛皇步足 · 踏骸回血减冷")
+		66:
+			# 66 烙铁跗足：踩16伤2火，留3s热区(位移爆14伤，未移到期灼8伤)
+			if active(i):
+				mark(i,true,2)
+				hit(i,16,slot,ctx,0)
+				hot_zone_row=int(targets[i].get("row",1 if i>0 else 0))
+				hot_zone_end=clock+300
+				hot_zone_moved.clear()
+				note("hot_zone",slot,i,16,"烙铁跗足 · 3s 烙铁热区")
+		13:
+			# 13 深海霜核喷口：朝霜最多未冻目标展开扇面：主22伤2霜，其余12伤1霜；命中已冻改打20韧
+			var t13:int=i
+			var best_fr:int=-1
+			for j in targets.size():
+				if active(j) and not is_frozen(j) and int(targets[j].get("frost",0))>best_fr:
+					best_fr=int(targets[j].get("frost",0))
+					t13=j
+			for j in targets.size():
+				if not active(j):continue
+				if is_frozen(j):
+					hit(j,22 if j==t13 else 12,slot,ctx,20)
+				else:
+					apply_status(j,"frost",2 if j==t13 else 1)
+					_on_mycelial_debuff(j,"frost",ctx)
+					hit(j,22 if j==t13 else 12,slot,ctx,0)
+			note("frost",slot,t13,22,"深海霜核 · 扇面挂霜")
+		15:
+			# 15 电弧骨矛：优先盾最高者24伤，跳邻位2次各10伤，各+1麻，对护膜翻倍；无邻敌回流1次+1麻
+			var t15:int=i
+			var best_sh15:float=-1.0
+			for j in targets.size():
+				if active(j) and float(targets[j].get("shield",0.0))>best_sh15:
+					best_sh15=float(targets[j].get("shield",0.0))
+					t15=j
+			if active(t15):
+				var d15:int=48 if float(targets[t15].get("shield",0.0))>0.0 else 24
+				hit(t15,d15,slot,ctx,0)
+				apply_status(t15,"stasis",1)
+				_on_mycelial_debuff(t15,"stasis",ctx)
+				_trigger_superconduct(t15)
+				var jumps:=0
+				for j in targets.size():
+					if j!=t15 and active(j) and jumps<2:
+						jumps+=1
+						var dj:int=20 if float(targets[j].get("shield",0.0))>0.0 else 10
+						hit(j,dj,slot,ctx,0)
+						apply_status(j,"stasis",1)
+						_trigger_superconduct(j)
+				if jumps==0 and active(t15):
+					apply_status(t15,"stasis",1)
+					_trigger_superconduct(t15)
+				note("arc",slot,t15,d15,"电弧骨矛 · 跳电麻痹")
+		19:
+			# 19 电母神经鞭：18伤2麻延后0.6s，无条或免控改附12韧；触发超导
+			var ct19:int=_find_soonest_cast_to_delay(120)
+			var t19:int=ct19 if ct19>=0 else i
+			if active(t19):
+				var del_ok:bool=_delay_enemy_cast(t19,60)
+				hit(t19,18,slot,ctx,0 if del_ok else 12)
+				apply_status(t19,"stasis",2)
+				_on_mycelial_debuff(t19,"stasis",ctx)
+				_trigger_superconduct(t19)
+				note("whip_arc",slot,t19,18,"电母神经鞭 · 麻痹延后")
+		41:
+			# 41 滤毒鳃扇：清自身最深减益1层，向前排扇12伤1孢；净化成功额外全场1孢
+			var best_k:String=""
+			var best_v:int=0
+			for k in ["blight","bleed","burn","fragile"]:
+				if int(player_statuses.get(k,0))>best_v:
+					best_v=int(player_statuses[k])
+					best_k=k
+			var cleansed:=false
+			if best_k!="":
+				player_statuses[best_k]=maxi(0,best_v-1)
+				cleansed=true
+			for j in targets.size():
+				if not active(j):continue
+				var rj:int=int(targets[j].get("row",1 if j>0 else 0))
+				if rj==0:
+					apply_status(j,"blight",1)
+					_on_mycelial_debuff(j,"blight",ctx)
+					hit(j,12,slot,ctx,0)
+				if cleansed:
+					apply_status(j,"blight",1)
+			note("gill_fan",slot,0,12,"滤毒鳃扇 · "+("净化播孢" if cleansed else "前排播孢"))
+		30:
+			# 30 极寒液氮反应炉：全场16伤2霜；施放前后有冻结则超频1.25x 2.5s，没冻给6膜
+			var any_fr:=false
+			for j in targets.size():
+				if is_frozen(j):any_fr=true
+			for j in targets.size():
+				if active(j):
+					apply_status(j,"frost",2)
+					hit(j,16,slot,ctx,0)
+					if is_frozen(j):any_fr=true
+			if any_fr:
+				grant_overclock(1.25,250,"液氮反应炉 · 冻结超频 1.25×")
+			else:
+				add_ward(6.0,"cryo_reactor",350,0.0,false)
+				note("frost",slot,0,6,"液氮反应炉 · 寒潮 +6膜")
+		48:
+			# 48 共生菌肺：优先吸各敌1孢(最多4层)生10+3*层膜3s；空场先喷全敌1孢生10膜；膜碎/到期全场1孢+8伤
+			var sucked:=0
+			for j in targets.size():
+				if active(j) and int(targets[j].get("blight",0))>0 and sucked<4:
+					targets[j].blight=maxi(0,int(targets[j].blight)-1)
+					sucked+=1
+			if sucked==0:
+				for j in targets.size():
+					if active(j):apply_status(j,"blight",1)
+			add_ward(10.0+3.0*float(sucked),"symbiont_lung",300,0.0,false)
+			lung_ward_end=clock+300
+			lung_burst_done=false
+			note("lung",slot,0,10+3*sucked,"共生菌肺 · 吸%d孢生膜"%sucked)
+		34:
+			# 34 尖啸圣骸面具：全场15伤，打断可断招式，其余受16韧；按释放前压力缩短本轮冷却最多30%
+			var p_ratio:float=clampf(float(pressure)/100.0,0.0,1.0)
+			cd[slot]=maxi(100,roundi(float(cd[slot])*(1.0-0.30*p_ratio)))
+			for j in targets.size():
+				if not active(j):continue
+				var interrupted:bool=_delay_enemy_cast(j,120)
+				hit(j,15,slot,ctx,0 if interrupted else 16)
+			note("shriek",slot,0,15,"尖啸圣骸面具 · 全场尖啸")
+		58:
+			# 58 借声喉冠：复唱最近借招形状(single 30 / pierce 全排15 / scatter 5x6)，无记录18伤声波(utility+12韧)
+			var sh:String=last_borrow_shape
+			last_borrow_shape=""
+			if sh=="single":
+				if active(i):hit(i,30,slot,ctx,0)
+				note("larynx",slot,i,30,"借声喉冠 · 复唱单点 30")
+			elif sh=="pierce":
+				for j in targets.size():
+					if active(j):hit(j,15,slot,ctx,0)
+				note("larynx",slot,0,15,"借声喉冠 · 复唱贯穿 15")
+			elif sh=="scatter":
+				for n in 5:
+					flights.append([clock+20+n*5,i,slot,ctx,{"dmg":6,"force":0,"projectile":true}])
+				note("larynx",slot,i,30,"借声喉冠 · 复唱散射 ×5")
+			else:
+				if active(i):hit(i,18,slot,ctx,12 if sh=="utility" else 0)
+				note("larynx",slot,i,18,"借声喉冠 · 直线声波")
+		25:
+			# 25 脓泡腐囊背腺：每敌12+6*自身孢，孢蚀延1s；按全场孢每层回2%(上限12%)；零孢先喷全场1孢
+			var total_bl:=0
+			for j in targets.size():
+				if active(j):total_bl+=int(targets[j].get("blight",0))
+			if total_bl==0:
+				for j in targets.size():
+					if active(j):
+						apply_status(j,"blight",1)
+						hit(j,12,slot,ctx,0)
+				note("pustule",slot,0,12,"腐囊背腺 · 播种 1 孢")
+			else:
+				for j in targets.size():
+					if active(j):
+						var bl_j:int=int(targets[j].get("blight",0))
+						if bl_j>0:targets[j]["blight_end"]=int(targets[j].get("blight_end",clock))+100
+						hit(j,12+6*bl_j,slot,ctx,0)
+				var h_pct:float=minf(0.12,0.02*float(total_bl))
+				heal_player(float(max_hp)*h_pct,"pustule_gland")
+				note("pustule",slot,0,total_bl,"腐囊背腺 · 孢爆回血 %d%%"%roundi(h_pct*100))
+		26:
+			# 26 极寒霜晶背鳍：全排冰棱各18伤(实体弹)，冻结或冰裂改36伤+16韧；普通补1霜
+			note("frost_fin",slot,0,18,"霜晶背鳍 · 冰棱齐射")
+			for j in targets.size():
+				if not active(j):continue
+				var shat:bool=is_frozen(j) or is_ice_cracked(j)
+				flights.append([clock+26,j,slot,ctx,{"dmg":36 if shat else 18,"force":16 if shat else 0,"projectile":true,"frost":0 if shat else 1}])
+		62:
+			# 62 神经浮伞：立即+随后每1s共3次脉冲：缺血回3%，满血给最长CD主动-0.45s(无接收给3膜)
+			jelly_pulses.append(clock)
+			jelly_pulses.append(clock+100)
+			jelly_pulses.append(clock+200)
+			note("jelly",slot,0,3,"神经浮伞 · 3 跳脉冲")
+		67:
+			# 67 吸盘缠足：吸附2跳各9伤回2%，抽延迟0.4s再回3%，满血溢疗最多转6膜
+			var ct67:int=_find_soonest_cast_to_delay(100)
+			var t67:int=ct67 if ct67>=0 else i
+			if active(t67):
+				sucker_ticks.append({"at":clock,"target":t67,"ctx":ctx})
+				sucker_ticks.append({"at":clock+60,"target":t67,"ctx":ctx})
+				if _delay_enemy_cast(t67,40):
+					var g67:float=heal_player(float(max_hp)*0.03,"sucker")
+					var ov67:float=maxf(0.0,float(max_hp)*0.03-g67)
+					if ov67>0.0:add_ward(minf(6.0,ov67),"sucker_ward",300,0.0,false)
+				note("sucker",slot,t67,18,"吸盘缠足 · 吸附抽速")
+		68:
+			# 68 霜轨鳍足：沿两排各划冰轨各12伤1霜，留3s，每敌首次位移+2霜；未移主目标到期+1霜
+			for j in targets.size():
+				if active(j):
+					apply_status(j,"frost",1)
+					hit(j,12,slot,ctx,0)
+			frost_rail_end=clock+300
+			frost_rail_moved.clear()
+			frost_rail_primary=i
+			note("frost_rail",slot,i,12,"霜轨鳍足 · 3s 双排冰轨")
+		12:
+			# 12 千眼炼金炮：首击16伤，再弹3次各7伤(单体回弹减半)，每弹减自身0.35s封顶1.05s(实体弹)
+			var alive12:Array=[]
+			for j in targets.size():
+				if active(j):alive12.append(j)
+			if alive12.is_empty():return
+			flights.append([clock+22,i,slot,ctx,{"dmg":16,"force":0,"projectile":true}])
+			var bounces:int=0
+			for b in 3:
+				var dst:int=int(alive12[(b+1)%alive12.size()])
+				var bdmg:int=3 if alive12.size()==1 else 7
+				flights.append([clock+34+b*10,dst,slot,ctx,{"dmg":bdmg,"force":0,"projectile":false}])
+				bounces+=1
+			var cdr12:int=mini(105,bounces*35)
+			cd[slot]=maxi(0,cd[slot]-cdr12)
+			note("eye_cannon",slot,i,16,"千眼炼金炮 · 弹射减冷 −%.2fs"%(cdr12*0.01))
+		17:
+			# 17 圣裁炽刃：优先已烙印，斩26伤挂审判；取至多12圣膏(不足用超15点护膜抵)追加等额真伤
+			var t17:int=i
+			for j in targets.size():
+				if active(j) and (clock<int(targets[j].get("brand_judge_end",0)) or clock<int(targets[j].get("brand_hex_end",0))):
+					t17=j
+					break
+			if active(t17):
+				apply_status(t17,"brand_judge",1,350)
+				hit(t17,26,slot,ctx,0)
+				var bonus17:float=0.0
+				if ichor_enabled and ichor>0.0:
+					var take_ic:float=minf(12.0,ichor)
+					ichor-=take_ic
+					bonus17+=take_ic
+				if bonus17<12.0:
+					sync_ward()
+					var spare_w:float=maxf(0.0,ward-15.0)
+					var take_w:float=minf(12.0-bonus17,spare_w)
+					if take_w>0.0:
+						WardLayers.consume(ward_ledger,take_w,clock)
+						sync_ward()
+						bonus17+=take_w
+				if bonus17>=1.0 and active(t17):
+					hit(t17,roundi(bonus17),-1)
+				note("sacred_blade",slot,t17,26+roundi(bonus17),"圣裁炽刃 · 炽斩 +%d真伤"%roundi(bonus17))
+		21:
+			# 21 圣瓷圆盾：18膜4s，存续减伤20%，净化1层减益，开启圣膏
+			ichor_enabled=true
+			add_ward(18.0,"porcelain_buckler",400,0.20,false)
+			for k in ["blight","bleed","burn","fragile"]:
+				if int(player_statuses.get(k,0))>0:
+					player_statuses[k]=maxi(0,int(player_statuses[k])-1)
+					break
+			note("porcelain",slot,0,18,"圣瓷圆盾 · +18膜减伤20%净化")
+		42:
+			# 42 移植圣钉：钉入16伤，3s内截获治疗/补盾至多15变己方膜；落空拔钉16伤18韧
+			var t42:int=i
+			for j in targets.size():
+				if active(j) and float(targets[j].get("shield",0.0))>0.0:
+					t42=j
+					break
+			if active(t42):
+				hit(t42,16,slot,ctx,0)
+				nail_target=t42
+				nail_end=clock+300
+				nail_intercepted=false
+				note("nail",slot,t42,16,"移植圣钉 · 钉入截疗")
+		31:
+			# 31 圣膏熔金胸炉：先压14膜，耗当前圣膏一半打最高血16+所耗真伤；确实耗膏给最长2槽各-1.2s
+			ichor_enabled=true
+			add_ward(14.0,"ichor_furnace",350,0.0,false)
+			var spent_ic:float=ichor*0.5
+			ichor-=spent_ic
+			var hi_t:int=i
+			for j in targets.size():
+				if active(j) and targets[j].hp>targets[hi_t].hp:hi_t=j
+			if active(hi_t):
+				hit(hi_t,16+roundi(spent_ic),-1)
+			if spent_ic>=1.0:
+				var cands:Array=[]
+				for s in 6:
+					if s!=slot and slot_is_active_cast(s) and cd[s]>0:cands.append([cd[s],s])
+				cands.sort_custom(func(a,b):return int(a[0])>int(b[0]))
+				for ci in mini(2,cands.size()):
+					var cs:int=int(cands[ci][1])
+					cd[cs]=maxi(0,cd[cs]-120)
+			note("ichor_furnace",slot,hi_t,16+roundi(spent_ic),"圣膏熔金炉 · 降罚 %d"%(16+roundi(spent_ic)))
+		49:
+			# 49 分流隔膜心：预选下一件自然攻击(最多保留4s，支持boost_slot)，到期未领自喷18伤
+			shunt_end=clock+400
+			shunt_used=false
+			shunt_target_slot=int(auto_policy.get("boost_slot",-1))
+			note("shunt",slot,0,0,"分流隔膜心 · 4s 穿排蓄势")
+		35:
+			# 35 冷金审判多瞳冠：高血未标记者12伤1脆，烙印3.5s到期/破韧结算25%真伤(上限50)
+			var t35:int=i
+			for j in targets.size():
+				if active(j) and clock>=int(targets[j].get("brand_judge_end",0)) and targets[j].hp>=targets[t35].hp:
+					t35=j
+			if active(t35):
+				apply_status(t35,"fragile",1)
+				apply_status(t35,"brand_judge",1,350)
+				hit(t35,12,slot,ctx,0)
+				note("judge_crown",slot,t35,12,"冷金审判冠 · 记账烙印")
+		27:
+			# 27 圣光眼轮阵列：直线贯穿两排每敌20伤
+			for j in targets.size():
+				if active(j):hit(j,20,slot,ctx,0)
+			note("eye_wheel",slot,0,20,"圣光眼轮 · 贯穿光束 20")
+		69:
+			# 69 朝圣跪甲：蓄势0.7s(其他槽照常工作)，落地穿排22伤12韧；蓄势期护膜受损补全排10伤横斩
+			pilgrim_kick_at=clock+70
+			pilgrim_ward_hit=false
+			note("pilgrim",slot,0,0,"朝圣跪甲 · 跪甲蓄势 0.7s")
+		70:
+			# 70 折光跃肢：跳击远排18伤，留替身1.5s代受单体单段直击至多18点；没挡到残影刺14伤
+			var rt70:int=rear()
+			if active(rt70):hit(rt70,18,slot,ctx,0)
+			decoy_end=clock+150
+			decoy_used=false
+			note("decoy",slot,rt70,18,"折光跃肢 · 留替身 1.5s")
+		28, 32, 39, 47, 51, 55, 56, 61, 71:
 			pass
 
 func launch(target,slot,index,ctx):
@@ -1747,7 +2667,24 @@ func impacts():
 			var meta:Dictionary=row[4]
 			var mdmg:int=int(meta.get("dmg",0))
 			var mforce:int=int(meta.get("force",0))
-			hit(j,mdmg,row[2],row[3],mforce)
+			if bool(meta.get("chainsaw",false)):
+				var sstate:Dictionary=meta.get("saw_state",{})
+				if bool(sstate.get("broke_shield",false)):
+					mdmg+=3
+				var had_sh:bool=float(targets[j].get("shield",0.0))>0.0
+				hit(j,mdmg,row[2],row[3],mforce)
+				if had_sh and float(targets[j].get("shield",0.0))<=0.01:
+					sstate["broke_shield"]=true
+			else:
+				hit(j,mdmg,row[2],row[3],mforce)
+			if int(meta.get("bleed",0))>0 and active(j):
+				mark(j,false,int(meta.get("bleed",0)))
+			if int(meta.get("blight",0))>0 and active(j):
+				apply_status(j,"blight",int(meta.get("blight",0)))
+			if int(meta.get("frost",0))>0 and active(j):
+				apply_status(j,"frost",int(meta.get("frost",0)))
+			if bool(meta.get("last_multi",false)) and active(j):
+				_add_ember_fuse(j,row[3])
 			if int(meta.get("fragile",0))>0 and active(j):
 				apply_status(j,"fragile",int(meta.get("fragile",0)))
 			if int(meta.get("row_splash",0))>0:
@@ -1851,6 +2788,18 @@ func _should_wait_slot(slot:int)->bool:
 		if _incoming_enemy_hit_in()>60:
 			if wait_start[slot]<0:wait_start[slot]=clock
 			if clock-wait_start[slot]<60:return true
+	elif id==38:
+		# 自缝针线臂：缺血>=8%或流血立即缝，轻伤等最多1s，满血无伤保留
+		var has_bl:bool=int(player_statuses.get("bleed",0))>0
+		if hp>=max_hp and not has_bl:return true
+		if hp>roundi(float(max_hp)*0.92) and not has_bl:
+			if wait_start[slot]<0:wait_start[slot]=clock
+			if clock-wait_start[slot]<100:return true
+	elif id==50:
+		# 蜕生茧腔：重击将至立刻结茧，最多等1s
+		if _incoming_enemy_hit_in()>80:
+			if wait_start[slot]<0:wait_start[slot]=clock
+			if clock-wait_start[slot]<100:return true
 	wait_start[slot]=-1
 	return false
 
@@ -1904,6 +2853,143 @@ func _step_reactions_and_emergencies():
 		if active(j) and int(targets[j].get("whip_mark_end",0))>0 and clock>=int(targets[j].whip_mark_end):
 			targets[j]["whip_mark_end"]=0
 			_spawn_maggots(1,0)
+	# 1e. 蜕生茧腔完整蜕出 -> +1 蜕壳(已有回5%)
+	if cocoon_end>0 and clock>=cocoon_end:
+		cocoon_end=0
+		if not cocoon_broken:
+			if molt_stacks<=0:
+				add_molt(1)
+				note("cocoon",2,0,1,"蜕生茧腔 · 完整蜕出 +1蜕壳")
+			else:
+				heal_player(float(max_hp)*0.05,"molt_cocoon")
+				note("cocoon",2,0,5,"蜕生茧腔 · 完整蜕出回 5%%")
+	# 1f. 缝眼痛觉罩睁眼结算
+	if pain_hood_end>0 and clock>=pain_hood_end:
+		pain_hood_end=0
+		var pt:int=pain_hood_src if (pain_hood_src>=0 and active(pain_hood_src)) else victim()
+		if active(pt):
+			if pain_hood_max_loss>0:
+				var extra_d:int=mini(36,pain_hood_max_loss*2)
+				hit(pt,18+extra_d,3,null,0)
+				note("pain_hood",3,pt,18+extra_d,"缝眼痛觉罩 · 睁眼反噬 %d"%(18+extra_d))
+			else:
+				targets[pt].marked=maxi(int(targets[pt].marked),clock+300)
+				hit(pt,18,3,null,0)
+				note("pain_hood",3,pt,18,"缝眼痛觉罩 · 无伤挂破口")
+	# 1g. 断肢缝线钳借招窗到期 -> 射14伤缝针
+	if suture_borrow_end>0 and clock>=suture_borrow_end:
+		suture_borrow_end=0
+		if not suture_borrow_used:
+			var st43:int=victim()
+			if active(st43):
+				flights.append([clock+24,st43,1,null,{"dmg":14,"force":0,"projectile":true}])
+				note("pliers",1,st43,14,"断肢缝线钳 · 缝针补射")
+	# 1h. 烙铁热区到期 -> 未移动敌人灼 8 伤
+	if hot_zone_end>0 and clock>=hot_zone_end:
+		hot_zone_end=0
+		for j in targets.size():
+			if active(j) and int(targets[j].get("row",1 if j>0 else 0))==hot_zone_row and not hot_zone_moved.has(j):
+				hit(j,8,5,null,0)
+		hot_zone_row=-1
+	# 1i. 余烬烟囱引火线到期 -> 落灰 8 伤 1 火
+	for k in range(ember_fuses.size()-1,-1,-1):
+		var ef:Dictionary=ember_fuses[k]
+		if clock>=int(ef.end):
+			ember_fuses.remove_at(k)
+			var ti:int=int(ef.target)
+			if active(ti):
+				mark(ti,true,1)
+				hit(ti,8,4,null,0)
+				note("chimney",4,ti,8,"余烬烟囱 · 落灰灼伤")
+	# 1j. 共生菌肺到期未碎 -> 全场 1 孢 + 8 伤
+	if lung_ward_end>0 and clock>=lung_ward_end:
+		lung_ward_end=0
+		if not lung_burst_done:
+			lung_burst_done=true
+			for tj in targets.size():
+				if active(tj):
+					apply_status(tj,"blight",1)
+					hit(tj,8,2,null,0)
+			note("lung",2,0,8,"共生菌肺 · 到期播孢")
+	# 1k. 神经浮伞脉冲
+	for k in range(jelly_pulses.size()-1,-1,-1):
+		if clock>=int(jelly_pulses[k]):
+			jelly_pulses.remove_at(k)
+			if hp<max_hp:
+				heal_player(float(max_hp)*0.03,"neural_jelly")
+			else:
+				var best_js:int=-1
+				var best_jcd:int=0
+				for js in 6:
+					if js!=4 and slot_is_active_cast(js) and cd[js]>best_jcd:
+						best_jcd=cd[js]
+						best_js=js
+				if best_js>=0:
+					cd[best_js]=maxi(0,cd[best_js]-45)
+				else:
+					add_ward(3.0,"neural_jelly",300,0.0,false)
+	# 1l. 吸盘缠足 2 跳
+	for k in range(sucker_ticks.size()-1,-1,-1):
+		var st_row:Dictionary=sucker_ticks[k]
+		if clock>=int(st_row.at):
+			sucker_ticks.remove_at(k)
+			var st_t:int=int(st_row.target)
+			if not active(st_t):st_t=victim()
+			if active(st_t):
+				hit(st_t,9,5,st_row.ctx,0)
+				var g2:float=heal_player(float(max_hp)*0.02,"sucker")
+				var ov2:float=maxf(0.0,float(max_hp)*0.02-g2)
+				if ov2>0.0:add_ward(minf(6.0,ov2),"sucker_ward",300,0.0,false)
+	# 1m. 霜轨鳍足到期 -> 未移主目标 +1 霜
+	if frost_rail_end>0 and clock>=frost_rail_end:
+		frost_rail_end=0
+		if frost_rail_primary>=0 and active(frost_rail_primary) and not frost_rail_moved.has(frost_rail_primary):
+			apply_status(frost_rail_primary,"frost",1)
+		frost_rail_primary=-1
+	# 1n. 49 分流隔膜心到期无人领取 -> 自喷 18 伤
+	if shunt_end>0 and clock>=shunt_end:
+		shunt_end=0
+		if not shunt_used:
+			var sv49:int=victim()
+			if active(sv49):
+				hit(sv49,18,2,null,0)
+				note("shunt",2,sv49,18,"分流隔膜心 · 到期自喷 18")
+	# 1o. 42 移植圣钉到期未截获 -> 拔钉 16 伤 18 韧
+	if nail_end>0 and clock>=nail_end:
+		nail_end=0
+		if not nail_intercepted and nail_target>=0 and active(nail_target):
+			hit(nail_target,16,1,null,18)
+			note("nail",1,nail_target,16,"移植圣钉 · 落空拔钉")
+		nail_target=-1
+	# 1p. 69 朝圣跪甲 0.7s 落地踢击
+	if pilgrim_kick_at>0 and clock>=pilgrim_kick_at:
+		pilgrim_kick_at=0
+		for j in targets.size():
+			if active(j):hit(j,22,5,null,12)
+		if pilgrim_ward_hit:
+			for j in targets.size():
+				if active(j):hit(j,10,5,null,0)
+			note("pilgrim",5,0,32,"朝圣跪甲 · 穿排光刃 + 受膜横斩")
+		else:
+			note("pilgrim",5,0,22,"朝圣跪甲 · 穿排光刃 22")
+	# 1q. 70 折光跃肢替身到期未挡 -> 残影刺 14 伤
+	if decoy_end>0 and clock>=decoy_end:
+		decoy_end=0
+		if not decoy_used:
+			var dv70:int=victim()
+			if active(dv70):
+				hit(dv70,14,5,null,0)
+				note("decoy",5,dv70,14,"折光跃肢 · 残影补刺 14")
+	# 1r. 35 冷金审判烙印到期结算 25% 真伤(上限 50)
+	for j in targets.size():
+		if active(j) and int(targets[j].get("brand_judge_end",0))>0 and clock>=int(targets[j].brand_judge_end):
+			var acc35:float=float(targets[j].get("brand_judge",0.0))
+			targets[j].brand_judge=0.0
+			targets[j].brand_judge_end=0
+			var jd:int=mini(50,roundi(acc35*0.25))
+			if jd>0:
+				hit(j,jd,-1)
+				note("brand",3,j,jd,"冷金审判清算 · 真伤 %d"%jd)
 	# 2. 反应槽（51 听潮耳冠）：独立 1.0x 间隔，不吃加速/管路/充压
 	for s in ids.size():
 		if not slot_active(s) or slot_trigger(s)!="reaction":continue
@@ -1974,6 +3060,7 @@ func _tick_statuses():
 		if clock>=t.bleed_end:t.blood=0
 		if clock>=int(t.get("blight_end",0)):t.blight=0
 		if clock>=int(t.get("stasis_end",0)):t.stasis=0
+		if clock>=int(t.get("frost_end",0)):t["frost"]=0
 		if clock>=int(t.get("fragile_end",0)):t.fragile=0
 		if int(t.get("brand_hex_end",0))>0 and clock>=int(t.brand_hex_end):
 			_detonate_brand_hex(j)

@@ -5,7 +5,8 @@ const Preferences=preload("res://preferences.gd")
 const GOLD=Color("efbf73")
 const PAPER=Color("fff1cf")
 const MAIN=["继续深潜","新的实验","实验室","训练靶场","游戏设置","退出游戏"]
-const OPTIONS=["主音量","全屏显示","战斗震屏","自动急接","返回"]
+const OPTIONS=["主音量","全屏显示","战斗震屏","自动急接","低血腥模式","返回"]
+const ZONE_RESUME={"reef":"继续泄压肉渠","bell":"继续骨钟工坊","furnace":"继续炼血熔炉","spire":"继续灵视菌塔","chamber":"继续造物主心室","endless":"继续无尽深渊"}
 var path=Lab.SAVE
 var prefs
 var bg
@@ -16,6 +17,8 @@ var sound=preload("res://sound.gd").new()
 var page="main"
 var selected=0
 var resume_scene=""
+var resume_zone=""
+var unlocked_endings:Array=[]
 var exists=false
 var notice=""
 var clock=0.0
@@ -33,7 +36,8 @@ func _ready():
 	serif.font_weight=700
 	font.font_names=PackedStringArray(["Microsoft YaHei","Noto Sans CJK SC"])
 	var img=Image.new()
-	if img.load_png_from_buffer(FileAccess.get_file_as_bytes("res://docs/art-v1/0.png"))==OK:
+	var bg_path="res://art/menu/bg.png" if FileAccess.file_exists("res://art/menu/bg.png") else "res://docs/art-v1/0.png"
+	if FileAccess.file_exists(bg_path) and img.load_png_from_buffer(FileAccess.get_file_as_bytes(bg_path))==OK:
 		bg=ImageTexture.create_from_image(img)
 	var gradient=Gradient.new()
 	gradient.offsets=PackedFloat32Array([0,.18,.55,1])
@@ -49,13 +53,19 @@ func _ready():
 func read_slot():
 	exists=FileAccess.file_exists(path)
 	resume_scene=""
+	resume_zone=""
+	unlocked_endings=[]
 	if not exists:return
 	var parsed=JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not parsed is Dictionary or int(parsed.get("version",0)) not in [1,2] or not parsed.get("organs") is Array or not parsed.get("presets") is Array or parsed.presets.size()!=2:
 		notice="存档无法读取，已保留原文件"
 		return
+	var raw_endings=parsed.get("endings_unlocked",[])
+	if raw_endings is Array:
+		unlocked_endings=raw_endings.duplicate()
 	if not parsed.get("reef",{}).is_empty():
 		resume_scene="reef"
+		resume_zone=str(parsed.reef.get("zone","reef"))
 		return
 	resume_scene="lab" if int(parsed.get("boss_fights",0))>0 else "arena"
 
@@ -92,7 +102,7 @@ func enabled(i):
 func rows():
 	if page=="settings":return OPTIONS
 	if page=="confirm":return ["取消","备份旧档并开始"]
-	if resume_scene=="reef":return ["继续泄压肉渠","新的实验","返回下潜","训练靶场","游戏设置","退出游戏"]
+	if resume_scene=="reef":return [str(ZONE_RESUME.get(resume_zone,"继续深潜")),"新的实验","返回下潜","训练靶场","游戏设置","退出游戏"]
 	if resume_scene=="lab":return MAIN
 	var entries=MAIN.duplicate()
 	entries[2]="自由试穿"
@@ -108,6 +118,7 @@ func change_setting(direction):
 			prefs.apply_window()
 		2:prefs.shake=not prefs.shake
 		3:prefs.auto_graft=not prefs.auto_graft
+		4:prefs.mild_gore=not prefs.mild_gore
 		_:return
 	if prefs.save()!=OK:notice="设置保存失败"
 
@@ -119,7 +130,7 @@ func activate(direction=1):
 	if busy or not enabled(selected):return
 	sound.play("click",-12)
 	if page=="settings":
-		if selected==4:back()
+		if selected==OPTIONS.size()-1:back()
 		else:change_setting(direction)
 		return
 	if page=="confirm" and selected==0:
@@ -198,7 +209,13 @@ func _draw():
 	label("圣骸深潜",55,205,88,PAPER,serif)
 	for x in [75,304]:draw_line(Vector2(x,250),Vector2(x+79,250),GOLD,1.5)
 	label("深 渊 之 上",171,258,21,GOLD,serif)
-	if page!="main":draw_rect(Rect2(46,275,387,410),Color("082329e8"))
+	if not unlocked_endings.is_empty():
+		var e_names:Array=[]
+		for eid in ["return","usurp","sever"]:
+			if eid in unlocked_endings:
+				e_names.append(str(Lab.ENDINGS[eid].title).replace(" ",""))
+		label("终局收录 %d / 3 · %s"%[unlocked_endings.size()," / ".join(e_names)],76,292,16,Color("7ef2ec"),font)
+	if page!="main":draw_rect(Rect2(46,275,387,470 if page=="settings" else 410),Color("082329e8"))
 	if page=="confirm":label("新实验将重置当前进度",82,311,23,GOLD,font)
 	if page=="settings":label("游 戏 设 置",82,311,22,GOLD,font)
 	for i in rows().size():
@@ -212,8 +229,8 @@ func _draw():
 			diamond(97,y,9,GOLD)
 		else:diamond(97,y,4,c)
 		label(rows()[i],127,y+10,29,c,serif)
-		if page=="settings" and i<4:
-			var value=["‹  %d  ›"%prefs.volume,prefs.fullscreen,prefs.shake,prefs.auto_graft][i]
+		if page=="settings" and i<5:
+			var value=["‹  %d  ›"%prefs.volume,prefs.fullscreen,prefs.shake,prefs.auto_graft,prefs.mild_gore][i]
 			label(value if i==0 else ("开" if value else "关"),269 if i==0 else 329,y+8,23,GOLD,font)
 	var hint=notice
 	if hint=="" and page=="main":

@@ -43,12 +43,20 @@ const LIGHT_SUPPORT_SKILLS=[
 	"res_frenzy_claws","res_iron_knee","res_fang_acid","res_self_pulse","res_stump_lunge"
 ]
 const ZONE_PARTS={
-	"reef":[1,2,9,3,0,2],
-	"bell":[2,0,7,4,8,6],
-	"furnace":[1,0,9,5,0,4],
-	"spire":[3,6,9,5,0,2],
-	"chamber":[0,2,6,7,0,2],
-	"endless":[1,3,5,7,0,2],
+	"reef":[1,59,9,3,0,2],
+	"bell":[22,11,24,4,8,6],
+	"furnace":[53,10,36,20,29,5],
+	"spire":[13,19,67,25,34,30],
+	"chamber":[17,21,69,35,27,32],
+	"endless":[17,10,36,35,27,32],
+}
+const ZONE_VARIANT_PARTS={
+	"reef":[64,51,60,45,0,2],
+	"bell":[40,39,7,65,8,6],
+	"furnace":[18,61,38,66,29,5],
+	"spire":[41,15,68,55,34,30],
+	"chamber":[70,42,12,31,27,32],
+	"endless":[70,61,69,31,29,34],
 }
 const ZONE_SOCKETS={
 	"reef":["arm_socket","back_socket","gland_head_socket","gland_head_socket","arm_socket","off_arm_socket"],
@@ -61,6 +69,13 @@ const ZONE_SOCKETS={
 
 static func part_table_for(z:String)->Array:
 	return ZONE_PARTS.get(z,ZONE_PARTS["reef"])
+
+static func variant_part_table_for(z:String)->Array:
+	return ZONE_VARIANT_PARTS.get(z,ZONE_VARIANT_PARTS["reef"])
+
+static func drop_part_for(z:String, sp:int, is_variant:bool=false)->int:
+	var tbl:Array=variant_part_table_for(z) if is_variant else part_table_for(z)
+	return int(tbl[clampi(sp,0,tbl.size()-1)])
 
 static func socket_for(z:String, sp:int)->String:
 	var tbl:Array=ZONE_SOCKETS.get(z,ZONE_SOCKETS["reef"])
@@ -230,6 +245,18 @@ static func assign_enemy_traits(units:Array, rng:RandomNumberGenerator, max_tier
 				u.shell_dr=minf(0.45,float(u.get("shell_dr",0.0))+float(ENEMY_TRAITS[cand][1][tier-1]))
 		u["traits"]=tmap
 
+func _depth_hp_mul()->float:
+	if zone=="endless":return 1.0+0.20*float(maxi(0,run_depth-1))
+	return [1.0,1.0,1.28,1.56,1.88][clampi(run_depth,1,4)]
+
+func _depth_sh_mul()->float:
+	if zone=="endless":return 1.0+0.10*float(maxi(0,run_depth-1))
+	return [1.0,1.0,1.15,1.32,1.50][clampi(run_depth,1,4)]
+
+func _depth_dmg_mul()->float:
+	if zone=="endless":return 1.0+0.12*float(maxi(0,run_depth-1))
+	return [1.0,1.0,1.20,1.38,1.55][clampi(run_depth,1,4)]
+
 func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:String="wild")->Dictionary:
 	var life:int
 	var sh:int
@@ -271,8 +298,8 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 				elif zone=="furnace" and room in ["B","C"]:
 					life=roundi(life*1.10)
 					sh=roundi(sh*1.08)
-	var depth_hp_mul=1.0+0.20*float(maxi(0,run_depth-1)) if zone=="endless" else (1.28 if high else 1.0)
-	var depth_sh_mul=1.0+0.10*float(maxi(0,run_depth-1)) if zone=="endless" else (1.15 if high else 1.0)
+	var depth_hp_mul=_depth_hp_mul()
+	var depth_sh_mul=_depth_sh_mul()
 	var scaled_life=roundi(life*depth_hp_mul)
 	var scaled_sh=roundi(sh*depth_sh_mul)
 	var u=unit(scaled_life)
@@ -445,6 +472,7 @@ func transfer_limb(src_idx:int, dst_idx:int, new_socket_id:String="shoulder_sock
 	return true
 
 func _spawn_formation(run)->Array:
+	if room=="X":return [0,1,2]
 	if zone in ["chamber","endless"]:
 		match room:
 			"A":return [0,2,0] if high else [0,2]
@@ -584,6 +612,10 @@ func enter(run):
 	echo_mode=""
 	if zone=="endless":
 		echo_mode=["bell","furnace","spire"][(run_depth-1)%3]
+	elif str(run.get("tide_echo",""))!="":
+		echo_mode=str(run.get("tide_echo",""))
+	if run.has("auto_policy") and run.auto_policy is Dictionary:
+		auto_policy=(run.auto_policy as Dictionary).duplicate(true)
 	hp=mini(max_hp,int(run.hp))
 	if not fight_stats.is_empty():
 		fight_stats["min_hp"]=hp
@@ -625,11 +657,13 @@ func enter(run):
 				if not wn_specs.is_empty():
 					pending_wave_specs.append(wn_specs)
 					pending_waves.append(wn_sp)
+	elif room=="X":
+		pending_waves.append([0,3,2])
 	elif zone in ["furnace","spire","chamber","endless"] and room in ["F","G"]:
 		pending_waves.append([0,1,2] if room=="F" else [0,1,3,2])
 	wave_total=1+pending_waves.size()
 	if zone=="bell" or echo_mode=="bell":
-		bell_interval=450 if high else 500
+		bell_interval=[500,500,450,410,370][clampi(run_depth,1,4)] if zone!="endless" else (450 if high else 500)
 		next_bell=350 if high else 450
 		bell_chimes=0
 		bell_pulse_tick=-1000
@@ -638,14 +672,14 @@ func enter(run):
 	elif zone=="furnace" or echo_mode=="furnace":
 		next_bell=-1
 		next_tide=-1
-		pool_interval=400 if high else 450
+		pool_interval=[450,450,400,360,320][clampi(run_depth,1,4)] if zone!="endless" else (400 if high else 450)
 		next_pool=350
 		pool_pulses=0
 		pool_ignitions=0
 	elif zone=="spire" or echo_mode=="spire":
 		next_bell=-1
 		next_pool=-1
-		tide_interval=480 if high else 550
+		tide_interval=[550,550,480,440,400][clampi(run_depth,1,4)] if zone!="endless" else (480 if high else 550)
 		next_tide=400
 		tide_pulses=0
 		tide_reversals=0
@@ -713,11 +747,11 @@ func enter(run):
 			var u=_make_enemy(creatures[i],i,false)
 			targets.append(u)
 			toughness.append(u.max_shell)
-		if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
+		if room=="X" or run_depth>=3 or zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
 			var tr_rng=RandomNumberGenerator.new()
 			tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
-			var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
-			var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
+			var max_t=3 if (zone=="endless" or run_depth>=3 or (zone in ["spire","chamber"] and high)) else (2 if (zone in ["spire","chamber"] or room=="X") else 1)
+			var per_u=mini(3,1+int(run_depth/2)) if (zone=="endless" or run_depth>=3) else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) or room=="X" else 1)
 			assign_enemy_traits(targets,tr_rng,max_t,per_u)
 	if room=="C":
 		for i in targets.size():
@@ -777,11 +811,11 @@ func _advance_wave()->bool:
 			var u=_make_enemy(creatures[i],i,false)
 			targets.append(u)
 			toughness.append(u.max_shell)
-		if zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
+		if room=="X" or run_depth>=3 or zone in ["spire","chamber","endless"] or (zone=="furnace" and high):
 			var tr_rng=RandomNumberGenerator.new()
 			tr_rng.seed=derive_seed(ENCOUNTER_VERSION,run_seed,zone,run_depth,room,run_path,wave_idx,"","traits")
-			var max_t=3 if (zone=="endless" or (zone in ["spire","chamber"] and high)) else (2 if zone in ["spire","chamber"] else 1)
-			var per_u=mini(3,1+int(run_depth/2)) if zone=="endless" else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) else 1)
+			var max_t=3 if (zone=="endless" or run_depth>=3 or (zone in ["spire","chamber"] and high)) else (2 if (zone in ["spire","chamber"] or room=="X") else 1)
+			var per_u=mini(3,1+int(run_depth/2)) if (zone=="endless" or run_depth>=3) else (2 if (zone in ["spire","chamber"] and (high or room in ["G","H"])) or room=="X" else 1)
 			assign_enemy_traits(targets,tr_rng,max_t,per_u)
 	focus=0
 	_refresh_squad_synergies()
@@ -903,8 +937,8 @@ func _delay_enemy_cast(idx:int, delta_cs:int)->bool:
 	t["windup"]=int(t.windup)+delta_cs
 	return true
 
-func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, is_dot:bool=false)->Dictionary:
-	var res:Dictionary=super.take_player_damage(raw_dmg,multi_hit,ward_mult,is_dot)
+func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0, is_dot:bool=false, cast_id:int=-1)->Dictionary:
+	var res:Dictionary=super.take_player_damage(raw_dmg,multi_hit,ward_mult,is_dot,cast_id)
 	if not fight_stats.is_empty():
 		fight_stats["total_hp_lost"]=int(fight_stats.get("total_hp_lost",0))+int(res.get("hp_loss",0))
 		fight_stats["ward_absorbed"]=float(fight_stats.get("ward_absorbed",0.0))+float(res.get("absorbed",0.0))
@@ -1551,6 +1585,7 @@ func hit(i,damage,src,ctx=null,force=0):
 			var multi_limb:bool=(not is_boss_unit and u_limbs.size()>1)
 			var newly_broken=false
 			var broken_part_val:int=part
+			var broken_limb_part:String=""
 			if multi_limb:
 				var ali:=_active_limb_index(foe)
 				if ali>=0:
@@ -1563,6 +1598,7 @@ func hit(i,damage,src,ctx=null,force=0):
 						broken_limbs[bkey]=l.duplicate(true)
 						newly_broken=true
 						broken_part_val=int(l.get("species",part))
+						broken_limb_part=str(l.get("limb_part",""))
 						u_limbs[ali]=l
 						foe["limbs"]=u_limbs
 			else:
@@ -1575,6 +1611,7 @@ func hit(i,damage,src,ctx=null,force=0):
 						l["broken_tick"]=clock
 						broken_limbs[bkey]=l.duplicate(true)
 						newly_broken=true
+						broken_limb_part=str(l.get("limb_part",""))
 						if is_boss_unit:
 							boss_native_broken_key=bkey
 							boss_native_broken_part=part
@@ -1595,7 +1632,7 @@ func hit(i,damage,src,ctx=null,force=0):
 			if part not in torn:
 				torn.append(part)
 			# 飞肢按本次拆件的真实席位派发，torn 只用于奖励去重。
-			note("limb_break", -1, i, part)
+			note("limb_break", -1, i, part, broken_limb_part)
 			umb_tags["break"]=true
 			# 破壳清敌盾
 			if float(foe.get("shield",0.0))>0.0:
@@ -1666,7 +1703,7 @@ func mark(i,burn,amount):
 	super.mark(i,burn,amount)
 	if amount>0:umb_tags["burn" if burn else "bleed"]=true
 	# 高层灼烧触发焦封断口（≥6层火）
-	if burn and zone=="furnace" and room=="H" and i==0 and boss_regen_tick>0 and clock>=boss_cauterize_end:
+	if burn and zone in ["furnace","spire"] and room=="H" and i==0 and boss_regen_tick>0 and clock>=boss_cauterize_end:
 		if active(0) and int(targets[0].burn)>=6:
 			_cauterize_boss_stump()
 
@@ -1697,7 +1734,7 @@ func _start_reverse_graft():
 	grafted_max_shell=55
 	grafted_atk_cd=240
 	locked_slots[0]=true
-	announce("二阶段 · 反向嫁接！造物主强夺主臂「%s」"% (["肉钻","血镰","锯盾","触手","锅炉","母巢","复眼","蜂巢","撞桩腿","蛙足"][grafted_part] if grafted_part>=0 and grafted_part<10 else "素体短钳"))
+	announce("二阶段 · 反向嫁接！造物主强夺主臂「%s」"% (Registry.short_of(grafted_part) if grafted_part>=0 and Registry.has_id(grafted_part) else "素体短钳"))
 	note("reverse_graft",-1,0,55,"反向嫁接 · 击破嫁接壳夺回主臂！")
 
 func _reclaim_grafted_arm():
@@ -1855,8 +1892,8 @@ func boiler(ctx):
 		note("pool_burn",2,0,24,"引燃沸腾血池 · 全排爆伤 24")
 		for j in targets.size():
 			if active(j):hit(j,24,-1)
-		if room=="H" and boss_regen_tick>0:
-			_cauterize_boss_stump()
+	if zone in ["furnace","spire"] and room=="H" and boss_regen_tick>0:
+		_cauterize_boss_stump()
 
 func borrow():
 	if grafts.is_empty():return
@@ -1867,6 +1904,11 @@ func borrow():
 	flash_tick=clock
 	var bm=1.4 if neural_intercept_bonus else 1.0
 	neural_intercept_bonus=false
+	last_borrow_shape="pierce" if part in [1,4] else ("single" if part==0 else "utility")
+	if suture_borrow_end>clock and not suture_borrow_used:
+		suture_borrow_used=true
+		bm*=1.4
+		note("pliers",1,0,40,"断肢缝线钳 · 借招副本 +40%")
 	if is_echo:
 		bm*=1.15
 		note("mutation",0,0,part,"疯癫夺肢 · 余震双发借招")
@@ -2138,7 +2180,7 @@ func _resolve_enemy_skill(i:int):
 		if int(fight_stats.get("first_skill_tick",-1))<0:
 			fight_stats["first_skill_tick"]=clock
 		fight_stats["skills_settled"]=int(fight_stats.get("skills_settled",0))+1
-		_deliver_enemy_attack(14.0*((1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)),false,1.15,true)
+		_deliver_enemy_attack(14.0*_depth_dmg_mul(),false,1.15,true)
 		return
 	if kind=="combo_member":
 		return
@@ -2148,7 +2190,7 @@ func _resolve_enemy_skill(i:int):
 	if kind.begins_with("res_"):
 		fight_stats["residual_hits"]=int(fight_stats.get("residual_hits",0))+1
 		t["residual_casts"]=int(t.get("residual_casts",0))+1
-	var scale_d=(1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.20 if high else 1.0)
+	var scale_d=_depth_dmg_mul()
 	match kind:
 		"res_leg_thrust":
 			_deliver_enemy_attack(5.5*scale_d,false,1.0)
@@ -2546,7 +2588,7 @@ func enemy_step():
 		note("blast",0,0,b_dmg,b_lbl)
 		hit(0,b_dmg,-1)
 	_step_boss_mechanics()
-	var scale_d=(1.0+0.12*float(maxi(0,run_depth-1))) if zone=="endless" else (1.18 if high else 1.0)
+	var scale_d=_depth_dmg_mul() if run_depth!=2 or zone=="endless" else 1.18
 	var earliest_next=clock+9999
 	for i in targets.size():
 		if not active(i):continue

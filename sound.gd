@@ -23,6 +23,10 @@ func _ready():
 	synth("death",1.6,32,.67,93,103)
 	synth("pin",.32,162,.21,1367,175)
 	synth("motor",1.0,65,.12,260,0)
+	synth("loot_pop",.14,520,.06,1080,90)
+	synth("loot_bag",.13,660,.04,1320,45)
+	synth("loot_rare",.42,340,.05,880,35)
+	synth("loot_epic",.62,260,.06,780,22)
 	motor.stream=samples.motor
 func synth(key,dur,f,noise,metal,drop):
 	var w=AudioStreamWAV.new()

@@ -311,8 +311,9 @@ func _test_contract_p0():
 	st_rel.save()
 	var st_fb1=Lab.new(p0_path,true)
 	st_fb1.load_save()
+	var e_boss_p: int = int(Fight.part_table_for("endless")[4])
 	var fb_c_before=_count_organs(st_fb1,"contract")
-	var fb_boss0_before=_count_organs(st_fb1,"boss",0)
+	var fb_boss0_before=_count_organs(st_fb1,"boss",e_boss_p)
 	var r_fb_loss=Run.new(st_fb1)
 	r_fb_loss.start_room("H")
 	var f_fb_loss=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
@@ -333,7 +334,7 @@ func _test_contract_p0():
 	r_fb_win.settle(f_fb_win)
 	ok(not st_fb2.contract_active(), "p0: legacy post-G endless H win fulfills fallback contract")
 	ok(_count_organs(st_fb2,"contract")==fb_c_before+1 and _has_contract_organ(st_fb2,5,"rot_garden","relic_dual_port",2), "p0: legacy post-G endless H fallback grants exact part=5 organ once")
-	ok(_count_organs(st_fb2,"boss",0)==fb_boss0_before+1, "p0: legacy post-G endless H fallback still grants normal boss organ")
+	ok(_count_organs(st_fb2,"boss",e_boss_p)==fb_boss0_before+1, "p0: legacy post-G endless H fallback still grants normal boss organ")
 
 	var st_fb3=Lab.new(p0_path,true)
 	st_fb3.load_save()
@@ -352,14 +353,14 @@ func _test_contract_p0():
 	ok(_count_organs(st_fb3,"contract")==fb_c_before+1, "p0: claimed_contracts blocks duplicate fulfillment even if fulfilled flag cleared")
 
 	# 8.5 已过 G 的旧档在无尽 H 命中首领部位替换分支（不双发）
-	ok(st_fb3.sign_hunt_contract(0,"deep_abyss","relic_neural_steal"), "p0: sign boss-replace contract part=0")
+	ok(st_fb3.sign_hunt_contract(e_boss_p,"deep_abyss","relic_neural_steal"), "p0: sign boss-replace contract part=%d" % e_boss_p)
 	st_fb3.data.dive_zone="endless"
 	st_fb3.data.reef={"zone":"endless","phase":"H","room":"G","hp":88,"ward":0,"cool":[],"charge":0,"depth":1,"path":"B","visited":"ABDFG","side":4,"log":[],"reward_log":[],"amount":0,"points":0,"seed":708,"route":0,"goal":-1,"stop":"","wins":0,"attempt":4,"settled_rooms":[],"claimed_contracts":[]}
 	st_fb3.save()
 	var st_rep=Lab.new(p0_path,true)
 	st_rep.load_save()
 	var rep_c_before=_count_organs(st_rep,"contract")
-	var rep_boss0_before=_count_organs(st_rep,"boss",0)
+	var rep_boss0_before=_count_organs(st_rep,"boss",e_boss_p)
 	var r_rep=Run.new(st_rep)
 	r_rep.start_room("H")
 	var f_rep=Fight.new(Circuit.FIRE,true,true,0,0,true,{},{},"heart_embryo")
@@ -369,7 +370,7 @@ func _test_contract_p0():
 	f_rep.hp=85
 	r_rep.settle(f_rep)
 	ok(not st_rep.contract_active(), "p0: legacy post-G endless H boss-replace fulfills contract")
-	ok(_count_organs(st_rep,"contract")==rep_c_before+1 and _has_contract_organ(st_rep,0,"deep_abyss","relic_neural_steal",2), "p0: endless H boss-replace grants exact part=0 contract organ")
-	ok(_count_organs(st_rep,"boss",0)==rep_boss0_before, "p0: endless H boss-replace does not double-drop boss organ")
+	ok(_count_organs(st_rep,"contract")==rep_c_before+1 and _has_contract_organ(st_rep,e_boss_p,"deep_abyss","relic_neural_steal",2), "p0: endless H boss-replace grants exact boss contract organ")
+	ok(_count_organs(st_rep,"boss",e_boss_p)==rep_boss0_before, "p0: endless H boss-replace does not double-drop boss organ")
 
 	if FileAccess.file_exists(p0_path):DirAccess.remove_absolute(ProjectSettings.globalize_path(p0_path))

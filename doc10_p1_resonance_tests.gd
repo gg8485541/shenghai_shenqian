@@ -22,7 +22,7 @@ func _find(arr: Array, bid: String) -> Dictionary:
 func _test_all_badges():
 	# 1. FIRE 套：[0, 2, 4, 6, 7, 8] -> 熔炉引爆环 / 厚膜反打环 / 同步地狱贯地钻 active
 	var r_fire := Circuit.compute_resonances(Circuit.FIRE, {}, "heart_embryo", {}, true, true)
-	ok(r_fire.size() == 10, "应返回 10 枚共鸣徽章")
+	ok(r_fire.size() == 13, "应返回 13 枚共鸣徽章")
 	ok(str(_find(r_fire, "loop_boiler").state) == "active", "FIRE 套应点亮熔炉引爆环")
 	ok(str(_find(r_fire, "loop_ward").state) == "active", "FIRE 套应点亮厚膜反打环")
 	ok(str(_find(r_fire, "sync_pair").state) == "active" and str(_find(r_fire, "sync_pair").name) == "地狱贯地钻", "FIRE 套应点亮地狱贯地钻")

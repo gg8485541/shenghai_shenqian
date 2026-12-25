@@ -6,6 +6,11 @@ const LIME=Color("c4ec84")
 const ENEMY=Vector2(1060,659)
 const HERO=Vector2(295,659)
 var diver=preload("res://diver.gd").new()
+const AberrationDraw=preload("res://aberration_draw.gd")
+const AberrationRig=preload("res://aberration_rig.gd")
+const VfxDraw=preload("res://vfx_draw.gd")
+const UiChrome=preload("res://ui_chrome.gd")
+var combat_rig:Node2D=null
 const ORDER=[5,0,4,2,1,3]
 const TYPES=["主臂","副臂","躯干","头部","背部","下肢"]
 const HELP=[
@@ -48,6 +53,7 @@ var focus_history=[]
 var release_history={}
 var lab_applied=false
 var loadout={}
+var lab_auto_policy={}
 var lab_parts=[]
 var dive_saved=false
 var dive_lines=[]
@@ -136,6 +142,7 @@ func use_loadout(lab):
 	for arg in OS.get_cmdline_user_args():
 		if arg=="--blood":return
 	loadout=lab.combat_effects()
+	lab_auto_policy=lab.data.get("auto_policy",{}).duplicate(true)
 	lab_parts=want.duplicate()
 	parts=want
 	offset_ticks=50 if parts[0]==0 and pairs else 0
@@ -156,6 +163,8 @@ func reset():
 	release_history.clear()
 	sound.stop_all()
 	d=Circuit.new(parts,wired,pairs,offset_ticks,training,tags_on,loadout if lab_applied else {})
+	if lab_applied and not lab_auto_policy.is_empty():
+		d.auto_policy=lab_auto_policy.duplicate(true)
 	d.pulse.connect(receive)
 	accent=EMBER if parts[2]==4 else (ROSE if parts[2]==5 else G)
 	custom=parts!=Circuit.FIRE and parts!=Circuit.BROOD
@@ -236,6 +245,11 @@ func receive(kind,src,dst,value,label):
 			shake=maxf(shake,6)
 			delay=maxf(delay,.036)
 			sound.play("pierce" if id==0 else "claw",-9,1.34)
+		elif src==0:
+			last_target=d.victim()
+			shake=maxf(shake,5.2)
+			delay=maxf(delay,.030)
+			sound.play("pierce" if id in [11,15,12,13,16] else "claw",-9,1.18)
 		elif id in [8,9]:sound.play("wound",-8,.81)
 		elif id==3:sound.play("spore",-10,.79)
 		elif id==6:sound.play("pin",-14,1.43)
@@ -508,6 +522,18 @@ func draw_targets():
 func main_arm_detached()->bool:
 	return false
 
+func current_aberration_tier()->int:
+	return 0
+
+func current_skeleton()->String:
+	return "humanoid"
+
+func _ensure_combat_rig()->Node2D:
+	if combat_rig==null:
+		combat_rig=AberrationRig.new(Vector2i(960,780),Vector2(380.0,640.0),true)
+		add_child(combat_rig)
+	return combat_rig
+
 func draw_body():
 	var run=sin(PI*clampf(ago("use9")/.48,0,1))
 	var rush=sin(PI*clampf(ago("use1")/.33,0,1))
@@ -520,38 +546,54 @@ func draw_body():
 	var slash=maxf(flash("use1",.47),boom)
 	if parts[0]<0:slash=maxf(slash,claw_hit)
 	var blocking=parts[1]==2 and d.barrier!=null and d.clock<d.shield_end
+	var ab_tier:=current_aberration_tier()
+	var live_press:=clampf(d.pressure*.01,0.0,1.0)
 	var pose={
 		"combat":true, "arm_detached":main_arm_detached(), "stride":maxf(run,rush), "stomp":stomp, "hurt":flash("wound",.36),
-		"heat":1.0 if d.clock<d.until else d.pressure*.01,
+		"heat":1.0 if d.clock<d.until else live_press,
+		"pressure":live_press,
+		"skeleton":current_skeleton(),
+		"aberration_tier":ab_tier,
+		"mild_gore":mild_gore,
 		"eggs":d.eggs, "rocket":flash("rocket",.55), "thrust":thrust,
 		"extension":640+extra*250+boom*365, "slash":slash,
 		"block":1.0 if blocking else flash("guard",.28),
 		"counter":flash("guard",.41), "grab":smoothstep(.1,.59,flash("use3",.56)),
+		"slot0_age":ago("slot0"), "slot1_age":ago("slot1"), "slot2_age":ago("slot2"), "slot4_age":ago("slot4"),
 		"gene_seeds":d.gene_seeds, "pustules":d.pustules
 	}
 	if d.clock<d.until:glow(hero-Vector2(0,139),276,Color(accent,.7))
 	var target=point(d.rear() if pose.grab>0 else d.victim())
-	diver.draw(self,parts,hero,.61,time,target,pose,d.effects)
+	var hero_zoom:float=0.70 if pose.skeleton=="crawler" else 0.61
+	if DisplayServer.get_name()!="headless":
+		var rig:=_ensure_combat_rig()
+		rig.configure(parts,hero_zoom,time,target-hero,pose,d.effects,AberrationDraw.shader_params_for_tier(ab_tier,live_press))
+		draw_texture(rig.get_processed_texture(),hero-rig.feet_offset)
+		rig.sync_joints_to(diver,hero)
+	else:
+		diver.draw(self,parts,hero,hero_zoom,time,target,pose,d.effects)
 	var organ=diver.joints[0]
 	var mark=flash("use6",.55)
-	if mark>0:ln(diver.joints[3],point(d.victim()),Color(A,mark),3)
+	if mark>0:
+		VfxDraw.draw_aim_beam(self,diver.joints[3],point(d.victim()),mark,A,time)
+	var slot0_f=flash("slot0",.44)
 	if not pose.arm_detached and parts[0]==0 and thrust>0:
-		for j in 6:
-			var vec=Vector2(114+j*103,sin(time*28+j)*79)
-			ln(organ+vec,organ+vec+Vector2(195*thrust,0),Color(H,thrust*.72),3)
+		var t_pt=point(last_target)
+		VfxDraw.draw_pierce_cone(self,organ+Vector2(36,0),(t_pt-organ).angle(),thrust,clampf(organ.distance_to(t_pt)*0.68,260.0,460.0),Color("ffd8a0"))
 	elif not pose.arm_detached and parts[0]==1:
 		var power=maxf(slash,flash("moon",.48))
 		if power>0:
-			for j in 2:
-				var p=point(last_target)+Vector2(-178,11)
-				var angle=(1-power)*.76
-				arc(p,215+22*j,-1.25+angle,1.18-angle,Color(ROSE,power),22*power)
-				arc(p,220+22*j,-1.18+angle,1.1-angle,Color(P,power),5)
+			var p=point(last_target)+Vector2(-68,8)
+			VfxDraw.draw_slash(self,p,power,"blood",360.0,0.0)
+			if power>0.35:VfxDraw.draw_hit_splatter(self,point(last_target),power,Color("ff8a96"),time*1.3,185.0)
+	elif not pose.arm_detached and parts[0] in [10,17,39] and slot0_f>0:
+		VfxDraw.draw_slash(self,point(last_target)+Vector2(-64,6),slot0_f,"steel",310.0,-0.08)
+	elif not pose.arm_detached and parts[0] in [11,15,12,13,16,14] and slot0_f>0:
+		var t_pt=point(last_target)
+		var c_tint:=Color("7de6ff") if parts[0]==13 else (Color("8cf7eb") if parts[0]==15 else Color("ffd494"))
+		VfxDraw.draw_pierce_cone(self,organ+Vector2(28,0),(t_pt-organ).angle(),slot0_f,320.0,c_tint)
 	elif not pose.arm_detached and parts[0]<0 and claw_hit>0:
-		var cp=point(last_target)+Vector2(-108,8)
-		var c_ang=(1.0-claw_hit)*.62
-		arc(cp,126,-0.95+c_ang,0.88-c_ang,Color(G,claw_hit*.92),11*claw_hit)
-		arc(cp,132,-0.86+c_ang,0.78-c_ang,Color(P,claw_hit),3)
+		VfxDraw.draw_slash(self,point(last_target)+Vector2(-52,8),claw_hit,"steel",230.0,0.05)
 	if ago("guard")<.4:diver.projectile(self,2,diver.joints[1].lerp(point(0),ago("guard")/.4),.19,time*16)
 	for s in 2:
 		var age=ago("twin"+str(s))
@@ -562,7 +604,9 @@ func draw_body():
 			else:diver.projectile(self,2,echo,.14,time*18)
 	if ago("rend")<.32:
 		var pt=point(events.rend_target)
-		for j in 3:arc(pt+Vector2(j*16,0),45+ago("rend")*180,1.8,4.6,Color(H,flash("rend",.32)),6)
+		var rf=flash("rend",.32)
+		VfxDraw.draw_slash(self,pt+Vector2(-24,0),rf,"steel",210.0,0.35)
+		VfxDraw.draw_hit_splatter(self,pt,rf,Color("ffd89a"),1.1,160.0)
 
 func volleys():
 	for z in bolts:
@@ -573,33 +617,24 @@ func volleys():
 		var ctrl=Vector2(576+(z[2]%5)*75,125+(z[2]%4)*52)
 		if z[1]:ctrl.y=665
 		var p=origin.bezier_interpolate(ctrl,ctrl,goal,minf(1,t))
-		var tone=ROSE if z[1] else H
 		if t>=1:continue
-		var prev=p
-		for j in 7:
-			var q=origin.bezier_interpolate(ctrl,ctrl,goal,maxf(0,t-(j+1)*.021))
-			ln(prev,q,Color(tone,1-j/7.0),7-j*.8)
-			prev=q
-		if z[1]:insect(p,.48,ROSE,sin(time*25))
-		else:
-			glow(p,39,Color(EMBER,.8))
-			disk(p,6,P)
+		var prev_p=origin.bezier_interpolate(ctrl,ctrl,goal,maxf(0.0,t-0.045))
+		VfxDraw.draw_bolt(self,p,prev_p,bool(z[1]),time)
+		if z[1]:insect(p,.44,ROSE,sin(time*25))
 	var det=flash("ignite",.65)
 	if det>0:
-		for j in 4:
-			var p=point(0)+Vector2(110*sin(j*5),105*cos(j*4))
-			glow(p,234,Color(EMBER,det*.87))
-			arc(p,185*(1-det)+8,time+j,time+j+4.71,Color(H,det),8*det)
+		for j in 2:
+			var p=point(0)+Vector2(82*sin(j*3.1+1.0),42*cos(j*2.4))
+			VfxDraw.draw_blast_burst(self,p,det,EMBER,330.0)
 	var cleave=maxf(flash("blast",.72),flash("reap",.57))
 	if cleave>0:
-		for j in 3:
-			var p=point(0)
-			ring(p,(1-cleave)*312+j*14+1,Color(accent,cleave),6)
-			ln(p-Vector2(348,220-j*172),p+Vector2(348,220-j*172),Color(P,cleave*.56),cleave*12)
+		var p=point(0)
+		var is_reap=flash("reap",.57)>=flash("blast",.72)
+		VfxDraw.draw_blast_burst(self,p,cleave,ROSE if is_reap else accent,420.0)
+		if is_reap:
+			VfxDraw.draw_slash(self,p+Vector2(-32,0),cleave,"blood",380.0,-0.12)
 	if ago("use8")<.38:
-		var p=Vector2(HERO.x+37+ago("use8")*1780,640)
-		ln(HERO,p,EMBER,9)
-		glow(p,112,Color(EMBER,.88))
+		VfxDraw.draw_ground_shock(self,HERO,ago("use8")/.38,EMBER)
 func socket_x(i):
 	return 329+ORDER.find(i)*187
 func emblem(id,p,c,slot:=-1):
@@ -633,7 +668,17 @@ func slot_detail(j):
 		if j==0:
 			return ["素体自带短钳，单目标基础斩击并削减敌方甲壳。","破拆敌人后可借招反打，并在实验室装入新器官替换。"]
 		return ["尚未接驳器官，该槽位当前未激活。","下潜获取器官并在实验室装配后开启对应技能与管路联动。"]
-	var lines=HELP[parts[j]].duplicate()
+	var lines:Array=[]
+	if parts[j]>=0 and parts[j]<HELP.size():
+		lines=HELP[parts[j]].duplicate()
+	else:
+		var trig_lbl:=str({"active":"主动","reaction":"反应","passive":"被动","progress":"进程"}.get(Circuit.Registry.trigger_of(parts[j]),"主动"))
+		lines.append("%s  ·  %s  ·  冷却 %.1f 秒"%[Circuit.Registry.name_of(parts[j]),trig_lbl,Circuit.Registry.cd_of(parts[j])])
+		var rtags:Array=Circuit.Registry.tags_of(parts[j])
+		if not rtags.is_empty():
+			lines.append("标签："+"、".join(rtags))
+		else:
+			lines.append("种族："+Circuit.Registry.race_of(parts[j]))
 	if parts[j]==0 and d.effects.get(j,{}).get("branch","")=="pierce_burn_3":
 		lines[0]="贯穿敌阵，对每个目标施加 6 层灼烧。"
 	if parts[j]==6:lines.append("标记期间破甲可重置复眼。")
@@ -665,8 +710,15 @@ func show_slots():
 		var active_f=flash("slot"+str(j),.44)
 		var c=slot_color(j)
 		var bright=active_f>0 or hovered==j
-		var edge=c if bright else (Color("423b32") if not is_active else Color("6d604b"))
-		cut(x-88,732,176,144,I.lerp(c,(.01 if not is_active else .05)+active_f*.14),edge,10)
+		var card_rect:=Rect2(x-88,732,176,144)
+		if UiChrome.has_ui():
+			var ctint:=Color(1.20,1.14,1.02,1.0) if (bright and is_active) else (Color(0.68,0.68,0.70,0.92) if not is_active else Color.WHITE)
+			UiChrome.draw_nine_slice(self,"slot_card_frame",card_rect,22.0,0.22,ctint)
+			if active_f>0 and is_active:
+				rect(x-76,744,152,120,Color(c,active_f*0.16))
+		else:
+			var edge=c if bright else (Color("423b32") if not is_active else Color("6d604b"))
+			cut(x-88,732,176,144,I.lerp(c,(.01 if not is_active else .05)+active_f*.14),edge,10)
 		if bright and is_active:glow(Vector2(x,798),112,Color(c,.28),.81)
 		emblem(id,Vector2(x-42,779),c,j)
 		txt(TYPES[j],x+6,765,16,G if is_active else Color(MUTED,.75))

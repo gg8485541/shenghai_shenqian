@@ -14,6 +14,7 @@ var life=40
 var automatic=true
 var mode=true
 var shake_on=true
+var mild_gore=false
 var paused=false
 var time=0.0
 var ready_time=2.0
@@ -608,6 +609,7 @@ func setup_stage(with_vault=true):
 		prefs.apply_audio()
 		automatic=prefs.auto_graft
 		shake_on=prefs.shake
+		mild_gore=prefs.mild_gore
 	font.font_names=PackedStringArray(["Microsoft YaHei","Noto Sans CJK SC","PingFang SC"])
 	font.font_weight=600
 	serif.font_names=PackedStringArray(["SimSun","STSong","Noto Serif CJK SC"])

@@ -149,7 +149,7 @@ func _test_determinism_and_reload():
 	ok(JSON.stringify(r3.r.formations) == JSON.stringify(r1.r.formations), "重载存档后不得重抽编队")
 
 func _test_fork_preview_and_auto_route():
-	var r := _new_run("reef", 2, 20260, 2, 2, -1) # 追猎蟹壳（species=1, part=2）
+	var r := _new_run("reef", 2, 20260, 2, 59, -1) # 追猎蟹壳（species=1, HUNT_TABLE part=59）
 	r.start_room("A")
 	var pb := r.room_preview("B")
 	var pc := r.room_preview("C")

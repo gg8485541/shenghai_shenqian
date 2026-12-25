@@ -5,18 +5,22 @@ extends RefCounted
 const SKELETONS := ["humanoid", "crawler", "hover"]
 const SKELETON_NAMES := {
 	"humanoid": "直立人形",
-	"crawler": "低伏虫兽",
+	"crawler": "虫腹多足",
 	"hover": "悬浮圣骸",
 }
 const SLOTS := ["主臂", "副臂", "躯干", "头部", "背部", "下肢"]
 
-# 批次启用状态：批次 0 原有 10 件（00–09）+ 批次 1A/1B 全部 20 件（肉渠+骨钟+5 固定蓝图）= 30 件。
-const CURRENT_BATCH := 1
+# 批次启用状态：批次 0–4 全部 72 件基础器官（00–71）全量开放！
+const CURRENT_BATCH := 4
 const ENABLED_IDS := [
 	0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
-	11, 24, 59, 46, 51, 39,
-	22, 40, 45, 47, 33, 52, 60, 64, 65,
-	14, 57, 16, 23, 37,
+	10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+	20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+	30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+	40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+	50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+	60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
+	70, 71,
 ]
 
 # 72 件完整基础器官定义。
@@ -769,12 +773,12 @@ const SKELETON_MOUNTS := {
 		5: {"anchor": Vector2(38, -57), "axis": Vector2(1, 0), "scale": 1.0},
 	},
 	"crawler": {
-		0: {"anchor": Vector2(106, -158), "axis": Vector2(1, 0.08), "scale": 0.96},
-		1: {"anchor": Vector2(42, -132), "axis": Vector2(1, 0.15), "scale": 0.92},
-		2: {"anchor": Vector2(-8, -148), "axis": Vector2(1, 0), "scale": 0.98},
-		3: {"anchor": Vector2(118, -206), "axis": Vector2(1, 0), "scale": 0.92},
-		4: {"anchor": Vector2(-62, -214), "axis": Vector2(0.85, -0.52), "scale": 0.98},
-		5: {"anchor": Vector2(-12, -42), "axis": Vector2(1, 0), "scale": 0.90},
+		0: {"anchor": Vector2(63, -301), "axis": Vector2(1, 0), "scale": 1.0},
+		1: {"anchor": Vector2(-31, -299), "axis": Vector2(1, 0.2), "scale": 1.0},
+		2: {"anchor": Vector2(36, -262), "axis": Vector2(1, 0), "scale": 1.0},
+		3: {"anchor": Vector2(55, -393), "axis": Vector2(1, 0), "scale": 1.0},
+		4: {"anchor": Vector2(-73, -272), "axis": Vector2(0.8, -0.6), "scale": 1.0},
+		5: {"anchor": Vector2(8, -138), "axis": Vector2(1, 0), "scale": 0.95},
 	},
 	"hover": {
 		0: {"anchor": Vector2(68, -328), "axis": Vector2(1, 0), "scale": 0.98},
