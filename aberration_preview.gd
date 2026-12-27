@@ -102,7 +102,7 @@ func _run():
 			"parts": [0, 2, 4, 6, 7, 8],
 			"zoom": 0.76,
 			"pose": {"skeleton": "humanoid", "aberration_tier": 0},
-			"shader": {"corruption": 0.0, "blur_flesh": 0.0, "rim_ink": 0.45},
+			"shader": {"rim_ink": 0.45},
 		},
 		{
 			"title": "02 · 节肢修长骨 + 腐殖脓球",
@@ -112,7 +112,7 @@ func _run():
 			"parts": [1, 3, 5, 6, 24, -1],
 			"zoom": 0.72,
 			"pose": {"skeleton": "humanoid", "gene_seeds": {"frame": "seed_chitin_limb", "dermal": "seed_pustule_sac"}, "seam_bridge": true, "lineage": "insect", "pressure": 0.35},
-			"shader": {"corruption": 0.14, "blur_flesh": 0.06, "pressure": 0.35, "rim_ink": 0.55},
+			"shader": {"rim_ink": 0.55},
 		},
 		{
 			"title": "03 · 畸缩胎躯 + 异位咀嚼肩嘴",
@@ -122,7 +122,7 @@ func _run():
 			"parts": [0, 2, -1, -1, 7, -1],
 			"zoom": 0.80,
 			"pose": {"skeleton": "humanoid", "gene_seeds": {"frame": "seed_fetal_coil", "gland": "seed_shoulder_maw"}, "seam_bridge": true, "pressure": 0.55},
-			"shader": {"corruption": 0.22, "blur_flesh": 0.12, "pressure": 0.55, "rim_ink": 0.55},
+			"shader": {"rim_ink": 0.55},
 		},
 		{
 			"title": "04 · 低伏虫兽 + 接缝融合 + 多瞳",
@@ -132,7 +132,7 @@ func _run():
 			"parts": [11, 3, 46, 51, 24, 9],
 			"zoom": 0.74,
 			"pose": {"skeleton": "crawler", "gene_seeds": {"gland": "seed_ocular_node"}, "aberration_tier": 1, "lineage": "flesh", "pressure": 0.5},
-			"shader": {"corruption": 0.24, "blur_flesh": 0.12, "pressure": 0.5, "rim_ink": 0.55},
+			"shader": {"rim_ink": 0.55},
 		},
 	]
 	var s1 := _build_stage(
@@ -150,52 +150,52 @@ func _run():
 	var tiers_cfgs := [
 		{
 			"title": "0 阶 · 常态深潜造躯",
-			"line1": "完全保持原版厚涂金属与潜水工装质感",
-			"line2": "Shader 腐化 0% · 模糊血肉 0% · 无寄生覆写",
+			"line1": "保留金属与潜水工装的原有纹理",
+			"line2": "无寄生覆写",
 			"tag": "aberration_tier = 0",
 			"parts": base_parts,
 			"zoom": 0.76,
 			"time": 1.4,
 			"pose": {"skeleton": "humanoid", "aberration_tier": 0, "pressure": 0.0},
-			"shader": {"corruption": 0.0, "blur_flesh": 0.0, "pressure": 0.0, "rim_ink": 0.45},
+			"shader": {"rim_ink": 0.45},
 		},
 		{
 			"title": "1 阶 · 渗血接缝与窥视红眼",
-			"line1": "肩颈接口长出血肉缝合领口 + 零星猩红眼追踪目标",
-			"line2": "Shader 腐化 24% · 模糊血肉 10% · 压力 30%",
+			"line1": "肩眼追踪目标，细脉沿着接缝向腰侧延伸",
+			"line2": "压力 30%",
 			"tag": "aberration_tier = 1 · 轻度禁忌",
 			"parts": base_parts,
 			"zoom": 0.76,
 			"time": 1.6,
 			"pose": {"skeleton": "humanoid", "aberration_tier": 1, "pressure": 0.30},
-			"shader": {"corruption": 0.24, "blur_flesh": 0.10, "pressure": 0.30, "rim_ink": 0.55},
+			"shader": {"rim_ink": 0.55},
 		},
 		{
-			"title": "2 阶 · 器官裂口利齿 + 模糊血肉",
-			"line1": "胸炉/盾面长出咬合利齿口与猩红眼簇 · 局部材质血肉化",
-			"line2": "Shader 腐化 52% · 模糊血肉 42% · 压力 65%",
+			"title": "2 阶 · 背部肉瘤与肩眼",
+			"line1": "血管沿躯干搏动，背腰肉瘤错峰收缩",
+			"line2": "压力 65%",
 			"tag": "aberration_tier = 2 · 器官侵蚀",
 			"parts": base_parts,
 			"zoom": 0.76,
 			"time": 1.9,
 			"pose": {"skeleton": "humanoid", "aberration_tier": 2, "pressure": 0.65},
-			"shader": {"corruption": 0.52, "blur_flesh": 0.42, "pressure": 0.65, "rim_ink": 0.60},
+			"shader": {"rim_ink": 0.60},
 		},
 		{
 			"title": "3 阶 · 深渊终极禁忌异化",
-			"line1": "多处猩红恐怖眼球锁敌 + 撕裂利齿嘶吼 + 模糊血肉溢流破轮廓",
-			"line2": "Shader 腐化 78% · 模糊血肉 68% · 满压猩红脉动",
+			"line1": "背部异眼追踪目标，寄生颚张合，腰侧眼簇搏动",
+			"line2": "满压猩红脉动",
 			"tag": "aberration_tier = 3 · 终极禁忌",
 			"parts": base_parts,
 			"zoom": 0.76,
 			"time": 2.2,
 			"pose": {"skeleton": "humanoid", "aberration_tier": 3, "pressure": 1.0},
-			"shader": {"corruption": 0.78, "blur_flesh": 0.68, "pressure": 1.0, "rim_ink": 0.65},
+			"shader": {"rim_ink": 0.65},
 		},
 	]
 	var s2 := _build_stage(
 		"《圣骸深潜》72 器官通用「0 阶 → 3 阶」禁忌改造演进实机对照",
-		"同一套 6 槽器官零重画 · 通过 aberration.gdshader（血肉腐化/模糊蠕动）+ 通用猩红眼/利齿/肉团寄生覆写实时异化",
+		"同一套六槽装备 · 局部血管、搏动肉瘤和异眼随接驳点运动",
 		tiers_cfgs
 	)
 	root.add_child(s2)

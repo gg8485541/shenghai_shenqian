@@ -69,13 +69,25 @@ static func quality_info(item: Dictionary) -> Dictionary:
 		return {"label": "精工蓝", "color": Color("56c4ff"), "core": Color("d4f3ff"), "beam_h": 152.0, "rank": 4 if is_gilded else 2, "is_gilded": is_gilded, "gold": COL_GOLD}
 	return {"label": "素白", "color": Color("ebe1cf"), "core": Color("fffaf0"), "beam_h": 74.0, "rank": 4 if is_gilded else 1, "is_gilded": is_gilded, "gold": COL_GOLD}
 
+static func _history_key(e: Dictionary) -> String:
+	var reward_id:=str(e.get("reward_id",""))
+	if reward_id!="":return reward_id
+	# 老版两张表字段名不同，使用来源和结算结果逐笔配对，不吞同一敌人的多份奖励。
+	return JSON.stringify([str(e.get("origin_uid",e.get("uid",""))),int(e.get("part",-1)),
+		str(e.get("source","")),str(e.get("reason","")),str(e.get("outcome","")),int(e.get("amount",1))])
+
 static func collect_run_loot(trip: Dictionary) -> Array:
-	var haul: Array = trip.get("haul_loot", [])
-	if not haul.is_empty():
-		return haul
-	# 兼容旧存档：当 haul_loot 为空但 reward_log 有记录时自动映射
-	var out: Array = []
+	var out: Array = trip.get("haul_loot", []).duplicate()
+	var remaining: Dictionary = {}
+	for row in out:
+		var key:=_history_key(row)
+		remaining[key]=int(remaining.get(key,0))+1
 	for e in trip.get("reward_log", []):
+		if not e is Dictionary:continue
+		var key:=_history_key(e)
+		if int(remaining.get(key,0))>0:
+			remaining[key]-=1
+			continue
 		var kind := str(e.get("kind", "sample"))
 		var part := int(e.get("part", -1))
 		var rar := str(e.get("rarity", "sample" if kind == "sample" else ("purple" if kind == "contract" else "white")))
@@ -95,7 +107,8 @@ static func collect_run_loot(trip: Dictionary) -> Array:
 			"title": Registry.short_of(part) if part >= 0 else str(e.get("part_name", "")),
 			"full_name": Registry.name_of(part) if part >= 0 else str(e.get("part_name", "")),
 			"outcome": str(e.get("outcome", "")),
-			"origin_uid": str(e.get("uid", "")),
+			"origin_uid": str(e.get("origin_uid", e.get("uid",""))),
+			"reward_id": str(e.get("reward_id","")),
 			"catalyst_id": "",
 			"won": true,
 		})
@@ -103,6 +116,8 @@ static func collect_run_loot(trip: Dictionary) -> Array:
 
 static func summarize_loot(items: Array) -> Dictionary:
 	var organs: Array = []
+	var weapons: Array = []
+	var scrap := 0
 	var samples := {}
 	var catalysts := {}
 	var nutrition := 0
@@ -121,6 +136,9 @@ static func summarize_loot(items: Array) -> Dictionary:
 			organs.append(it)
 			if kind == "contract" or str(it.get("relic", "")) != "":
 				relic_or_contract += 1
+		elif kind == "weapon":
+			weapons.append(it)
+			scrap += int(it.get("scrap", 0))
 		elif kind == "sample":
 			var p := int(it.get("part", -1))
 			var amt := int(it.get("amount", 1))
@@ -139,6 +157,8 @@ static func summarize_loot(items: Array) -> Dictionary:
 			nutrition += int(it.get("amount", 0))
 	return {
 		"organs": organs,
+		"weapons": weapons,
+		"scrap": scrap,
 		"samples": samples,
 		"catalysts": catalysts,
 		"nutrition": nutrition,
@@ -146,7 +166,7 @@ static func summarize_loot(items: Array) -> Dictionary:
 		"catalyst_total": catalyst_total,
 		"relic_count": relic_or_contract,
 		"total_entries": items.size(),
-		"badge_count": organs.size() + samples.size() + catalysts.size() + (1 if nutrition > 0 else 0),
+		"badge_count": weapons.size() + organs.size() + samples.size() + catalysts.size() + (1 if nutrition > 0 else 0),
 		"best_rank": best_rank,
 		"best_color": best_color,
 	}
@@ -264,16 +284,22 @@ static func draw_loot_icon(canvas, diver, item: Dictionary, pos: Vector2, size: 
 		if amt > 1:
 			canvas.txt("×%d" % amt, pos.x + w * 0.42, pos.y + h * 0.44, maxi(12, int(size * 0.27)), Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha), 2, true)
 	elif kind == "catalyst" or kind == "nutrition":
-		# 炼金烧瓶徽标
-		var r := size * 0.34
-		canvas.disk(pos + Vector2(0.0, size * 0.08), r, Color(0.06, 0.10, 0.14, 0.90 * alpha))
-		canvas.disk(pos + Vector2(0.0, size * 0.12), r * 0.78, Color(col.r, col.g, col.b, 0.85 * alpha))
-		canvas.ring(pos + Vector2(0.0, size * 0.08), r, Color(COL_GOLD.r if bool(q.is_gilded) else COL_BRASS.r, COL_GOLD.g if bool(q.is_gilded) else COL_BRASS.g, COL_GOLD.b if bool(q.is_gilded) else COL_BRASS.b, alpha), 2.0)
-		canvas.rect(pos.x - r * 0.34, pos.y - r * 1.18, r * 0.68, r * 0.62, Color(COL_BRASS.r, COL_BRASS.g, COL_BRASS.b, alpha))
-		canvas.disk(pos + Vector2(-r * 0.26, size * 0.02), r * 0.18, Color(1.0, 1.0, 1.0, 0.65 * alpha))
+		# 手绘炼金营养液瓶 / 禁忌触媒瓶（缺素材时自动回退几何烧瓶）
+		var flask_key := "icon_flask_nutrient" if kind == "nutrition" else "icon_flask_catalyst"
+		if UiChrome.has_bag_icons():
+			canvas.glow(pos, size * 0.52, Color(col.r, col.g, col.b, 0.34 * alpha))
+			UiChrome.draw_bag_icon(canvas, flask_key, pos, size * 0.96, Color(1.0, 1.0, 1.0, alpha))
+		else:
+			var r := size * 0.34
+			canvas.disk(pos + Vector2(0.0, size * 0.08), r, Color(0.06, 0.10, 0.14, 0.90 * alpha))
+			canvas.disk(pos + Vector2(0.0, size * 0.12), r * 0.78, Color(col.r, col.g, col.b, 0.85 * alpha))
+			canvas.ring(pos + Vector2(0.0, size * 0.08), r, Color(COL_GOLD.r if bool(q.is_gilded) else COL_BRASS.r, COL_GOLD.g if bool(q.is_gilded) else COL_BRASS.g, COL_GOLD.b if bool(q.is_gilded) else COL_BRASS.b, alpha), 2.0)
+			canvas.rect(pos.x - r * 0.34, pos.y - r * 1.18, r * 0.68, r * 0.62, Color(COL_BRASS.r, COL_BRASS.g, COL_BRASS.b, alpha))
+			canvas.disk(pos + Vector2(-r * 0.26, size * 0.02), r * 0.18, Color(1.0, 1.0, 1.0, 0.65 * alpha))
 		var amt2 := int(item.get("amount", 1))
 		if amt2 > 1:
-			canvas.txt(("+" if kind == "nutrition" else "×") + str(amt2), pos.x + r * 1.25, pos.y + r * 1.15, maxi(12, int(size * 0.28)), Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha), 2, true)
+			var r2 := size * 0.34
+			canvas.txt(("+" if kind == "nutrition" else "×") + str(amt2), pos.x + r2 * 1.25, pos.y + r2 * 1.15, maxi(12, int(size * 0.28)), Color(COL_TEXT.r, COL_TEXT.g, COL_TEXT.b, alpha), 2, true)
 	else:
 		# 完整器官 / 契约 / 研究成品：圆形黄铜品质底盘 + 阵营弧 + 真实器官图标
 		var rad := size * 0.50
@@ -284,7 +310,9 @@ static func draw_loot_icon(canvas, diver, item: Dictionary, pos: Vector2, size: 
 			var fc: Color = FACTION_COLORS[fv]
 			canvas.arc(pos, rad - 3.0, -PI * 0.78, -PI * 0.22, Color(fc.r, fc.g, fc.b, alpha), 3.0)
 		var o_icon_key = "helmet" if part == 6 else part
-		if diver != null and part >= 0 and diver.has_piece(o_icon_key):
+		if kind == "weapon":
+			Lab.ArmWeapons.draw_icon(canvas, str(item.get("weapon_id", "")), pos, size / 62.0, -0.55)
+		elif diver != null and part >= 0 and diver.has_piece(o_icon_key):
 			diver.icon(canvas, o_icon_key, pos, size * 0.82)
 		else:
 			canvas.disk(pos, rad * 0.45, Color(col.r, col.g, col.b, 0.75 * alpha))
@@ -301,10 +329,16 @@ static func build_anim_entries(items: Array, unit_pos: Dictionary, bag_pos: Vect
 	var max_rank := 0
 	for it in sorted:
 		max_rank = maxi(max_rank, int(quality_info(it).rank))
-	var base_hold := 0.22 if not won else (0.78 if max_rank >= 3 else (0.56 if max_rank == 2 else 0.36))
+	var base_hold := 0.22 if not won else (0.70 if max_rank >= 3 else (0.54 if max_rank == 2 else 0.40))
 	var n := sorted.size()
 	var per_row := mini(n, 6)
 	var spacing := 112.0
+	var base_delay := 0.04
+	var max_stagger := 0.18 if won else 0.10
+	var stagger_step := 0.0 if n <= 1 else minf(0.06 if won else 0.04, max_stagger / float(n - 1))
+	var pop_dur := 0.24 if won else 0.20
+	var fly_dur := 0.34 if won else 0.28
+	var tail_pad := 0.10 if won else 0.08
 	var entries: Array = []
 	var max_end := 0.0
 	for idx in n:
@@ -319,10 +353,8 @@ static func build_anim_entries(items: Array, unit_pos: Dictionary, bag_pos: Vect
 		var origin: Vector2 = unit_pos.get(uid, Vector2(960.0 + float((idx % 3) - 1) * 95.0, 485.0 + float(row) * 32.0))
 		origin.x = clampf(origin.x, 420.0, 1420.0)
 		origin.y = clampf(origin.y, 260.0, 620.0)
-		var delay := 0.06 + float(idx) * 0.075
-		var pop_dur := 0.26
-		var hold_dur := base_hold + (0.14 if (won and int(q.rank) >= 3) else 0.0)
-		var fly_dur := 0.38
+		var delay := base_delay + float(idx) * stagger_step
+		var hold_dur := base_hold - (0.08 if (won and max_rank >= 3 and int(q.rank) < 3) else 0.0)
 		var end_i := delay + pop_dur + hold_dur + fly_dur
 		max_end = maxf(max_end, end_i)
 		var mid := disp.lerp(bag_pos, 0.45) + Vector2(lerpf(-70.0, 60.0, float(idx) / maxf(1.0, float(n - 1))), -115.0)
@@ -343,7 +375,7 @@ static func build_anim_entries(items: Array, unit_pos: Dictionary, bag_pos: Vect
 			"reveal_sfx": false,
 			"landed": false,
 		})
-	return {"entries": entries, "end_t": max_end + 0.18}
+	return {"entries": entries, "end_t": max_end + tail_pad}
 
 static func accelerate_anim(entries: Array, now_t: float) -> float:
 	var max_end := now_t + 0.16
@@ -564,6 +596,8 @@ static func _count_active_resonances(d, store) -> Dictionary:
 	return {"active": act, "near": near, "list": list}
 
 static func _draw_satchel_glyph(canvas, center: Vector2, col: Color, pulse: float):
+	if UiChrome.draw_bag_icon(canvas, "icon_bag", center, 28.0 * (1.0 + pulse * 0.22), Color.WHITE.lerp(col, 0.22)):
+		return
 	var s := 1.0 + pulse * 0.24
 	var w := 18.0 * s
 	var h := 16.0 * s
@@ -584,12 +618,18 @@ static func _draw_dock_pill(canvas, buttons_dict: Dictionary, key: String, box: 
 	if glow_boost > 0.03:
 		canvas.glow(r.get_center(), r.size.x * 0.52, Color(bag_col.r, bag_col.g, bag_col.b, glow_boost * 0.55))
 		canvas.ring(r.get_center(), r.size.y * (0.65 + (1.0 - glow_boost) * 0.7), Color(bag_col.r, bag_col.g, bag_col.b, glow_boost * 0.85), 2.2)
+	var drew_icon := false
 	if is_bag:
 		_draw_satchel_glyph(canvas, Vector2(r.position.x + 22.0, r.get_center().y), bag_col, glow_boost)
+		drew_icon = true
 	else:
-		canvas.disk(Vector2(r.position.x + 17.0, r.get_center().y), 5.0, tone)
-	var tx := r.position.x + (38.0 if is_bag else 30.0)
-	var tw := r.size.x - (46.0 if is_bag else 38.0)
+		var ikey := "icon_bond" if key == "dock_build" else ("icon_mutation" if key == "dock_mut" else "")
+		if ikey != "" and UiChrome.draw_bag_icon(canvas, ikey, Vector2(r.position.x + 21.0, r.get_center().y), 24.0, Color.WHITE if (over or tone != COL_MUTED) else Color(0.75, 0.78, 0.82, 0.88)):
+			drew_icon = true
+		else:
+			canvas.disk(Vector2(r.position.x + 17.0, r.get_center().y), 5.0, tone)
+	var tx := r.position.x + (38.0 if drew_icon else 30.0)
+	var tw := r.size.x - (46.0 if drew_icon else 38.0)
 	if sub == "":
 		canvas.fitted(title, tx, r.get_center().y + 6.0, 16, tone if over else COL_TEXT, tw)
 	else:
@@ -599,7 +639,7 @@ static func _draw_dock_pill(canvas, buttons_dict: Dictionary, key: String, box: 
 static func draw_combat_dock(canvas, buttons_dict: Dictionary, mouse: Vector2, trip: Dictionary, d, store, bag_pulse: float, bag_pulse_col: Color, _time: float) -> Vector2:
 	var res_info := _count_active_resonances(d, store)
 	var muts: Array = trip.get("mutations", [])
-	var mut_cap := 4 if (store != null and str(trip.get("zone", "")) == "endless") else 3
+	var mut_cap := Circuit.mutation_limit(str(trip.get("zone","")))
 	var sum := summarize_loot(collect_run_loot(trip))
 	var bag_col: Color = bag_pulse_col if bag_pulse > 0.05 else (sum.best_color if int(sum.best_rank) >= 0 else COL_BRASS)
 	_draw_dock_pill(canvas, buttons_dict, "dock_build", Rect2(1076, 136, 156, 44), "羁绊 · %d" % int(res_info.active), "", COL_TEAL if int(res_info.active) > 0 else COL_MUTED, mouse)
@@ -610,7 +650,7 @@ static func draw_combat_dock(canvas, buttons_dict: Dictionary, mouse: Vector2, t
 static func draw_route_dock(canvas, buttons_dict: Dictionary, mouse: Vector2, trip: Dictionary, store, bag_pulse: float, bag_pulse_col: Color, has_recent: bool, time: float):
 	var res_info := _count_active_resonances(null, store)
 	var muts: Array = trip.get("mutations", [])
-	var mut_cap := 4 if str(trip.get("zone", "")) == "endless" else 3
+	var mut_cap := Circuit.mutation_limit(str(trip.get("zone","")))
 	var sum := summarize_loot(collect_run_loot(trip))
 	var bag_col: Color = sum.best_color if int(sum.best_rank) >= 0 else COL_BRASS
 	var recent_glow := bag_pulse
@@ -619,6 +659,7 @@ static func draw_route_dock(canvas, buttons_dict: Dictionary, mouse: Vector2, tr
 	_draw_dock_pill(canvas, buttons_dict, "dock_build", Rect2(852, 38, 138, 56), "羁绊  %d" % int(res_info.active), "临近 %d · 状态" % int(res_info.near), COL_TEAL if int(res_info.active) > 0 else COL_MUTED, mouse)
 	_draw_dock_pill(canvas, buttons_dict, "dock_mut", Rect2(998, 38, 138, 56), "畸变  %d/%d" % [muts.size(), mut_cap], "三选一强化", COL_PURPLE if not muts.is_empty() else COL_MUTED, mouse)
 	var sub_loot := "器官 %d · 样 %d" % [sum.organs.size(), int(sum.sample_total)] if int(sum.total_entries) > 0 else "本趟暂无收获"
+	if not sum.weapons.is_empty():sub_loot = "武器 %d · 锻材 +%d" % [sum.weapons.size(), sum.scrap]
 	_draw_dock_pill(canvas, buttons_dict, "dock_loot", Rect2(1144, 38, 154, 56), "战利品  %d" % int(sum.total_entries), sub_loot, bag_col, mouse, recent_glow, true, bag_pulse_col if bag_pulse > 0.05 else bag_col)
 
 # ==================== 五、三页签综合浮层抽屉 ====================
@@ -648,21 +689,23 @@ static func draw_drawer(canvas, drawer_buttons: Dictionary, tab: String, page_id
 
 	# 顶部页签栏
 	var tabs := [
-		["loot", "本趟战利品"],
-		["mutations", "局内畸变（三选一）"],
-		["build", "状态与羁绊"],
+		["loot", "本趟战利品", "icon_bag"],
+		["mutations", "局内畸变（三选一）", "icon_mutation"],
+		["build", "状态与羁绊", "icon_bond"],
 	]
 	var tx := r.position.x + 26.0
 	var ty := r.position.y + 18.0
 	for tb in tabs:
 		var tid: String = tb[0]
 		var tlabel: String = tb[1]
+		var ticon: String = tb[2]
 		var active := (tab == tid)
 		var tbox := Rect2(tx, ty, 240.0, 44.0)
 		drawer_buttons["drawer_tab_" + tid] = tbox
 		var over := tbox.has_point(mouse)
 		canvas.cut(tbox.position.x, tbox.position.y, tbox.size.x, tbox.size.y, Color("132730") if active else (Color("0e1e26") if over else Color("081217")), COL_GOLD if active else (COL_TEAL if over else COL_BRASS), 9)
-		canvas.txt(tlabel, tbox.get_center().x, tbox.position.y + 29.0, 19, COL_GOLD if active else (COL_TEXT if over else COL_MUTED), 1, active)
+		var has_ic := UiChrome.draw_bag_icon(canvas, ticon, Vector2(tbox.position.x + 24.0, tbox.get_center().y), 24.0, Color.WHITE if (active or over) else Color(0.82, 0.84, 0.88, 0.90))
+		canvas.txt(tlabel, tbox.get_center().x + (12.0 if has_ic else 0.0), tbox.position.y + 29.0, 19, COL_GOLD if active else (COL_TEXT if over else COL_MUTED), 1, active)
 		tx += 252.0
 
 	var cbox := Rect2(r.end.x - 146.0, ty, 120.0, 44.0)
@@ -684,29 +727,29 @@ static func _draw_drawer_loot(canvas, drawer_buttons: Dictionary, page_idx: int,
 	var sum := summarize_loot(items)
 	var x0 := r.position.x + 28.0
 	var y0 := r.position.y + 92.0
-	var stats := "完整器官 %d 件   ·   遗物/契约 %d 件   ·   器官样本 %d 份   ·   触媒 %d 份   ·   营养液 +%d" % [
-		sum.organs.size(), int(sum.relic_count), int(sum.sample_total), int(sum.catalyst_total), int(sum.nutrition)
+	var stats := "器官 %d   ·   遗物/契约 %d   ·   样本 %d   ·   触媒 %d   ·   营养液 +%d   ·   武器 %d   ·   锻材 +%d" % [
+		sum.organs.size(), int(sum.relic_count), int(sum.sample_total), int(sum.catalyst_total), int(sum.nutrition), sum.weapons.size(), sum.scrap
 	]
 	canvas.txt(stats, x0, y0 + 16.0, 18, COL_GOLD)
 
 	# 上半区：完整器官 / 契约 / 研究成品网格（4列 × 3行 = 每页 12 件）
-	var organs: Array = sum.organs
+	var gear: Array = sum.weapons + sum.organs
 	var per_page := 12
-	var total_pages := maxi(1, int(ceil(float(organs.size()) / float(per_page))))
+	var total_pages := maxi(1, int(ceil(float(gear.size()) / float(per_page))))
 	var pg := clampi(page_idx, 0, total_pages - 1)
 	var hover_org: Dictionary = {}
 	var hover_pos := Vector2.ZERO
 
-	if organs.is_empty():
+	if gear.is_empty():
 		canvas.cut(x0, y0 + 34.0, r.size.x - 56.0, 316.0, Color("071217b8"), Color(COL_BRASS, 0.35), 12)
-		canvas.txt("本趟尚未获得完整器官（精准破拆或击败精英/首领可大幅提升完整件掉率）", r.get_center().x, y0 + 196.0, 20, COL_MUTED, 1)
+		canvas.txt("尚未获得器官或武器。击败精英必掉武器，首领和裂隙保底蓝品。", r.get_center().x, y0 + 196.0, 20, COL_MUTED, 1)
 	else:
 		var cw := 318.0
 		var ch := 94.0
 		var gx := 16.0
 		var gy := 14.0
 		var start_i := pg * per_page
-		var end_i := mini(organs.size(), start_i + per_page)
+		var end_i := mini(gear.size(), start_i + per_page)
 		for idx in range(start_i, end_i):
 			var li := idx - start_i
 			var col_i := li % 4
@@ -714,7 +757,7 @@ static func _draw_drawer_loot(canvas, drawer_buttons: Dictionary, page_idx: int,
 			var cx := x0 + float(col_i) * (cw + gx)
 			var cy := y0 + 34.0 + float(row_i) * (ch + gy)
 			var card := Rect2(cx, cy, cw, ch)
-			var it: Dictionary = organs[idx]
+			var it: Dictionary = gear[idx]
 			var q := quality_info(it)
 			var col: Color = q.color
 			var hov := card.has_point(mouse)
@@ -728,6 +771,7 @@ static func _draw_drawer_loot(canvas, drawer_buttons: Dictionary, page_idx: int,
 				canvas.txt("新", cx + 74.0, cy + 22.0, 13, COL_GOLD, 1, true)
 			var slot := int(it.get("slot", -1))
 			var slot_lbl: String = SLOT_SHORT[slot] if (slot >= 0 and slot < SLOT_SHORT.size()) else "特殊"
+			if it.kind == "weapon":slot_lbl = "武器"
 			var fv := str(it.get("faction", "wild"))
 			var f_lbl: String = str(FACTION_SHORT.get(fv, ""))
 			var meta_line := "%s · %s" % [slot_lbl, str(q.label)]
@@ -736,6 +780,7 @@ static func _draw_drawer_loot(canvas, drawer_buttons: Dictionary, page_idx: int,
 			canvas.fitted(str(it.get("full_name", it.get("title", "器官"))), cx + 88.0, cy + 31.0, 18, col, cw - 102.0)
 			canvas.fitted(meta_line, cx + 88.0, cy + 56.0, 14, COL_TEXT, cw - 102.0)
 			var sub_txt := str(it.get("reason", ""))
+			if it.kind == "weapon":sub_txt = str(it.get("outcome", ""))
 			var relic := str(it.get("relic", ""))
 			if relic != "" and Lab.RELIC_POWERS.has(relic):
 				sub_txt = "遗物·" + str(Lab.RELIC_POWERS[relic][0]) + str(int(it.get("relic_tier", 1)))
@@ -806,6 +851,10 @@ static func _draw_drawer_loot(canvas, drawer_buttons: Dictionary, page_idx: int,
 		canvas.fitted("来源：%s  ·  %s" % [str(hover_org.get("source", "未知")), str(hover_org.get("outcome", ""))], tx + 16.0, ty + 54.0, 14, COL_TEXT, tip_w - 32.0)
 		if p_id >= 0:
 			canvas.txt("基础冷却 %.1f 秒  ·  种族 %s" % [Registry.cd_of(p_id), Registry.race_of(p_id)], tx + 16.0, ty + 78.0, 14, COL_MUTED)
+		if hover_org.get("kind", "") == "weapon":
+			canvas.txt("高品质自动替换，原有强化保留", tx + 16.0, ty + 84.0, 15, COL_TEXT)
+			canvas.txt("同款共享强化，旧件和重复件折为锻材", tx + 16.0, ty + 110.0, 15, COL_MUTED)
+			canvas.txt("返航后在「仓库 → 武装」使用锻材", tx + 16.0, ty + 136.0, 15, COL_TEAL)
 		var fv_h := str(hover_org.get("faction", "wild"))
 		if fv_h != "" and fv_h != "wild" and Lab.FACTION_VARIANTS.has(fv_h):
 			_draw_wrapped(canvas, "阵营：" + str(Lab.FACTION_VARIANTS[fv_h][1]), tx + 16.0, ty + 104.0, tip_w - 32.0, 13, COL_TEAL, 19)
@@ -815,7 +864,7 @@ static func _draw_drawer_loot(canvas, drawer_buttons: Dictionary, page_idx: int,
 
 static func _draw_drawer_mutations(canvas, mouse: Vector2, trip: Dictionary, store, enemy_draw, r: Rect2, _time: float):
 	var held: Array = trip.get("mutations", [])
-	var cap := 4 if (store != null and str(trip.get("zone", "")) == "endless") else 3
+	var cap := Circuit.mutation_limit(str(trip.get("zone","")))
 	var x0 := r.position.x + 30.0
 	var y0 := r.position.y + 92.0
 	canvas.txt("已持有局内畸变 %d / %d 条  ·  继续下潜保留，返航或战败清空" % [held.size(), cap], x0, y0 + 16.0, 19, COL_GOLD)
@@ -942,6 +991,10 @@ static func _draw_drawer_build(canvas, trip: Dictionary, d, store, diver, r: Rec
 		canvas.fitted("%s · %s" % [SLOT_SHORT[s], pname], sx + 64.0, ssy + 32.0, 16, rcol if pid >= 0 else COL_MUTED, scw - 76.0)
 		var fv := str(effs.get(s, {}).get("faction_variant", "wild"))
 		var extra := rlbl + ((" · " + str(FACTION_SHORT.get(fv, ""))) if (fv != "" and fv != "wild") else "")
+		var fx: Dictionary = effs.get(s, {})
+		var wid := str(fx.get("weapon", ""))
+		if Lab.ArmWeapons.LIST.has(wid):
+			extra += " · %s %s +%d" % [Lab.ArmWeapons.LIST[wid][1], Lab.RARITY_NAME.get(fx.get("weapon_quality","white"),""), int(fx.get("weapon_level",0))]
 		canvas.fitted(extra, sx + 64.0, ssy + 58.0, 13, COL_TEXT if pid >= 0 else COL_MUTED, scw - 76.0)
 
 	# === 右栏：全部共鸣与羁绊（已激活 + 临近激活） ===
@@ -1044,6 +1097,7 @@ static func draw_settlement_log(canvas, buttons_dict: Dictionary, mouse: Vector2
 			canvas.rect(x0 + 2.0, ry + 5.0, 4.0, rh - 10.0, col)
 			draw_loot_icon(canvas, diver, it, Vector2(x0 + 28.0, ry + rh * 0.5), 32.0, 1.0)
 			var title := str(it.get("full_name", it.get("title", "")))
+			if it.get("kind", "") == "weapon":title = str(q.label) + " · " + title
 			if str(it.get("kind", "")) == "sample":
 				title += " · 样本"
 			canvas.fitted(title, x0 + 52.0, ry + 22.0, 16, col, 240.0)

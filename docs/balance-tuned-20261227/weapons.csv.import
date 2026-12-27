@@ -1,0 +1,17 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://bsu5je85lu5h7"
+
+[deps]
+
+files=["res://docs/balance-tuned-20261227/weapons.模式.translation", "res://docs/balance-tuned-20261227/weapons.路线.translation", "res://docs/balance-tuned-20261227/weapons.种子.translation", "res://docs/balance-tuned-20261227/weapons.结果.translation", "res://docs/balance-tuned-20261227/weapons.余血.translation", "res://docs/balance-tuned-20261227/weapons.总秒.translation"]
+
+source_file="res://docs/balance-tuned-20261227/weapons.csv"
+dest_files=["res://docs/balance-tuned-20261227/weapons.模式.translation", "res://docs/balance-tuned-20261227/weapons.路线.translation", "res://docs/balance-tuned-20261227/weapons.种子.translation", "res://docs/balance-tuned-20261227/weapons.结果.translation", "res://docs/balance-tuned-20261227/weapons.余血.translation", "res://docs/balance-tuned-20261227/weapons.总秒.translation"]
+
+[params]
+
+compress=true
+delimiter=0

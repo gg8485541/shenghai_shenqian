@@ -78,7 +78,7 @@ func _render_hover_audit():
 			"parts": [0, 2, 4, 6, 7, -1],
 			"zoom": 0.72,
 			"pose": {"skeleton": "hover", "aberration_tier": 0},
-			"shader": {"corruption": 0.0, "blur_flesh": 0.0, "rim_ink": 0.5},
+			"shader": {"rim_ink": 0.5},
 		},
 		{
 			"title": "02 · 现版悬浮 · 撞桩(08)",
@@ -88,7 +88,7 @@ func _render_hover_audit():
 			"parts": [0, 2, 4, 6, 7, 8],
 			"zoom": 0.72,
 			"pose": {"skeleton": "hover", "aberration_tier": 0},
-			"shader": {"corruption": 0.0, "blur_flesh": 0.0, "rim_ink": 0.5},
+			"shader": {"rim_ink": 0.5},
 		},
 		{
 			"title": "03 · 现版悬浮 · 母巢+耳冠+蛙足",
@@ -98,7 +98,7 @@ func _render_hover_audit():
 			"parts": [11, 3, 5, 51, 24, 9],
 			"zoom": 0.72,
 			"pose": {"skeleton": "hover", "aberration_tier": 0, "pressure": 0.3},
-			"shader": {"corruption": 0.0, "blur_flesh": 0.0, "rim_ink": 0.5},
+			"shader": {"rim_ink": 0.5},
 		},
 		{
 			"title": "04 · 现版悬浮 · 异化 2 阶",
@@ -108,7 +108,7 @@ func _render_hover_audit():
 			"parts": [0, 2, 4, 6, 7, 8],
 			"zoom": 0.72,
 			"pose": {"skeleton": "hover", "aberration_tier": 2, "pressure": 0.65},
-			"shader": {"corruption": 0.48, "blur_flesh": 0.35, "pressure": 0.65, "rim_ink": 0.6},
+			"shader": {"rim_ink": 0.6},
 		},
 	]
 	var holder := Node2D.new()

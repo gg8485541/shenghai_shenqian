@@ -55,15 +55,8 @@ static func has_assets() -> bool:
 	_ensure_loaded()
 	return _parts_tex != null and _frames_tex != null
 
-static func shader_params_for_tier(tier: int, pressure := -1.0) -> Dictionary:
-	var t := clampi(tier, 0, 3)
-	if t <= 0:
-		return {"corruption": 0.0, "blur_flesh": 0.0, "pressure": 0.0 if pressure < 0.0 else pressure, "rim_ink": 0.45}
-	elif t == 1:
-		return {"corruption": 0.24, "blur_flesh": 0.10, "pressure": 0.30 if pressure < 0.0 else pressure, "rim_ink": 0.55}
-	elif t == 2:
-		return {"corruption": 0.52, "blur_flesh": 0.42, "pressure": 0.65 if pressure < 0.0 else pressure, "rim_ink": 0.60}
-	return {"corruption": 0.78, "blur_flesh": 0.68, "pressure": 1.0 if pressure < 0.0 else pressure, "rim_ink": 0.65}
+static func shader_params_for_tier(tier: int) -> Dictionary:
+	return {"rim_ink": [0.45, 0.55, 0.60, 0.65][clampi(tier,0,3)]}
 
 static func draw_seed_icon(canvas, seed_id: String, pos: Vector2, size: float, tint := Color.WHITE) -> bool:
 	_ensure_loaded()
@@ -133,7 +126,7 @@ static func draw_seam_bridge(canvas, base_xf: Transform2D, pos: Vector2, style :
 
 static func draw_shoulder_maw(canvas, base_xf: Transform2D, pos: Vector2, scale_val := 0.28, t := 0.0, pressure := 0.0, mild_gore := false, rot := 0.0):
 	_ensure_loaded()
-	var bite := 0.35 + 0.65 * absf(sin(t * (3.6 + pressure * 2.2) + pos.x * 0.04))
+	var bite := 0.35 + (0.48 + pressure * 0.17) * absf(sin(t * 3.8 + rot))
 	var glow_col := Color(0.28, 0.88, 0.82, 0.32 + 0.20 * pressure) if mild_gore else Color(0.88, 0.10, 0.16, 0.34 + 0.28 * pressure)
 	var tint := Color("94d8d2") if mild_gore else Color.WHITE
 	canvas.draw_set_transform_matrix(base_xf)
@@ -168,6 +161,7 @@ static func draw_crimson_eye(canvas, base_xf: Transform2D, pos: Vector2, scale_v
 	if blink > 0.25 and variant != "cluster":
 		var to_target := (look_local - pos)
 		var shift := to_target.limit_length(120.0) * (scale_val * 0.28)
+		shift.y = (shift.y + sin(t * 2.1 + phase) * 7.0 * scale_val) * blink
 		var p_pos := pos + shift
 		var p_rad := maxf(2.2, 24.0 * scale_val * (1.0 - 0.36 * pressure))
 		canvas.draw_set_transform_matrix(base_xf * Transform2D(rot, Vector2(0.46, 1.0 * blink), 0.0, p_pos))
@@ -177,9 +171,11 @@ static func draw_crimson_eye(canvas, base_xf: Transform2D, pos: Vector2, scale_v
 
 static func draw_flesh_mass(canvas, base_xf: Transform2D, pos: Vector2, scale_val := 0.32, rot := 0.0, t := 0.0, pressure := 0.0, mild_gore := false):
 	_ensure_loaded()
-	var sq := sin(t * (2.8 + pressure * 1.8) + pos.y * 0.03)
+	# 压力改变振幅，不改变相位。放压时不会跳帧。
+	var beat := _pulse(t, 0.16 if rot > 0.0 else 0.0)
+	var sq := sin(t * 2.8 + rot) * 0.35 + beat * (1.0 + pressure * 0.45)
 	var sx := scale_val * (1.0 + 0.075 * sq)
-	var sy := scale_val * (1.0 - 0.065 * sq)
+	var sy := scale_val * (1.0 + 0.085 * sq - 0.04 * sin(t * 3.0))
 	var tint := Color("84d4cc") if mild_gore else Color(1.0, 0.94 - 0.08 * pressure, 0.92 - 0.08 * pressure, 1.0)
 	var glow_col := Color(0.25, 0.86, 0.82, 0.28) if mild_gore else Color(0.72, 0.06, 0.12, 0.34 + 0.22 * pressure)
 	canvas.draw_set_transform_matrix(base_xf)
@@ -251,9 +247,41 @@ static func draw_chitin_torso(canvas, base_xf: Transform2D, waist: Vector2, len_
 	var sc := Vector2(base_sc * bulk_sc * breath, base_sc * len_sc)
 	_blit_frame(canvas, base_xf, "chitin_torso", waist + Vector2(8.0, 14.0), 0.03 + 0.015 * sin(t * 2.1), sc, Vector2(0.32, 0.92), Color.WHITE)
 
+# 快收慢舒，第二次搏动较弱。沿血管传递同一脉冲。
+static func _pulse(t: float, delay: float) -> float:
+	var u := fposmod(t - delay, 1.08)
+	return pow(maxf(0.0, sin(PI * minf(u / 0.31, 1.0))), 3.0) + 0.43 * sin(PI * clampf((u - 0.32) / 0.23, 0.0, 1.0))
+
+static func _vein(canvas, a: Vector2, b: Vector2, bend: float, t: float, pressure: float, mild: bool):
+	var normal := (b - a).normalized().orthogonal()
+	var path := PackedVector2Array()
+	var colors := PackedColorArray()
+	var shine := PackedColorArray()
+	var light := Color("9ff4dc") if mild else Color("ff9472")
+	var dark := Color("175459") if mild else Color("7b1729")
+	for k in 17:
+		var u := k / 16.0
+		var beat := _pulse(t, u * 0.38)
+		var wave := sin(u * 11.0 - t * 3.5) * 3.0 + beat * 3.5
+		path.append(a.lerp(b,u) + normal * sin(PI*u) * (bend + wave))
+		colors.append(dark.lerp(light, 0.12 + beat * (0.40 + 0.25 * pressure)))
+		shine.append(Color(light, 0.25 + 0.16 * sin(u * 23.0) + 0.45 * beat))
+	# 两支细脉渐隐入甲片，主脉沿上缘留一线湿润反光。
+	for idx in [5,10]:
+		var dir := (b-a).normalized()
+		var side := normal * (1.0 if idx == 5 else -1.0)
+		var p := path[idx]
+		var fork := PackedVector2Array([p, p+dir*5.0+side*7.0, p+dir*13.0+side*9.0, p+dir*16.0+side*15.0])
+		canvas.draw_polyline_colors(fork,PackedColorArray([dark,colors[idx],dark,Color(dark,0.0)]),2.0,true)
+	canvas.draw_polyline(path, Color("1e1019cf"), 5.6, true)
+	canvas.draw_polyline_colors(path, colors, 3.6 + pressure, true)
+	for k in path.size():
+		path[k] += Vector2(-0.9,-0.6)
+	canvas.draw_polyline_colors(path, shine, 1.0, true)
+
 static func draw_aberration_overlay(canvas, base_xf: Transform2D, anchors: Dictionary, tier: int, t: float, look_local: Vector2, pressure := 0.0, mild_gore := false, seam_style := "flesh"):
 	_ensure_loaded()
-	if tier <= 0 and seam_style == "":
+	if tier <= 0:
 		return
 	var waist: Vector2 = anchors.get("waist", Vector2(0, -186))
 	var neck: Vector2 = anchors.get("neck", waist + Vector2(3, -163))
@@ -261,38 +289,25 @@ static func draw_aberration_overlay(canvas, base_xf: Transform2D, anchors: Dicti
 	var off_shoulder: Vector2 = anchors.get("off_shoulder", waist + Vector2(-45, -121))
 	var chest_p: Vector2 = anchors.get("chest", waist + Vector2(22, -84))
 	var back_p: Vector2 = anchors.get("back", waist + Vector2(-87, -94))
-	var arm_tip: Vector2 = anchors.get("arm_tip", shoulder + Vector2(85, 40))
-	var off_tip: Vector2 = anchors.get("off_tip", off_shoulder + Vector2(-35, 95))
-	var head_p: Vector2 = anchors.get("head", neck + Vector2(20, -45))
-	var hip_p: Vector2 = anchors.get("hip", waist + Vector2(0, 12))
-
-	if tier >= 1:
-		draw_seam_bridge(canvas, base_xf, shoulder, seam_style, 0.23, -0.35, t, mild_gore, pressure)
-		draw_seam_bridge(canvas, base_xf, off_shoulder, seam_style, 0.21, 0.42, t, mild_gore, pressure)
-		draw_seam_bridge(canvas, base_xf, neck + Vector2(0, 8), seam_style, 0.22, 0.05, t, mild_gore, pressure)
-		draw_crimson_eye(canvas, base_xf, chest_p + Vector2(18, -22), 0.145, look_local, t, 0.3, "slit", pressure, mild_gore, -0.18)
-		draw_crimson_eye(canvas, base_xf, shoulder + Vector2(-10, -24), 0.155, look_local, t, 1.4, "large", pressure, mild_gore, 0.12)
-		draw_crimson_eye(canvas, base_xf, off_shoulder + Vector2(-8, 18), 0.13, look_local, t, 2.7, "slit", pressure, mild_gore, -0.25)
-
+	# 保留头盔、胸甲中心和武器轮廓。寄生组织始终附在肩带、背部与腰侧。
+	var node := back_p + Vector2(-8,-11)
+	var flank := waist + Vector2(-26,-4)
+	var socket := shoulder + Vector2(1,-14)
+	canvas.draw_set_transform_matrix(base_xf)
+	_vein(canvas, off_shoulder, neck + Vector2(0,10), -10.0, t, pressure, mild_gore)
+	_vein(canvas, off_shoulder, flank, 16.0, t, pressure, mild_gore)
+	draw_seam_bridge(canvas, base_xf, off_shoulder, seam_style, 0.17, 0.42, t, mild_gore, pressure)
+	draw_crimson_eye(canvas, base_xf, off_shoulder, 0.14, look_local, t, 1.4, "slit", pressure, mild_gore, -0.25)
 	if tier >= 2:
-		draw_flesh_mass(canvas, base_xf, back_p + Vector2(14, -18), 0.30, -0.35, t, pressure, mild_gore)
-		draw_flesh_mass(canvas, base_xf, hip_p + Vector2(18, -10), 0.24, 0.22, t, pressure, mild_gore)
-		draw_shoulder_maw(canvas, base_xf, chest_p + Vector2(-6, 18), 0.25, t, pressure, mild_gore, 0.12)
-		draw_crimson_eye(canvas, base_xf, off_tip + Vector2(6, -14), 0.19, look_local, t, 0.9, "cluster", pressure, mild_gore, -0.15)
-		draw_crimson_eye(canvas, base_xf, arm_tip + Vector2(-16, -10), 0.16, look_local, t, 2.1, "large", pressure, mild_gore, 0.22)
-		_sinew_strand(canvas, base_xf, shoulder, chest_p + Vector2(-6, 18), 5.2, "sacred" if mild_gore else "flesh", t, 11, pressure)
-		_sinew_strand(canvas, base_xf, off_shoulder, off_tip, 4.6, "sacred" if mild_gore else "flesh", t, 13, pressure)
-
+		_vein(canvas, node, flank, 12.0, t, pressure, mild_gore)
+		_vein(canvas, socket, chest_p + Vector2(22,10), -9.0, t, pressure, mild_gore)
+		draw_flesh_mass(canvas, base_xf, node, 0.26, -0.35, t, pressure, mild_gore)
+		draw_flesh_mass(canvas, base_xf, flank, 0.17, 0.22, t, pressure, mild_gore)
+		draw_crimson_eye(canvas, base_xf, socket, 0.17, look_local, t, 0.35, "large", pressure, mild_gore, 0.15)
 	if tier >= 3:
-		draw_flesh_mass(canvas, base_xf, shoulder + Vector2(22, -34), 0.34, 0.42, t, pressure, mild_gore)
-		draw_flesh_mass(canvas, base_xf, off_tip + Vector2(-24, 24), 0.32, -0.28, t, pressure, mild_gore)
-		draw_flesh_mass(canvas, base_xf, back_p + Vector2(-34, 26), 0.36, -0.55, t, pressure, mild_gore)
-		draw_shoulder_maw(canvas, base_xf, arm_tip + Vector2(8, -14), 0.23, t + 0.9, pressure, mild_gore, -0.32)
-		draw_shoulder_maw(canvas, base_xf, back_p + Vector2(-18, -42), 0.21, t + 1.8, pressure, mild_gore, -0.58)
-		draw_crimson_eye(canvas, base_xf, head_p + Vector2(-14, -36), 0.22, look_local, t, 0.15, "cluster", pressure, mild_gore, 0.08)
-		draw_crimson_eye(canvas, base_xf, head_p + Vector2(22, -16), 0.175, look_local, t, 1.65, "large", pressure, mild_gore, -0.10)
-		draw_crimson_eye(canvas, base_xf, back_p + Vector2(-42, -12), 0.20, look_local, t, 2.95, "large", pressure, mild_gore, -0.35)
-		draw_crimson_eye(canvas, base_xf, hip_p + Vector2(-18, 42), 0.165, look_local, t, 3.55, "slit", pressure, mild_gore, 0.28)
-		draw_crimson_eye(canvas, base_xf, hip_p + Vector2(28, 72), 0.155, look_local, t, 0.72, "large", pressure, mild_gore, -0.18)
-		_sinew_strand(canvas, base_xf, head_p + Vector2(-12, -20), back_p + Vector2(-24, -36), 5.6, "sacred" if mild_gore else "flesh", t, 19, pressure)
-		_sinew_strand(canvas, base_xf, chest_p, arm_tip, 5.0, "sacred" if mild_gore else "flesh", t, 23, pressure)
+		var crown := node + Vector2(-19,-42)
+		_vein(canvas, crown, off_shoulder, -12.0, t, pressure, mild_gore)
+		draw_flesh_mass(canvas, base_xf, crown, 0.26, -0.55, t, pressure, mild_gore)
+		draw_crimson_eye(canvas, base_xf, crown, 0.21, look_local, t, 2.95, "large", pressure, mild_gore, -0.25)
+		draw_shoulder_maw(canvas, base_xf, node + Vector2(-9,9), 0.18, t, pressure, mild_gore, -0.28)
+		draw_crimson_eye(canvas, base_xf, flank, 0.13, look_local, t, 0.8, "cluster", pressure, mild_gore, 0.2)

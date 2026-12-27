@@ -118,12 +118,12 @@ func _test_tier_scaling_and_72_branches():
 	ok(b3.size() == 2 and b5.size() == 2 and b8.size() == 2, "part 10 has 2 options each for +3, +5, +8")
 	ok(s.choose_branch(u10, str(b3[0][0]), 3), "choose +3 branch for part 10")
 	ok(s.choose_branch(u10, str(b5[0][0]), 5), "choose +5 branch for part 10")
-	ok(s.choose_branch(u10, "ult_overdrive", 8), "choose +8 branch for part 10")
+	ok(s.choose_branch(u10, "saw_rush", 8), "choose +8 branch for part 10")
 	var fx := s.combat_effects()
-	ok(fx.has(0) and fx[0].branch == str(b3[0][0]) and fx[0].branch5 == str(b5[0][0]) and fx[0].branch8 == "ult_overdrive",
+	ok(fx.has(0) and fx[0].branch == str(b3[0][0]) and fx[0].branch5 == str(b5[0][0]) and fx[0].branch8 == "saw_rush",
 		"combat_effects forwards +3/+5/+8 for extended organ 10")
 
-	# 战斗中 tier=8 + branch3[0] + ult_overdrive 显著高于 tier=0
+	# 战斗中 tier=8 + branch3[0] + saw_rush 显著高于 tier=0
 	var c0 := Circuit.new([10, -1, -1, -1, -1, -1], true, true)
 	var c8 := Circuit.new([10, -1, -1, -1, -1, -1], true, true, 0, 0, true, fx)
 	c0.targets[0].hp = 500; c0.targets[0].shell = 200
@@ -132,21 +132,21 @@ func _test_tier_scaling_and_72_branches():
 	c8.hit(0, 20, 0, null, 20)
 	ok(c8.dealt > c0.dealt and c8.targets[0].shell < c0.targets[0].shell,
 		"tier 8 + branches deal more dmg & poise than tier 0 (d8=%d d0=%d sh8=%d sh0=%d)" % [c8.dealt, c0.dealt, c8.targets[0].shell, c0.targets[0].shell])
-	# +8 ult_overdrive 自然出手触发超频
+	# +8 saw_rush 自然出手触发超频
 	c8.overclock_end = 0
 	c8.cd[0] = 0
 	c8.tick()
-	ok(c8.overclock_end > c8.clock, "+8 ult_overdrive triggers overclock on natural cast")
+	ok(c8.overclock_end > c8.clock, "+8 saw_rush triggers overclock on natural cast")
 
-	# +8 ult_siphon 自然出手回血 + 加护膜 + 减冷却
-	ok(s.choose_branch(u10, "ult_siphon", 8), "switch to ult_siphon")
+	# +8 saw_graft 自然出手回血 + 加护膜 + 减冷却
+	ok(s.choose_branch(u10, "saw_graft", 8), "switch to saw_graft")
 	var fx_s := s.combat_effects()
 	var cs := Circuit.new([10, 2, -1, -1, -1, -1], true, true, 0, 0, true, fx_s)
 	cs.hp = 60
 	cs.cd[0] = 0
 	cs.cd[1] = 300
 	cs.tick()
-	ok(cs.hp > 60 and cs.ward >= 12.0 and cs.cd[1] <= 220, "ult_siphon heals, grants ward, and reduces other slot CD (hp=%d ward=%.1f cd1=%d)" % [cs.hp, cs.ward, cs.cd[1]])
+	ok(cs.hp > 60 and cs.ward >= 12.0 and cs.cd[1] <= 220, "saw_graft heals, grants ward, and reduces other slot CD (hp=%d ward=%.1f cd1=%d)" % [cs.hp, cs.ward, cs.cd[1]])
 
 func _test_rift_room_and_depth_3_4():
 	var s := Lab.new("", false)

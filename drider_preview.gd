@@ -33,7 +33,7 @@ func _run():
 			"parts": [0, 2, 4, 6, 7, -1],
 			"zoom": 0.66,
 			"pose": {"skeleton": "crawler", "aberration_tier": 0},
-			"shader": {"corruption": 0.0, "blur_flesh": 0.0, "rim_ink": 0.5},
+			"shader": {"rim_ink": 0.5},
 		},
 		{
 			"title": "02 · 行走步态 + 下肢器官模块",
@@ -43,7 +43,7 @@ func _run():
 			"parts": [11, 3, 46, 51, 24, 9],
 			"zoom": 0.66,
 			"pose": {"skeleton": "crawler", "walk": 1.0, "walk_phase": 1.1, "aberration_tier": 0, "pressure": 0.3},
-			"shader": {"corruption": 0.08, "blur_flesh": 0.04, "pressure": 0.3, "rim_ink": 0.55},
+			"shader": {"rim_ink": 0.55},
 		},
 		{
 			"title": "03 · 节肢修长骨 + 腐殖脓球",
@@ -53,7 +53,7 @@ func _run():
 			"parts": [1, 3, 5, 6, 24, -1],
 			"zoom": 0.66,
 			"pose": {"skeleton": "crawler", "gene_seeds": {"frame": "seed_chitin_limb", "dermal": "seed_pustule_sac"}, "seam_bridge": true, "lineage": "insect", "pressure": 0.35},
-			"shader": {"corruption": 0.14, "blur_flesh": 0.06, "pressure": 0.35, "rim_ink": 0.55},
+			"shader": {"rim_ink": 0.55},
 		},
 		{
 			"title": "04 · 异化 2 阶 · 多瞳",
@@ -63,7 +63,7 @@ func _run():
 			"parts": [0, 2, 4, 6, 7, -1],
 			"zoom": 0.66,
 			"pose": {"skeleton": "crawler", "gene_seeds": {"gland": "seed_ocular_node"}, "aberration_tier": 2, "lineage": "flesh", "pressure": 0.65},
-			"shader": {"corruption": 0.42, "blur_flesh": 0.3, "pressure": 0.65, "rim_ink": 0.6},
+			"shader": {"rim_ink": 0.6},
 		},
 	]
 	var holder: Node2D = _build_stage(

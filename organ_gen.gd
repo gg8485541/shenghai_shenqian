@@ -56,6 +56,61 @@ const RECIPES := {
 		"palettes": ["amber", "abyss", "wine"],
 		"allows_phenotype": true,
 	},
+	"drill_seeker": {
+		"name": "寻神钻",
+		"part": 0,
+		"slot": 0,
+		"mother": "暴胀肉钻臂",
+		"donor": "千眼炼金炮",
+		"sub_action": "seeker_curve",
+		"sub_name": "折拐追击",
+		"sub_desc": "穿过前排后拐向后排，按脐带塑形方向改变追击效果",
+		"requires_genes": [],
+		"requires_unlock": "bell_or_part12",
+		"unlock_hint": "骨钟首胜或登记千眼炼金炮开放",
+		"jaws": ["ocular_cone", "prism_beak", "halo_lance"],
+		"miracle_jaw": "seraph_ocular",
+		"teeth": ["needle", "barbed", "blunt"],
+		"membranes": ["translucent", "veins", "spotted"],
+		"palettes": ["abyss", "amber", "wine"],
+		"allows_phenotype": true,
+	},
+	"tentacle_hive": {
+		"name": "追猎导弹藤",
+		"part": 3,
+		"slot": 1,
+		"mother": "贪食触手群",
+		"donor": "发条蜂巢",
+		"sub_action": "missile_vine",
+		"sub_name": "微弹蓄锋",
+		"sub_desc": "拉近猎物时发射 2 枚追猎微弹并强化下一次主臂攻击",
+		"requires_genes": ["3"],
+		"unlock_hint": "破拆修复母虫登记基因后开放",
+		"jaws": ["twin_pod", "tri_whip", "coiled_launcher"],
+		"miracle_jaw": "gilded_hydra",
+		"teeth": ["barbed", "needle", "blunt"],
+		"membranes": ["veins", "spotted", "translucent"],
+		"palettes": ["wine", "amber", "abyss"],
+		"allows_phenotype": true,
+	},
+	"frog_mist": {
+		"name": "雾囊跳足",
+		"part": 9,
+		"slot": 5,
+		"mother": "筋腱蛙足",
+		"donor": "毒蟾毒囊",
+		"sub_action": "mist_leap",
+		"sub_name": "腐雾抑修",
+		"sub_desc": "落地在目标排留下腐蚀雾（+2 孢蚀与易伤），降低敌方下一次修复量",
+		"requires_genes": ["2"],
+		"unlock_hint": "破拆毒蟾毒囊登记基因后开放",
+		"jaws": ["bulb_sac", "twin_gland", "spined_hock"],
+		"miracle_jaw": "lotus_spore",
+		"teeth": ["blunt", "needle", "barbed"],
+		"membranes": ["spotted", "translucent", "veins"],
+		"palettes": ["abyss", "wine", "amber"],
+		"allows_phenotype": true,
+	},
 }
 
 const PHENOTYPES := {
@@ -82,6 +137,12 @@ const GRADE_WEIGHTS := [
 	["miracle", 2],
 ]
 
+const FLUID_GRADE_WEIGHTS := [
+	[["stable", 65], ["fine", 25], ["aberrant", 8], ["miracle", 2]],
+	[["stable", 35], ["fine", 35], ["aberrant", 22], ["miracle", 8]],
+	[["stable", 15], ["fine", 30], ["aberrant", 37], ["miracle", 18]],
+]
+
 const GRADE_NAMES := {
 	"stable": "稳定型",
 	"fine": "优秀型",
@@ -102,6 +163,18 @@ const JAW_NAMES := {
 	"split_carapace": "裂甲双壳",
 	"ridged_crest": "脊棱重甲",
 	"pearl_bastion": "珠母壁垒",
+	"ocular_cone": "单瞳锥钻",
+	"prism_beak": "棱镜窥喙",
+	"halo_lance": "眼轮长锥",
+	"seraph_ocular": "炽眼圣锥",
+	"twin_pod": "双巢弹藤",
+	"tri_whip": "三鞭发射腕",
+	"coiled_launcher": "盘管弹蔓",
+	"gilded_hydra": "鎏金多头藤",
+	"bulb_sac": "鼓囊毒踝",
+	"twin_gland": "双腺跳足",
+	"spined_hock": "棘踝毒踵",
+	"lotus_spore": "莲苞孢足",
 }
 
 const TEETH_NAMES := {
@@ -131,7 +204,7 @@ static func recipe(recipe_id: String) -> Dictionary:
 	return RECIPES.get(recipe_id, {})
 
 static func recipe_ids() -> Array:
-	return ["drill_stomach", "drill_sickle", "shield_crab"]
+	return ["drill_stomach", "drill_sickle", "shield_crab", "drill_seeker", "tentacle_hive", "frog_mist"]
 
 static func normalize_phenotype(phenotype) -> Variant:
 	if typeof(phenotype) != TYPE_DICTIONARY or phenotype.is_empty():
@@ -144,15 +217,16 @@ static func normalize_phenotype(phenotype) -> Variant:
 		strength = "subtle"
 	return {"id": pid, "strength": strength}
 
-static func grade_probabilities(recipe_id: String, tutorial := false) -> Dictionary:
+static func grade_probabilities(recipe_id: String, tutorial := false, fluid_doses: int = 0) -> Dictionary:
 	if tutorial:
 		return {"stable": 1.0}
 	var rec := recipe(recipe_id)
 	if rec.is_empty():
 		return {}
+	var table: Array = FLUID_GRADE_WEIGHTS[clampi(fluid_doses, 0, FLUID_GRADE_WEIGHTS.size() - 1)]
 	var avail := []
 	var total := 0.0
-	for pair in GRADE_WEIGHTS:
+	for pair in table:
 		var g: String = pair[0]
 		if g == "miracle" and str(rec.get("miracle_jaw", "")) == "":
 			continue
@@ -165,10 +239,22 @@ static func grade_probabilities(recipe_id: String, tutorial := false) -> Diction
 		out[pair[0]] = float(pair[1]) / total
 	return out
 
-static func roll_grade(recipe_id: String, seed_val: int, tutorial := false) -> String:
+static func grade_summary_text(recipe_id: String, tutorial := false, fluid_doses: int = 0) -> String:
+	if tutorial:
+		return "教学稳定 100%"
+	var probs := grade_probabilities(recipe_id, false, fluid_doses)
+	var labels := [["stable", "稳定"], ["fine", "优秀"], ["aberrant", "异常"], ["miracle", "奇迹"]]
+	var segs: Array = []
+	for pair in labels:
+		var k: String = pair[0]
+		if probs.has(k):
+			segs.append("%s%d%%" % [pair[1], roundi(float(probs[k]) * 100.0)])
+	return " ".join(segs)
+
+static func roll_grade(recipe_id: String, seed_val: int, tutorial := false, fluid_doses: int = 0) -> String:
 	if tutorial:
 		return "stable"
-	var probs := grade_probabilities(recipe_id, false)
+	var probs := grade_probabilities(recipe_id, false, fluid_doses)
 	if probs.is_empty():
 		return "stable"
 	var rng := RandomNumberGenerator.new()
@@ -186,7 +272,7 @@ static func roll_grade(recipe_id: String, seed_val: int, tutorial := false) -> S
 
 static func _row_spec(jaw: String) -> Array:
 	# 返回 [颚瓣齿列数, 每列最少齿数, 每列最多齿数]
-	if jaw in ["slender_tri", "tri_fang", "porcelain_bloom", "crimson_crown"]:
+	if jaw in ["slender_tri", "tri_fang", "porcelain_bloom", "crimson_crown", "halo_lance", "seraph_ocular", "tri_whip", "gilded_hydra", "spined_hock", "lotus_spore"]:
 		return [3, 2, 3]
 	if jaw in ["layered_dome", "split_carapace", "ridged_crest", "pearl_bastion"]:
 		return [2, 3, 4]

@@ -1,0 +1,17 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://b236ibfjqm87v"
+
+[deps]
+
+files=["res://docs/balance-tuned-20261227/rooms.章节.translation", "res://docs/balance-tuned-20261227/rooms.压强.translation", "res://docs/balance-tuned-20261227/rooms.阶级.translation", "res://docs/balance-tuned-20261227/rooms.流派.translation", "res://docs/balance-tuned-20261227/rooms.配置.translation", "res://docs/balance-tuned-20261227/rooms.路线.translation", "res://docs/balance-tuned-20261227/rooms.种子.translation", "res://docs/balance-tuned-20261227/rooms.整趟结果.translation", "res://docs/balance-tuned-20261227/rooms.失败房.translation", "res://docs/balance-tuned-20261227/rooms.生命上限.translation", "res://docs/balance-tuned-20261227/rooms.结束生命.translation", "res://docs/balance-tuned-20261227/rooms.复测.translation", "res://docs/balance-tuned-20261227/rooms.房间.translation", "res://docs/balance-tuned-20261227/rooms.秒.translation", "res://docs/balance-tuned-20261227/rooms.入场生命.translation", "res://docs/balance-tuned-20261227/rooms.出场生命.translation", "res://docs/balance-tuned-20261227/rooms.最低观测生命.translation", "res://docs/balance-tuned-20261227/rooms.受击扣血.translation", "res://docs/balance-tuned-20261227/rooms.护膜吸收.translation", "res://docs/balance-tuned-20261227/rooms.有效治疗.translation", "res://docs/balance-tuned-20261227/rooms.技能开始.translation", "res://docs/balance-tuned-20261227/rooms.技能结算.translation", "res://docs/balance-tuned-20261227/rooms.首读条秒.translation", "res://docs/balance-tuned-20261227/rooms.房间超时.translation"]
+
+source_file="res://docs/balance-tuned-20261227/rooms.csv"
+dest_files=["res://docs/balance-tuned-20261227/rooms.章节.translation", "res://docs/balance-tuned-20261227/rooms.压强.translation", "res://docs/balance-tuned-20261227/rooms.阶级.translation", "res://docs/balance-tuned-20261227/rooms.流派.translation", "res://docs/balance-tuned-20261227/rooms.配置.translation", "res://docs/balance-tuned-20261227/rooms.路线.translation", "res://docs/balance-tuned-20261227/rooms.种子.translation", "res://docs/balance-tuned-20261227/rooms.整趟结果.translation", "res://docs/balance-tuned-20261227/rooms.失败房.translation", "res://docs/balance-tuned-20261227/rooms.生命上限.translation", "res://docs/balance-tuned-20261227/rooms.结束生命.translation", "res://docs/balance-tuned-20261227/rooms.复测.translation", "res://docs/balance-tuned-20261227/rooms.房间.translation", "res://docs/balance-tuned-20261227/rooms.秒.translation", "res://docs/balance-tuned-20261227/rooms.入场生命.translation", "res://docs/balance-tuned-20261227/rooms.出场生命.translation", "res://docs/balance-tuned-20261227/rooms.最低观测生命.translation", "res://docs/balance-tuned-20261227/rooms.受击扣血.translation", "res://docs/balance-tuned-20261227/rooms.护膜吸收.translation", "res://docs/balance-tuned-20261227/rooms.有效治疗.translation", "res://docs/balance-tuned-20261227/rooms.技能开始.translation", "res://docs/balance-tuned-20261227/rooms.技能结算.translation", "res://docs/balance-tuned-20261227/rooms.首读条秒.translation", "res://docs/balance-tuned-20261227/rooms.房间超时.translation"]
+
+[params]
+
+compress=true
+delimiter=0

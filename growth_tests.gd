@@ -109,6 +109,35 @@ func run():
 	a.manual_focus=true
 	strike(a)
 	check(a.targets[1].shell==39 and a.targets[0].shell==39,"manual")
+	# 非 0/2 号器官通用先天词缀（twin / regrowth / hunger）
+	var gt=Sim.new([1,-1,-1,-1,-1,-1],false,false,0,0,false,{0:{"part":1,"branch":"","innate":"twin","instinct":""}})
+	gt.targets[0].hp=200; gt.targets[0].maximum=200
+	gt.perform(0,gt.root_event(0))
+	advance(gt,44)
+	check(gt.dealt==21,"generic twin delay")
+	gt.tick()
+	check(gt.dealt==29 and gt.extra_hits.is_empty(),"generic twin echo")
+	var gr1=Sim.new([1,-1,-1,-1,-1,-1],false,false,0,0,false,{0:{"part":1,"branch":"","innate":"regrowth","instinct":""}})
+	gr1.hp=41
+	gr1.perform(0,gr1.root_event(0))
+	check(gr1.targets[1].hp==55,"generic regrowth healthy")
+	var gr2=Sim.new([1,-1,-1,-1,-1,-1],false,false,0,0,false,{0:{"part":1,"branch":"","innate":"regrowth","instinct":""}})
+	gr2.hp=40
+	gr2.perform(0,gr2.root_event(0))
+	check(gr2.dealt==32 and gr2.targets[1].hp==44,"generic regrowth splash")
+	var gh=Sim.new([1,-1,-1,-1,-1,-1],false,false,0,0,false,{0:{"part":1,"branch":"","innate":"hunger","instinct":""}})
+	gh.targets[0].hp=45; gh.targets[0].maximum=45
+	gh.perform(0,gh.root_event(0))
+	check(gh.dealt==21 and gh.hunger[0]==1,"generic hunger stack 1")
+	gh.targets[0].blood=0
+	gh.perform(0,gh.root_event(0))
+	check(gh.dealt==44 and gh.hunger[0]==2,"generic hunger stack 2")
+	gh.targets[0].blood=0
+	gh.perform(0,gh.root_event(0))
+	check(gh.hunger[0]==0,"generic hunger kill reset")
+	var gh_cap=Sim.new([1,-1,-1,-1,-1,-1],false,false,0,1,false,{0:{"part":1,"branch":"","innate":"hunger","instinct":""}})
+	for i in 8:gh_cap.perform(0,gh_cap.root_event(0))
+	check(gh_cap.hunger[0]==5,"generic hunger capped")
 	var room=load("res://engine_room.tscn").instantiate()
 	root.add_child(room)
 	room.set_process(false)

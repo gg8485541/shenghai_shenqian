@@ -123,7 +123,7 @@ func _init():
 	var lab := Lab.new(SAVE_PATH, true)
 	lab.data.spire_unlocked = true
 	lab.data.spire_wins = 1
-	expect(lab.skeleton_unlocked("hover"), "hover skeleton unlocked in Spire")
+	expect(not lab.skeleton_unlocked("hover"), "unlocking chapter alone does not grant hover")
 	for rid in [3, 13, 19, 25, 34, 41, 68]:
 		lab.register_organ_gene(rid)
 	lab.add_catalyst("frost_core", 6)
@@ -137,6 +137,9 @@ func _init():
 	var m2 := lab.add_organ(11, "white", "", "drop") # mech (same race!)
 	var i1 := lab.add_organ(1, "white", "", "drop")  # insect
 	var a1 := lab.add_organ(13, "white", "", "drop") # abyss
+	# 保留原样本，投入冗余件。
+	for pid in [10, 11, 1, 13]:
+		lab.add_organ(pid)
 	lab.organ(m1)["locked"] = false
 	expect(lab.chaos_stitch([m1, m2]) < 0, "chaos_stitch rejects same-race organs")
 	var cu := lab.chaos_stitch([m1, i1, a1], 10) # 10 % 100 < 25 -> 2 mechanisms!

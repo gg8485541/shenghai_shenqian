@@ -1,5 +1,6 @@
 extends RefCounted
 const Fight=preload("res://reef_fight.gd")
+const ArmWeapons=preload("res://arm_weapons.gd")
 const PARTS=[1,59,9,3,0,2]
 const BELL_PARTS=[22,11,24,4,8,6]
 const FURNACE_PARTS=[53,10,36,20,29,5]
@@ -59,6 +60,7 @@ const FACTION_SHORT={
 }
 var lab
 var r={}
+var paired_reward_id:=""
 # 掉落规则版本："doc15"（正式下潜唯一首测表：普通 20/35、变异 30/55、精英 50/80、首领胜利 100/100）| "doc14"（14号对照：15/50、50/100）| "legacy"（旧版对照：18/42、55/85）
 var loot_rules:String="doc15"
 func _init(store):
@@ -73,13 +75,17 @@ func _init(store):
 		if z=="chamber" and not bool(lab.data.get("chamber_unlocked",false)):z="spire" if bool(lab.data.get("spire_unlocked",false)) else "reef"
 		if z=="endless" and not bool(lab.data.get("endless_unlocked",false)):z="chamber" if bool(lab.data.get("chamber_unlocked",false)) else "reef"
 		var init_depth:int=clampi(int(lab.data.get("dive_pressure",1)),1,lab.max_pressure_for(z)) if z!="endless" else 1
+		var active_wid:String=str(lab.data.get("active_work_id","")) if not bool(lab.data.get("active_work_dirty",false)) else ""
+		var active_wrev:int=int(lab.data.get("active_work_revision",1)) if active_wid!="" else 0
 		r={"zone":z,"phase":"start","room":"A","hp":_player_max_hp(),"ward":0,"cool":[],"charge":0,"depth":init_depth,
 		"path":"","visited":"","side":5 if (z=="reef" and int(lab.data.hunt)==2) else 4,"log":[],"reward_log":[],"amount":0,"points":0,
 		"seed":randi()%10000000,"route":0,"goal":-1,"stop":"","wins":0,"attempt":0,"settled_rooms":[],"claimed_contracts":[],
 		"mutations":[],"pending_mutation_offer":[],"mutation_node":"","resume_phase":"","pending_continue":"","claimed_nodes":[],
-		"last_battle_loot":[],"haul_loot":[]}
+		"last_battle_loot":[],"haul_loot":[],"work_id":active_wid,"work_revision":active_wrev}
 	else:
 		if not r.has("zone"):r["zone"]="reef"
+		if not r.has("work_id"):r["work_id"]=""
+		if not r.has("work_revision"):r["work_revision"]=0
 		if not r.has("reward_log"):r["reward_log"]=[]
 		if not r.has("attempt"):r["attempt"]=0
 		if not r.has("settled_rooms"):r["settled_rooms"]=[]
@@ -92,6 +98,7 @@ func _init(store):
 		if not r.has("claimed_nodes"):r["claimed_nodes"]=[]
 		if not r.has("last_battle_loot"):r["last_battle_loot"]=[]
 		if not r.has("haul_loot"):r["haul_loot"]=[]
+		if r.get("rift_open",false) and not r.get("rift_cleared",false):_prepare_rift()
 
 func zone_id()->String:
 	return str(r.get("zone","reef"))
@@ -104,6 +111,10 @@ func room_name(key:String)->String:
 	if zone_id()=="furnace":return FURNACE_ROOMS[key]
 	return BELL_ROOMS[key] if zone_id()=="bell" else ROOMS[key]
 
+func pressure_label()->String:
+	if zone_id()=="endless":return "无尽 %d 层"%int(r.depth)
+	return ["","常压","加压","超压","禁忌深度"][clampi(int(r.depth),1,4)]
+
 func zone_title()->String:
 	if zone_id()=="endless":return "无 尽 深 渊"
 	if zone_id()=="chamber":return "造 物 主 心 室"
@@ -111,22 +122,28 @@ func zone_title()->String:
 	if zone_id()=="furnace":return "炼 血 熔 炉"
 	return "骨 钟 工 坊" if zone_id()=="bell" else "泄 压 肉 渠"
 
+func loot_zone()->String:
+	if r.get("room","")=="X":return str(r.get("rift_source",zone_id()))
+	return zone_id()
+
 func part_table()->Array:
-	return Fight.part_table_for(zone_id())
+	return Fight.part_table_for(loot_zone())
 
-func limb_names()->Array:
-	if zone_id()=="endless":return Fight.ENDLESS_LIMBS
-	if zone_id()=="chamber":return Fight.CHAMBER_LIMBS
-	if zone_id()=="spire":return Fight.SPIRE_LIMBS
-	if zone_id()=="furnace":return Fight.FURNACE_LIMBS
-	return Fight.BELL_LIMBS if zone_id()=="bell" else Fight.LIMBS
+func limb_names(for_loot:=false)->Array:
+	var source_zone:=loot_zone() if for_loot else zone_id()
+	if source_zone=="endless":return Fight.ENDLESS_LIMBS
+	if source_zone=="chamber":return Fight.CHAMBER_LIMBS
+	if source_zone=="spire":return Fight.SPIRE_LIMBS
+	if source_zone=="furnace":return Fight.FURNACE_LIMBS
+	return Fight.BELL_LIMBS if source_zone=="bell" else Fight.LIMBS
 
-func species_names()->Array:
-	if zone_id()=="endless":return Fight.ENDLESS_SPECIES
-	if zone_id()=="chamber":return Fight.CHAMBER_SPECIES
-	if zone_id()=="spire":return Fight.SPIRE_SPECIES
-	if zone_id()=="furnace":return Fight.FURNACE_SPECIES
-	return Fight.BELL_SPECIES if zone_id()=="bell" else Fight.SPECIES
+func species_names(for_loot:=false)->Array:
+	var source_zone:=loot_zone() if for_loot else zone_id()
+	if source_zone=="endless":return Fight.ENDLESS_SPECIES
+	if source_zone=="chamber":return Fight.CHAMBER_SPECIES
+	if source_zone=="spire":return Fight.SPIRE_SPECIES
+	if source_zone=="furnace":return Fight.FURNACE_SPECIES
+	return Fight.BELL_SPECIES if source_zone=="bell" else Fight.SPECIES
 
 func checkpoint():
 	lab.data.reef=r
@@ -151,34 +168,59 @@ func roll_chapter_rift(force_roll:int=-1)->bool:
 	else:
 		var rv:int=force_roll if force_roll>=0 else (int(r.get("seed",1))%100)
 		hit_rift=(rv<rate)
+	if hit_rift:_prepare_rift()
 	r["rift_open"]=hit_rift
 	r["rift_cleared"]=false
 	lab.data["rift_misses"]=0 if hit_rift else (misses+1)
 	return hit_rift
 
-func settle_rift_win()->Dictionary:
+func _prepare_rift():
+	var candidates:=[]
+	for chapter in Fight.CHAPTERS:
+		if chapter!=zone_id() and (chapter=="reef" or lab.data.get(chapter+"_unlocked",false)):
+			candidates.append(chapter)
+	if candidates.is_empty():return
+	var key:=_segment_key()
+	if r.get("rift_segment","")==key and r.get("rift_source","") in candidates and r.has("rift_part") and r.has("rift_echo"):return
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),zone_id(),int(r.depth),"X","",1,"","cross_chapter")
+	var source:=str(candidates[rng.randi_range(0,candidates.size()-1)])
+	var pool:Array=FACTION_POOLS[source]
+	r["rift_segment"]=key
+	r["rift_source"]=source
+	r["rift_part"]=Fight.drop_part_for(source,rng.randi_range(0,3),true)
+	r["rift_faction"]=str(pool[rng.randi_range(0,pool.size()-1)])
+	var echoes:=Fight.ECHO_KEYS.duplicate()
+	echoes.erase(Fight.pressure_echo(r))
+	echoes.erase(str(r.get("tide_echo","")))
+	r["rift_echo"]=str(echoes[rng.randi_range(0,echoes.size()-1)])
+
+func settle_rift_win(commit:=true)->Dictionary:
 	if not bool(r.get("rift_open",false)) or bool(r.get("rift_cleared",false)):
 		return {}
+	_prepare_rift()
+	if not r.has("rift_source"):return {}
 	r["rift_cleared"]=true
 	lab.add_catalyst("aberrant_fluid",1)
-	var fpool:Array=FACTION_POOLS.get(zone_id(),["brass_order","brood_hive"])
-	var fv:String=str(fpool[int(r.get("seed",0))%fpool.size()])
-	var rpart:int=int(part_table()[0])
+	var fv:=str(r.rift_faction)
+	var rpart:=int(r.rift_part)
 	var is_new_r:bool=true
 	for o in lab.data.organs:
 		if int(o.part)==rpart:
 			is_new_r=false
 			break
 	var uid:int=lab.add_organ(rpart,"blue",lab.roll_trait(int(r.get("seed",1))),"rift",fv)
+	var source_label:="裂隙 · "+str(Fight.CHAPTER_NAMES[r.rift_source])
 	_record_battle_loot({"kind":"catalyst","catalyst_id":"aberrant_fluid","rarity":"special","amount":1,"reason":"章节裂隙","source":"章节裂隙","title":"禁忌畸变液","full_name":"禁忌畸变液","outcome":"禁忌畸变液 ×1"})
-	_record_battle_loot({"kind":"organ","part":rpart,"rarity":"blue","faction":fv,"amount":1,"is_new":is_new_r,"reason":"章节裂隙","source":"章节裂隙","outcome":"跨章变体完整件"})
+	_record_battle_loot({"kind":"organ","part":rpart,"rarity":"blue","faction":fv,"amount":1,"is_new":is_new_r,"reason":"章节裂隙","source":source_label,"outcome":"跨章变体完整件"})
 	r.log.push_front("章节裂隙突破 · 禁忌畸变液 ×1 + 跨章变体")
-	checkpoint()
-	return {"catalyst":"aberrant_fluid","organ_uid":uid,"faction_variant":fv}
+	if commit:checkpoint()
+	return {"source":r.rift_source,"part":rpart,"catalyst":"aberrant_fluid","organ_uid":uid,"faction_variant":fv}
 
 func start_room(key):
 	lab.data.dive_active=false
 	r.room=key
+	if key=="X":_prepare_rift()
 	if key in ["B","C"]:r.path=key
 	if key=="E":
 		var mhp:=_player_max_hp()
@@ -189,11 +231,21 @@ func start_room(key):
 	elif key=="A":
 		r.path=""
 		r.visited=""
+		r["rift_open"]=false
+		r["hunt_complete"]=false
 		freeze_segment(true)
+	# 按项目编号锁定本趟胚胎。成熟后不自动换到另一舱。
+	var project:Dictionary={}
+	if 28 in lab.circuit_parts():
+		if not r.has("carrier_id"):r["carrier_id"]=str(lab.selected_embryo().get("project_id",""))
+		for candidate in lab.active_cultures():
+			if str(candidate.project_id)==str(r.carrier_id):project=candidate
+	r["carrier"]={"id":str(project.get("project_id","")),"left":int(project.get("target",0))-int(project.get("progress",0)),"umb":str(project.get("umbilical",""))}
 	r["break_pref"]=lab.break_pref()
 	r["collected_genes"]=lab.data.genes.duplicate()
 	r["hunt_part"]=int(lab.data.hunt)
 	r["auto_policy"]=lab.data.get("auto_policy",{}).duplicate(true)
+	r["links"]=lab.custom_link()
 	var tb=lab.data.get("tide_bounty",{})
 	if tb is Dictionary and bool(tb.get("accepted",false)) and str(tb.get("zone",""))==zone_id():
 		r["tide_echo"]=str(tb.get("echo",""))
@@ -695,10 +747,31 @@ func room_preview(rm_key:String)->Dictionary:
 		"summary":summary,
 	}
 
+func at_half_health(hp_val:int)->bool:
+	return hp_val*2>=_player_max_hp()
+
+func can_reserve_chain()->bool:
+	var z:=zone_id()
+	if int(r.depth)!=1 or z=="endless":return false
+	return bool(lab.data.get("deep_clear" if z=="reef" else z+"_deep_clear",false)) or lab.max_pressure_for(z)>=3
+
+func chain_stop_reason(authorization:int)->String:
+	if authorization<=0:return "未预约再潜"
+	if not can_reserve_chain():return "请先通关本章加压"
+	if str(r.get("stop",""))!="":return str(r.stop)
+	if bool(r.get("hunt_complete",false)):return "本段追猎已达成"
+	if not lab.awaiting_culture().is_empty():return "胚胎待揭晓"
+	if lab.growth_active():
+		if authorization<2:return "请确认活性槽风险"
+		var growing:Dictionary=lab.organ(int(lab.data.growth.uid))
+		if growing.is_empty() or "jealous" in lab.species_instincts(int(growing.part)):return "请确认活性槽风险"
+	if not at_half_health(int(r.hp)):return "生命不足 50%"
+	return ""
+
 func recommended_branch(page_key:String, route_mode:int, hp_val:int, has_tentacle:bool)->String:
 	ensure_segment_frozen()
 	if page_key=="fork":
-		if route_mode==2:
+		if route_mode==2 and not bool(r.get("hunt_complete",false)):
 			var hb=str(r.get("hunt_branch",""))
 			if hb=="B":return "B"
 			if hb=="C":return "C"
@@ -708,7 +781,7 @@ func recommended_branch(page_key:String, route_mode:int, hp_val:int, has_tentacl
 	if page_key=="rest":
 		var f_key="F_B" if str(r.get("path",""))=="B" else "F_C"
 		var fp=room_preview(f_key)
-		if route_mode==2 and bool(fp.get("has_hunt",false)) and hp_val>=50:
+		if route_mode==2 and not bool(r.get("hunt_complete",false)) and bool(fp.get("has_hunt",false)) and at_half_health(hp_val):
 			return "F"
 		return "E"
 	if page_key=="bell":return "deeper"
@@ -732,7 +805,7 @@ func _complete_rate(species:int, broken:bool, is_variant:bool=false)->int:
 	return rate
 
 func mutation_cap()->int:
-	return 6 if zone_id()=="endless" else 4
+	return Fight.mutation_limit(zone_id())
 
 func body_mutation_tags()->Dictionary:
 	var parts:Array=lab.circuit_parts()
@@ -937,7 +1010,7 @@ func _sort_candidates(arr:Array):
 	)
 
 func _source_label(species:int, fv:String)->String:
-	var sp_names=species_names()
+	var sp_names=species_names(true)
 	var sp_name=sp_names[clampi(species,0,sp_names.size()-1)]
 	var fshort=str(FACTION_SHORT.get(fv,""))
 	if fshort=="":return sp_name
@@ -960,12 +1033,18 @@ func _push_reward_log(source:String, part_name:String, fv:String, reason:String,
 		"line":line,
 	}
 	for k in meta:entry[k]=meta[k]
+	paired_reward_id="%s/%d/%d/%s/%d"%[zone_id(),int(r.seed),int(r.depth),str(r.room),r.reward_log.size()]
+	entry["reward_id"]=paired_reward_id
 	r.reward_log.push_front(entry)
 
 func _record_battle_loot(item:Dictionary):
 	if not r.has("last_battle_loot"):r["last_battle_loot"]=[]
 	if not r.has("haul_loot"):r["haul_loot"]=[]
 	var part:int=int(item.get("part",-1))
+	if item.get("is_new",false) and str(r.get("stop",""))=="" and part>=0:
+		r.stop="首次获得 · "+lab.part_name(part)
+	if part>=0 and part==int(lab.data.hunt) and str(item.get("kind","organ")) in ["organ","contract","research"]:
+		r["hunt_complete"]=true
 	var slot:int=lab.part_slot(part) if part>=0 else -1
 	var title:String=str(item.get("title",""))
 	var full_name:String=str(item.get("full_name",""))
@@ -993,17 +1072,29 @@ func _record_battle_loot(item:Dictionary):
 		"room":str(r.get("room","")),
 		"won":true,
 	}
+	if entry.kind=="weapon":
+		entry["weapon_id"]=item.weapon_id
+		entry["scrap"]=item.scrap
+	if paired_reward_id!="":
+		entry["reward_id"]=paired_reward_id
+		paired_reward_id=""
+	if zone_id()=="spire" and r.room!="X" and entry.kind=="organ" and entry.relic!="" and not lab.skeleton_unlocked("hover"):
+		lab.data.unlocked_skeletons.append("hover")
+		r.stop="首次夺取菌塔遗物 · 已开放悬浮体架"
+		r.log.push_front(r.stop)
 	r["last_battle_loot"].append(entry)
 	r["haul_loot"].push_front(entry.duplicate(true))
 
 func _register_gene_and_research(species:int, broken:bool, complete:bool):
-	var z=zone_id()
+	var z=loot_zone()
 	var key=str(species) if z=="reef" else ("%s_%d"%[z,species])
 	var boss=species>=4
 	var elite=species==3
+	if broken and int(lab.data.hunt)<0 and int(r.get("goal",-1))==species:
+		r["hunt_complete"]=true
 	if broken and not lab.data.genes.has(key):
 		lab.data.genes[key]=true
-		r.stop="新登记 · "+limb_names()[clampi(species,0,limb_names().size()-1)]
+		r.stop="新登记 · "+limb_names(true)[clampi(species,0,limb_names(true).size()-1)]
 		r.log.push_front(r.stop)
 	if complete:
 		lab.data.research[key]=int(lab.data.research.get(key,0))+(5 if boss else (3 if elite else 1))
@@ -1034,7 +1125,7 @@ func _roll_organ_meta(rng:RandomNumberGenerator, z:String, part:int, elite:bool,
 	return {"rarity":rarity,"faction":fv,"relic":rp,"relic_tier":rt}
 
 func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_replace:bool=false):
-	var z=zone_id()
+	var z=loot_zone()
 	var species=int(cand.get("species",0))
 	var host_sp=int(cand.get("host_species",species))
 	var part=int(cand.get("drop_part",part_table()[clampi(species,0,part_table().size()-1)]))
@@ -1048,7 +1139,7 @@ func _settle_candidate(cand:Dictionary, is_extra_sample:bool=false, contract_rep
 	var preset_fv=str(cand.get("faction_variant","wild"))
 	var is_variant=(not elite and not boss) and (bool(cand.get("grafted",false)) or (preset_fv!="" and preset_fv!="wild"))
 	var reason="精准破拆" if broken else "直接击杀"
-	var lnames=limb_names()
+	var lnames=limb_names(true)
 	var part_label=lnames[clampi(species,0,lnames.size()-1)]
 	var meta={"uid":origin_uid,"socket_id":origin_socket,"part":part,"species":species,"wave":wave_num,"broken":broken,"killed":killed,"extra_sample":is_extra_sample,"contract":contract_replace}
 	if contract_replace:
@@ -1105,7 +1196,7 @@ func reward(species,broken,complete=true):
 	var part=part_table()[clampi(species,0,part_table().size()-1)]
 	_settle_candidate({
 		"origin_uid":"legacy/%d/%s/%d"%[int(r.seed),str(r.room),species],
-		"origin_socket":Fight.socket_for(zone_id(),species),
+		"origin_socket":Fight.socket_for(loot_zone(),species),
 		"species":species,
 		"host_species":species,
 		"drop_part":part,
@@ -1164,12 +1255,72 @@ func _collect_candidates(f, boss_only:bool)->Array:
 			})
 	return out
 
-func settle(f):
+func _settle_culture(f,win:bool):
+	# 战斗端只预测波间破壳。培养、入库和跨房余炮随房间结算一起提交。
+	r["hatch_pending"]=false
+	var tags:Array=f.culture_waves.duplicate(true)
+	if win or r.room=="H":tags.append(f.umb_tags)
+	var pact:bool="mut_pact_incubate" in r.get("mutations",[])
+	var carrier_id:=str(r.get("carrier",{}).get("id","")) if int(f.ids[4])==28 else ""
+	for wi in tags.size():
+		var boss:bool=r.room=="H" and wi==tags.size()-1
+		var delta:=10+(20 if boss and f.targets[0].hp*2<=f.targets[0].maximum else 0)
+		if pact:delta=delta*3/2
+		var event:="%s:%d:%d:%s"%[zone_id(),int(r.seed),int(r.depth),str(r.room)]
+		if wi>0:event+=":wave%d"%(wi+1)
+		var result:Dictionary=lab.advance_culture(event,delta,false,tags[wi],2 if pact else 3,carrier_id,30 if pact else 20,false)
+		if result.get("duplicate",false):continue
+		r.points+=delta
+		if result.get("matured",false):
+			r.log.push_front(lab.message)
+			if r.stop=="":r.stop="胚胎已成熟"
+		if result.get("hatched",false):
+			r["hatch_pending"]=win and not boss and wi==tags.size()-1
+			r.log.push_front("育婴背囊 · 破壳，下一波全排重击" if r.hatch_pending else "育婴背囊 · 已破壳")
+
+# 每个胜利房最多一把，用独立种子，器官抽取与武器抽取互不消耗随机数。
+func _roll_weapon()->Dictionary:
+	var room:=str(r.room)
+	var depth:=clampi(int(r.depth),1,4)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),zone_id(),int(r.depth),room,str(r.path),1,"","weapon")
+	var chance:=int({"A":10,"B":10,"C":10,"D":10,"F":50,"G":100,"H":100,"X":100}.get(room,0))
+	if rng.randi_range(1,100)>chance:return {}
+	var preferred:=[]
+	for slot in [0,1,4]:
+		var equipped:String=lab.weapon_at(slot)
+		if equipped!="" and equipped not in preferred:preferred.append(equipped)
+	var pool:=ArmWeapons.LIST.keys()
+	if not preferred.is_empty() and rng.randi_range(0,1)==1:pool=preferred
+	var id:=str(pool[rng.randi_range(0,pool.size()-1)])
+	var premium:=room in ["H","X"]
+	var purple:=(10 if premium else 3)+(depth-1)*5
+	var roll:=rng.randi_range(1,100)
+	var quality:="purple" if roll<=purple else ("blue" if premium or roll<=purple+30 else "white")
+	return {"id":id,"quality":quality}
+
+func _settle_weapon():
+	var drop:=_roll_weapon()
+	if drop.is_empty():return
+	var gained:Dictionary=lab.receive_weapon(drop.id,drop.quality)
+	var title:=str(ArmWeapons.LIST[drop.id][1])
+	var result:="升品 · 旧件" if gained.improved else "回收"
+	var outcome:="%s锻材 +%d"%[result,gained.scrap]
+	var source:=room_name(r.room)
+	r.log.push_front("%s · %s%s · %s"%[source,lab.RARITY_NAME[drop.quality],title,outcome])
+	_record_battle_loot({"kind":"weapon","weapon_id":drop.id,"rarity":drop.quality,"is_new":gained.improved,
+		"scrap":gained.scrap,"title":title,"source":source,"reason":"武器掉落","outcome":outcome})
+
+func settle(f,retreat:bool=false):
 	if r.phase!="fight" or r.room!=f.room:return
 	var rkey="%s/%d/%d/%s#%d"%[zone_id(),int(r.seed),int(r.depth),str(r.room),int(r.get("attempt",0))]
 	if not r.has("settled_rooms"):r["settled_rooms"]=[]
 	if rkey in r.settled_rooms:return
 	r.settled_rooms.append(rkey)
+	if f is Fight and f.review!=null:
+		var report=f.review.snapshot(f,room_name(r.room),retreat)
+		r["last_review"]=report
+		lab.data["last_review"]=report
 	r["last_battle_loot"]=[]
 	var haul_before:int=r.get("haul_loot",[]).size()
 	var win=f.hp>0
@@ -1186,22 +1337,21 @@ func settle(f):
 			var carry_w:float=f.ward*0.50
 			if carry_w>0.0:
 				r.ward=minf(150.0,float(r.ward)+carry_w)
-	var has_inc:bool="mut_pact_incubate" in r.get("mutations",[])
-	var umb_thresh:int=2 if has_inc else 3
+	_settle_culture(f,win)
 	r.cool=f.cd.duplicate()
 	r.charge=f.pressure
 	r.visited+=r.room
 	var is_endless:bool=(zone_id()=="endless")
 	var contract_fulfilled_here=false
 	var c_part=int(lab.data.get("hunt_contract",{}).get("part",-1)) if (is_endless and lab.contract_active()) else -1
+	if win and zone_id() in ["spire","chamber","endless"] and r.room in ["G","H"]:
+		var enz_gain:int=2 if r.room=="H" else 1
+		lab.data["mutagen_enzyme"]=int(lab.data.get("mutagen_enzyme",0))+enz_gain
+		r.log.push_front("诱变酶 +%d（用于实验室诱变研究）"%enz_gain)
+		_record_battle_loot({"kind":"catalyst","catalyst_id":"mutagen_enzyme","rarity":"special","amount":enz_gain,"reason":"诱变酶收获","source":"深层首领/精英","title":"诱变酶","full_name":"诱变酶","outcome":"诱变酶 ×%d"%enz_gain})
 	if r.room=="H":
 		var z=zone_id()
 		lab.data.boss_fights+=1
-		var c_delta=10+(20 if f.targets[0].hp*2<=f.targets[0].maximum else 0)
-		if has_inc:c_delta=roundi(float(c_delta)*1.5)
-		r.points+=c_delta
-		var c_res=lab.advance_culture("%s:%d:%d:%s"%[z,int(r.seed),int(r.depth),str(r.room)],c_delta,false,f.umb_tags,umb_thresh)
-		if c_res.get("matured",false):r.log.push_front(lab.message)
 		var boss_cands=_collect_candidates(f,true)
 		var b_key=str(f.get("boss_native_broken_key")) if f.get("boss_native_broken_key")!=null else ""
 		var picked_boss:Dictionary={}
@@ -1323,13 +1473,10 @@ func settle(f):
 				_record_battle_loot({"kind":"research","part":int(rpid),"rarity":"purple","amount":1,"is_new":true,"reason":"章节研究","source":"章节研究","outcome":"研究成品"})
 			r.amount+=gain
 			r.wins+=1
+			if str(r.get("work_id",""))!="":
+				lab.record_work_milestone(str(r.work_id),z,int(r.depth),room_name("H"),int(r.get("work_revision",1)),false)
 			lab.grow(true)
 	else:
-		if win:
-			var c_delta:int=15 if has_inc else 10
-			r.points+=10
-			var c_res=lab.advance_culture("%s:%d:%d:%s"%[zone_id(),int(r.seed),int(r.depth),str(r.room)],c_delta,false,f.umb_tags,umb_thresh)
-			if c_res.get("matured",false):r.log.push_front(lab.message)
 		var cands=_collect_candidates(f,false)
 		if not cands.is_empty():
 			# 14 号结算规则 3：每房每种原生物种一次普通奖励预算；按追猎拆件 > 嫁接拆件 > 其他拆件 > 击杀排序
@@ -1364,14 +1511,16 @@ func settle(f):
 				if not f.active(i) or sp in f.torn:
 					rewarded_sp[sp]=true
 					reward(sp,sp in f.torn,not f.active(i))
-		var ekey="early" if zone_id()=="reef" else ("b_early" if zone_id()=="bell" else (zone_id()+"_early"))
+		var ekey="early" if loot_zone()=="reef" else ("b_early" if loot_zone()=="bell" else (loot_zone()+"_early"))
 		if f.special and not lab.data.genes.has(ekey):
 			lab.data.genes[ekey]=true
-			r.stop="首次登记 · 断律钟芯" if zone_id()=="bell" else "首次登记 · 抑制修复"
+			r.stop="首次登记 · 断律钟芯" if loot_zone()=="bell" else "首次登记 · 抑制修复"
 			r.log.push_front(r.stop)
 	# 无尽深渊追猎契约结算（仅无尽精英 G 或首领 H 获胜时兑现一次，战败绝不消耗契约）
 	if win and is_endless and not contract_fulfilled_here and r.room in ["G","H"] and lab.contract_active():
 		_fulfill_contract()
+	# G 房发牌会先写入检查点，武器与本场战利品必须在此前一起提交。
+	if win:_settle_weapon()
 	if not win:
 		lab.grow(false)
 		r["mutations"]=[]
@@ -1385,7 +1534,7 @@ func settle(f):
 		if r.room=="D":
 			roll_chapter_rift()
 		elif r.room=="X":
-			settle_rift_win()
+			settle_rift_win(false)
 		r.phase={"A":"fork","B":"D","C":"D","D":"rest","F":"G","X":"G","G":"H","H":"bell"}[r.room]
 	for bl in r.get("last_battle_loot",[]):
 		bl["won"]=win
@@ -1507,18 +1656,33 @@ func cross_to_spire():
 func candidates():
 	var out=[]
 	if lab.growth_active():
-		var part=lab.organ(int(lab.data.growth.uid)).part
+		var o=lab.organ(int(lab.data.growth.uid))
+		var part=int(o.part)
+		var rare_owned:Array=lab.organ_rare_instincts(o)
 		for option in lab.growth_candidates():
-			if option not in lab.species_instincts(part):out.append(option)
+			if lab.is_rare_instinct(option):
+				if option not in rare_owned:out.append(option)
+			elif option not in lab.species_instincts(part):
+				out.append(option)
 	return out
 
 func finish(instinct=""):
 	if instinct!="" and instinct not in candidates():return
 	var title="撤离 · 生长回退" if r.phase=="lost" else "返航 · 通过 %d 段"%r.wins
 	lab.data.report=[title+"    营养液 +%d"%r.amount,"所得实物与样本已保留，杂交页查看登记"]
+	var weapons:=0
+	var scrap:=0
+	for item in r.get("haul_loot",[]):
+		if item.get("kind","")=="weapon":
+			weapons+=1
+			scrap+=int(item.scrap)
+	if weapons>0:lab.data.report[1]="武器 ×%d · 锻材 +%d，前往仓库 → 武装强化"%[weapons,scrap]
 	lab.data.reef={}
 	if instinct!="":
 		lab.withdraw_growth(instinct)
 		lab.data.report.append(lab.message)
 	elif lab.growth_active():lab.data.growth.steps=0
+	var auto_res: Dictionary = lab.maybe_run_auto_salvage(false)
+	if int(auto_res.get("count", 0)) > 0:
+		lab.data.report.append("自动分解：清理 %d 件冗余标本，营养液 +%d" % [int(auto_res.count), int(auto_res.nutrition)])
 	lab.save()

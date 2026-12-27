@@ -1,0 +1,17 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://be4r7getga10y"
+
+[deps]
+
+files=["res://docs/balance-tuned-20261227/changes.章节.translation", "res://docs/balance-tuned-20261227/changes.压强.translation", "res://docs/balance-tuned-20261227/changes.阶级.translation", "res://docs/balance-tuned-20261227/changes.流派.translation", "res://docs/balance-tuned-20261227/changes.配置.translation", "res://docs/balance-tuned-20261227/changes.路线.translation", "res://docs/balance-tuned-20261227/changes.种子.translation", "res://docs/balance-tuned-20261227/changes.调整前.translation", "res://docs/balance-tuned-20261227/changes.调整后.translation", "res://docs/balance-tuned-20261227/changes.原余血%.translation", "res://docs/balance-tuned-20261227/changes.新余血%.translation", "res://docs/balance-tuned-20261227/changes.原战斗秒.translation", "res://docs/balance-tuned-20261227/changes.新战斗秒.translation"]
+
+source_file="res://docs/balance-tuned-20261227/changes.csv"
+dest_files=["res://docs/balance-tuned-20261227/changes.章节.translation", "res://docs/balance-tuned-20261227/changes.压强.translation", "res://docs/balance-tuned-20261227/changes.阶级.translation", "res://docs/balance-tuned-20261227/changes.流派.translation", "res://docs/balance-tuned-20261227/changes.配置.translation", "res://docs/balance-tuned-20261227/changes.路线.translation", "res://docs/balance-tuned-20261227/changes.种子.translation", "res://docs/balance-tuned-20261227/changes.调整前.translation", "res://docs/balance-tuned-20261227/changes.调整后.translation", "res://docs/balance-tuned-20261227/changes.原余血%.translation", "res://docs/balance-tuned-20261227/changes.新余血%.translation", "res://docs/balance-tuned-20261227/changes.原战斗秒.translation", "res://docs/balance-tuned-20261227/changes.新战斗秒.translation"]
+
+[params]
+
+compress=true
+delimiter=0

@@ -234,13 +234,25 @@ func _test_mild_gore_and_menu_resume():
 	ok(m.bg != null, "menu bg loads from res://art/menu/bg.png")
 	m.selected = 4
 	m.activate() # 进入设置
-	ok(m.page == "settings" and m.rows()[4] == "低血腥模式" and m.rows()[5] == "返回", "settings menu includes 低血腥模式 at index 4")
+	ok(m.page == "settings" and m.rows()[4] == "低血腥模式" and m.rows()[5] == "音乐音量" and m.rows()[6] == "音效音量" and m.rows()[7] == "血液强度" and m.rows()[8] == "组织碎片" and m.rows()[9] == "屏幕强闪" and m.rows()[10] == "伤害跳字" and m.rows()[11] == "返回", "settings menu includes 低血腥模式, 音乐/音效音量, 独立特效开关 and 返回")
 	m.selected = 4
 	m.activate() # 切换 mild_gore (true -> false)
 	ok(not m.prefs.mild_gore, "activating index 4 toggles mild_gore")
 	m.selected = 5
+	m.activate(-1) # 音乐音量 75 -> 65
+	m.selected = 6
+	m.activate(-1) # 音效音量 90 -> 80
+	var p3 := Preferences.new(cfg_path)
+	ok(p3.bgm_volume == 65 and p3.sfx_volume == 80, "preferences saves bgm_volume and sfx_volume")
+	m.selected = 10
+	ok(m.prefs.damage_detail==1, "default damage detail")
+	m.activate(1)
+	ok(Preferences.new(cfg_path).damage_detail==2, "full damage detail persists")
+	m.activate(1)
+	ok(Preferences.new(cfg_path).damage_detail==0, "compact damage detail persists")
+	m.selected = 11
 	m.activate() # 返回
-	ok(m.page == "main", "index 5 returns from settings to main")
+	ok(m.page == "main", "index 11 returns from settings to main")
 
 	# 不同章节的途中存档显示对应续玩名
 	for pair in [["bell", "继续骨钟工坊"], ["furnace", "继续炼血熔炉"], ["spire", "继续灵视菌塔"], ["chamber", "继续造物主心室"], ["endless", "继续无尽深渊"]]:
@@ -257,10 +269,45 @@ func _test_mild_gore_and_menu_resume():
 		if dir.file_exists(save_path.get_file()): dir.remove(save_path.get_file())
 		if dir.file_exists(cfg_path.get_file()): dir.remove(cfg_path.get_file())
 
+func _test_feedback():
+	var r = load("res://reef.tscn").instantiate()
+	r.d = Fight.new(Circuit.FIRE, true, true)
+	r.d.enter({"zone":"furnace","room":"H","depth":2,"hp":100,"ward":0,"charge":0,"cool":[],"seed":4040,"path":"B","side":4,"mutations":[]})
+	r.add_child(r.sound) # 此测试不进场景树，手动建立音频节点的生命周期。
+	r.debris_on = false
+	ok("拆部位" in r._boss_counter(), "unlocked boss counter")
+	r.d.boss_native_locked = true
+	ok(r._boss_counter() == "破韧打断", "locked boss counter")
+	r.d._spawn_spider_wave(0,"test",0,5)
+	r.d.pressure = 32
+	ok("压力不足" in r._swarm_counter(), "swarm low pressure")
+	r.d.pressure = 33
+	ok("空格放压" in r._swarm_counter(), "swarm ready")
+	r.d.until = 1
+	r.d.clock = 2
+	ok("泄压中" in r._swarm_counter(), "swarm cooldown")
+	for level in 3:
+		r.damage_detail = level
+		r.events.clear()
+		r.nums.clear()
+		r.time = 0.0
+		r.receive("damage",0,0,15,"")
+		r.time = 0.15
+		r.receive("damage",-1,0,18,"")
+		ok(r.nums.size()==1 and r.nums[0][5]==33 and r.nums[0][4], "merged damage %d"%level)
+		r.time = 0.4
+		r.receive("damage",0,0,5,"")
+		ok(r.nums.size()==(1 if level==0 else 2), "detail window %d"%level)
+		r.d.targets[0] = r.d.targets[0].duplicate(true)
+		r.receive("damage",0,0,7,"")
+		ok(r.nums.back()[5]==7, "separate replacement target %d"%level)
+	r.free()
+
 func _init():
 	run.call_deferred()
 
 func run():
+	_test_feedback()
 	_test_extended_parts_no_oob()
 	_test_mutation_tags_and_10_to_71()
 	_test_spire_boss_cauterize()

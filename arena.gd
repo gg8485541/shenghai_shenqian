@@ -15,6 +15,9 @@ var automatic=true
 var mode=true
 var shake_on=true
 var mild_gore=false
+var blood_level=2
+var debris_on=true
+var flash_on=true
 var paused=false
 var time=0.0
 var ready_time=2.0
@@ -38,6 +41,9 @@ static func lab_persist() -> bool:
 	# 无头测试脚本（--script）不读写玩家存档。
 	return not ("--script" in OS.get_cmdline_args() or "-s" in OS.get_cmdline_args())
 var lab_saved=false
+var pending_lab_save=null
+var result_lab=null
+var arena_hunt_part:int=-1
 var lab_report=[]
 var lab_lines=[]
 func _ready():
@@ -51,10 +57,14 @@ func _ready():
 		if arg=="--a0": mode=false
 		if arg=="--low": life=4
 	reset()
+	_set_bgm_pause_duck(false)
+	_play_bgm("boss",0.8,-7.0)
 func reset():
 	sound.stop_all()
 	d=Model.new(life,automatic,mode)
 	lab_saved=false
+	result_lab=null
+	arena_hunt_part=-1
 	lab_report=[]
 	lab_lines=[]
 	if last_aim>=0:d.target(last_aim)
@@ -70,11 +80,17 @@ func reset():
 	paused=false
 
 	sound.spin(-1)
+	_set_bgm_pause_duck(false)
 	queue_redraw()
 func ago(key):
 	return time-events.get(key,-500.0)
 func burst(p,amt,hot,force,dir=0):
-	for i in amt:
+	if not debris_on:return
+	var count:int=int(amt)
+	if hot in [FLESH,R,BLOOD]:
+		if blood_level<=0:return
+		if blood_level==1:count=maxi(1,int(count/3))
+	for i in count:
 		var v=Vector2.from_angle(randf_range(-PI,PI))*randf_range(55,force)+Vector2(force*dir,-force*.34)
 		sparks.append([p,v,time,randf_range(.24,.86),hot if i%3 else H,randf_range(1,5)])
 func num(p,value,color,big=false):
@@ -85,16 +101,16 @@ func react(key,value):
 	match key:
 		"claw":
 			events["impact_pos"]=pt
-			sound.play(key,-11,randf_range(.91,1.11))
+			sound.play(key,-11,randf_range(.91,1.11),0.42,1)
 			num(pt+Vector2(0,-58),"-4",P)
 			burst(pt,14,G,265)
 			shake=4
 			delay=.034
 			if d.broken<0 and d.aim==0 and d.joints[0] in [12,4]:
-				sound.play("pin",-9)
+				sound.play("pin",-9,1.0,0.42,1)
 				burst(pt+Vector2(-70,0),11,FLESH,380)
 		"break":
-			sound.play(key,-1)
+			sound.play_limb_break(pt.x,"mech","flesh")
 			burst(pt,58,FLESH,610,-.34)
 			burst(GUARD if value==0 else ARM,32,H,520)
 			num(pt+Vector2(-55,-108),"断 肢",H,true)
@@ -103,33 +119,56 @@ func react(key,value):
 		"attach":
 			pass
 		"pierce","reverse":
-			sound.play(key,-1,.91 if key=="pierce" else 1.14)
+			sound.play(key,-1,.91 if key=="pierce" else 1.14,0.42,2)
 			burst(FOE-Vector2(10,190),95,R,870,.35)
 			num(Vector2(1150,340) if key=="pierce" else Vector2(1294,390),"-"+str(value),H if key=="reverse" else A,true)
 			delay=.145 if key=="pierce" else .097
 			shake=31
 		"enemy":
+			sound.play("wound",-6,0.78,0.25,1)
 			shake=14
 			delay=.094
 		"block":
-			sound.play("block",-2)
+			sound.play("block",-2,1.0,-0.42,2)
 			burst(SOCKET+Vector2(60,40),48,H,665)
 			num(SOCKET-Vector2(44,103),"格挡",H,true)
 		"saw":
+			sound.play("claw",-5,1.35,-0.20,1)
 			burst(FOE-Vector2(0,150),35,H,450)
 			num(Vector2(1120,335),"-12",H,true)
 		"wound":
-			sound.play("wound",-2)
+			sound.play("wound",-2,1.0,-0.42,1)
 			burst(PLAYER-Vector2(0,122),31,R,517)
 			num(PLAYER-Vector2(38,288),"-"+str(value),R,true)
+func arena_other_part() -> int:
+	if d==null:return 2
+	if d.broken==0:return 2
+	if d.broken==1:return 0
+	return 2 if d.aim==0 else 0
+
 func save_to_lab():
 	if lab_saved or d==null or not d.over():return
 	lab_saved=true
 	var lab=Lab.new(Lab.SAVE,lab_persist())
 	lab.load_save()
 	lab.record_boss(d.boss==0,d.broken)
+	result_lab=lab
+	arena_hunt_part=int(lab.data.hunt)
 	lab_report=lab.data.report.duplicate()
 	lab_lines=lab_report.duplicate()
+	if lab.save_error!="":
+		pending_lab_save=lab
+		lab_lines=[lab.save_error,"离开或重开时将重试保存"]
+
+func retry_lab_save() -> bool:
+	if pending_lab_save==null:return true
+	# 只重试写入，绝不再次调用 record_boss。
+	if not pending_lab_save.save():
+		lab_lines=[pending_lab_save.save_error,"离开或重开时将重试保存"]
+		return false
+	pending_lab_save=null
+	lab_lines=lab_report.duplicate()
+	return true
 
 func update_game(delta):
 	time+=delta
@@ -142,13 +181,13 @@ func update_game(delta):
 			events.end=time
 			save_to_lab()
 			sound.spin(-1)
-			sound.play("death",-3)
+			sound.play("victory" if d.boss==0 else "defeat",-3.5,1.0,0.0,2)
 			var p=FOE-Vector2(0,174) if d.boss==0 else PLAYER-Vector2(0,124)
 			burst(p,111,R,820)
 			shake=17
 		return
 	if ago("attach")>.47 and events.has("attach") and not events.has("weld"):
-		sound.play("attach",-3)
+		sound.play("attach",-3,1.0,-0.42,2)
 		burst(SOCKET,26,A if d.broken==0 else H,450)
 		events.weld=time
 	if d.clock>=400 and d.clock<800 and not d.fired:
@@ -193,21 +232,45 @@ func choose(n):
 	ready_time=0
 	sound.play("click")
 func command(code):
+	if code in ["room","lab","home","exit","again","switch","low","version","action","0","1","hunt_other"] and not retry_lab_save():return
 	match code:
+		"hunt_other":
+			if d==null or not d.over():return
+			if result_lab==null:save_to_lab()
+			if result_lab==null or pending_lab_save!=null:return
+			result_lab.mark_hunt(arena_other_part())
+			arena_hunt_part=int(result_lab.data.hunt)
+			if result_lab.save_error!="":
+				pending_lab_save=result_lab
+				lab_lines=[result_lab.save_error,"离开或重开时将重试保存"]
+			else:
+				sound.play("click",-10)
+			queue_redraw()
 		"room":get_tree().change_scene_to_file("res://engine_room.tscn")
 		"lab":
 			save_to_lab()
+			if pending_lab_save!=null:return
 			get_tree().change_scene_to_file("res://lab.tscn")
 		"exit":get_tree().quit()
 		"home":get_tree().change_scene_to_file("res://menu.tscn")
 		"mute":
-			sound.muted=not sound.muted
+			var hub=get_tree().root.get_node_or_null("AudioHub") if get_tree()!=null else null
+			if hub!=null and hub.has_method("toggle_mute"):
+				sound.muted=hub.toggle_mute(lab_persist())
+			else:
+				sound.muted=not sound.muted
+				if lab_persist():
+					var p=preload("res://preferences.gd").new()
+					p.muted=sound.muted
+					p.apply_audio()
+					p.save()
 			if sound.muted:sound.stop_all()
 		"shake":shake_on=not shake_on
 		"pause":
 			if not d.over():
 				paused=not paused
 				sound.spin(-1)
+				_set_bgm_pause_duck(paused)
 		"again":reset()
 		"switch":
 			last_aim=1-d.aim
@@ -234,7 +297,7 @@ func command(code):
 			else:d.action()
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
-		var key={KEY_F1:"room",KEY_1:"0",KEY_2:"1",KEY_LEFT:"0",KEY_RIGHT:"1",KEY_R:"again",KEY_SPACE:"action",KEY_ENTER:"action",KEY_ESCAPE:"pause",KEY_P:"pause",KEY_M:"mute",KEY_H:"low",KEY_V:"version",KEY_T:"auto",KEY_F:"shake",KEY_Q:"exit"}
+		var key={KEY_F1:"room",KEY_1:"0",KEY_2:"1",KEY_LEFT:"0",KEY_RIGHT:"1",KEY_R:"again",KEY_SPACE:"action",KEY_ENTER:"action",KEY_ESCAPE:"pause",KEY_P:"pause",KEY_M:"mute",KEY_H:"low",KEY_V:"version",KEY_T:"auto",KEY_F:"shake",KEY_U:"hunt_other",KEY_Q:"exit"}
 		if event.keycode in key:command(key[event.keycode])
 	if event is InputEventJoypadButton and event.pressed:
 		var pad={JOY_BUTTON_A:"action",JOY_BUTTON_DPAD_LEFT:"0",JOY_BUTTON_DPAD_RIGHT:"1",JOY_BUTTON_START:"pause",JOY_BUTTON_X:"again",JOY_BUTTON_Y:"auto",JOY_BUTTON_B:"switch"}
@@ -285,11 +348,14 @@ func draw_gate():
 	hunter(hero,time,flash("wound",.37),attack)
 	if d.broken>=0:
 		var stump=(ARM if d.broken==0 else GUARD)+(foe-FOE)
-		glow(stump,72,Color(BLOOD,.8))
+		if blood_level>0:
+			glow(stump,72,Color(BLOOD,.8 if blood_level>=2 else .38))
+		else:
+			glow(stump,52,Color("3b4952",.45))
 		ring(stump,29,BR,7)
 		ring(stump,32,G,2)
 		disk(stump,25,Color("321d18"))
-		core(stump,13+2*sin(time*6),BLOOD)
+		core(stump,13+2*sin(time*6),BLOOD if blood_level>0 else Color("5f747d"))
 	var wind=sin(time*2.8)*4
 	for part in [0,1]:
 		var p=(ARM if part==0 else GUARD)+(foe-FOE)+Vector2(0,wind)
@@ -315,7 +381,7 @@ func draw_gate():
 			var dist=fposmod(27*j-time*296,146)+54
 			ln(SOCKET+axis*dist,SOCKET+axis*(dist+23),Color(A,primed*.73),2)
 		glow(SOCKET,145,Color(A,primed*.43))
-	if ago("break")<.69:
+	if debris_on and ago("break")<.69:
 		var elapsed=ago("break")
 		var st=ARM if d.broken==0 else GUARD
 		for i in 6:
@@ -400,9 +466,10 @@ func _draw():
 	buttons.clear()
 	var jitter=Vector2(sin(time*194),cos(time*237))*shake*.65 if shake_on else U
 	draw_set_transform(jitter)
-	for i in 78:
-		var p=Vector2(fposmod(i*233+sin(time+i)*13,1600),680-fposmod(i*96+time*(11+i%34),580))
-		disk(p,1+(i%3)*.45,Color(H,.28))
+	if debris_on:
+		for i in 78:
+			var p=Vector2(fposmod(i*233+sin(time+i)*13,1600),680-fposmod(i*96+time*(11+i%34),580))
+			disk(p,1+(i%3)*.45,Color(H,.28))
 	draw_gate()
 	draw_set_transform(jitter)
 	if d.clock>=400 and d.clock<800 and not d.fired and (d.broken!=0 or d.used):
@@ -420,16 +487,17 @@ func _draw():
 		var pt=FOE-Vector2(0,189) if k in ["pierce","reverse"] else SOCKET
 		if k=="break":pt=ARM if d.broken==0 else GUARD
 		var c=A if k=="pierce" else H
-		ring(pt,200*(1-m*m),Color(c,m*.6),8*m)
-		for j in 19:
-			var axis=Vector2.from_angle(j*TAU/19)
-			ln(pt+axis*40,pt+axis*(1-m*m)*(210+j%4*60),Color(c,m*m),4*m)
-		if k in ["pierce","reverse"]:
-			for j in 38:
-				var ray=Vector2.from_angle(j*2.4)*Vector2(1.6,.79)
-				var at=Vector2(954,464)
-				ln(at+ray*(360+(j%7)*30),at+ray*1020,Color(P,m*.55),1+j%4)
-		if shake_on:rect(-40,-40,1680,980,Color(c,m**6*.34))
+		ring(pt,200*(1-m*m),Color(c,m*(.6 if flash_on else .24)),(8 if flash_on else 4)*m)
+		if flash_on:
+			for j in 19:
+				var axis=Vector2.from_angle(j*TAU/19)
+				ln(pt+axis*40,pt+axis*(1-m*m)*(210+j%4*60),Color(c,m*m),4*m)
+			if k in ["pierce","reverse"]:
+				for j in 38:
+					var ray=Vector2.from_angle(j*2.4)*Vector2(1.6,.79)
+					var at=Vector2(954,464)
+					ln(at+ray*(360+(j%7)*30),at+ray*1020,Color(P,m*.55),1+j%4)
+			rect(-40,-40,1680,980,Color(c,m**6*.34))
 	for z in sparks:
 		var age=time-z[2]
 		if age>z[3]:continue
@@ -592,6 +660,9 @@ func overlay(result):
 		btn("version",493,581,188,54,"A1  /  切 A0" if mode else "A0  /  切 A1")
 		btn("low",699,581,202,54,"挑战 4 血" if life==40 else "恢复满血")
 		btn("home",919,581,185,54,"主界面")
+		var other_p:int=arena_other_part()
+		var marked:bool=(arena_hunt_part==other_p)
+		btn("hunt_other",493,646,611,52,("✓ 已标记追猎 · %s（再次点击取消）"%Lab.part_name(other_p)) if marked else ("一键标记追猎另一侧 · %s  U"%Lab.part_name(other_p)),A if marked else H,marked)
 	else:
 		txt("1 夺钻   ·   2 拆盾   ·   空格 急接或逆钻",800,345,24,P,1)
 		txt("切换模式或初始生命会重置本场",800,388,19,MUTED,1)
@@ -603,13 +674,23 @@ func overlay(result):
 		btn("home",917,511,193,60,"主界面")
 		btn("pause",489,598,621,65,"继续战斗   SPACE",A,true)
 
+func apply_vfx_prefs(prefs):
+	if prefs==null:return
+	shake_on=bool(prefs.shake)
+	mild_gore=bool(prefs.mild_gore)
+	blood_level=clampi(int(prefs.blood_level),0,2)
+	debris_on=bool(prefs.debris)
+	flash_on=bool(prefs.screen_flash)
+
+func vfx_state() -> Dictionary:
+	return {"shake_on":shake_on,"mild_gore":mild_gore,"blood_level":blood_level,"debris_on":debris_on,"flash_on":flash_on}
+
 func setup_stage(with_vault=true):
 	if lab_persist():
 		var prefs=preload("res://preferences.gd").new()
 		prefs.apply_audio()
 		automatic=prefs.auto_graft
-		shake_on=prefs.shake
-		mild_gore=prefs.mild_gore
+		apply_vfx_prefs(prefs)
 	font.font_names=PackedStringArray(["Microsoft YaHei","Noto Sans CJK SC","PingFang SC"])
 	font.font_weight=600
 	serif.font_names=PackedStringArray(["SimSun","STSong","Noto Serif CJK SC"])
@@ -619,3 +700,16 @@ func setup_stage(with_vault=true):
 		add_child(env)
 		env.show_behind_parent=true
 	add_child(sound)
+
+func _audio_hub():
+	return get_tree().root.get_node_or_null("AudioHub") if get_tree()!=null else null
+
+func _play_bgm(track_id:String, fade:float=0.85, target_db:float=-7.0):
+	var hub=_audio_hub()
+	if hub!=null and hub.has_method("play_bgm_track"):
+		hub.play_bgm_track(track_id,fade,target_db)
+
+func _set_bgm_pause_duck(is_paused:bool):
+	var hub=_audio_hub()
+	if hub!=null and hub.has_method("set_paused_duck"):
+		hub.set_paused_duck(is_paused)

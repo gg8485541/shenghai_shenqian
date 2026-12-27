@@ -250,7 +250,34 @@ func _test_boundaries():
 	f4.enemy_step()
 	ok(f4.spider_swarms.is_empty() and f4.spider_pending_second.is_empty(), "整波清场应立刻清空残留虫群")
 
+func _test_pact_discharge():
+	for p in [79,80,99,100]:
+		var f := _make_furnace_c(4104)
+		f.apply_mutations(["mut_pact_overload"])
+		var sp := _find_spider(f)
+		f._spawn_spider_wave(sp,str(f.targets[sp].uid),0,5.0)
+		f.clock=179
+		f.pressure=p
+		f.tick()
+		ok(f.hp==(95 if p<80 else 100), "契约同帧伤害 %d"%p)
+		ok(_count_notes(f,"blast")==int(p>=80) and _count_notes(f,"swarm_hit")==int(p<80), "契约同帧事件 %d"%p)
+	for brass in [true,false]:
+		for pact in [true,false]:
+			var f := _make_furnace_c(4104)
+			if pact:f.apply_mutations(["mut_pact_overload"])
+			if brass:f.heart="heart_brass"
+			var sp := _find_spider(f)
+			f.until=600
+			f.clock=600+(125 if brass else 250)+(80 if pact else 0)-1
+			f.pressure=50
+			f._spawn_spider_wave(sp,str(f.targets[sp].uid),0,5.0)
+			ok(f.vent_remaining()==1 and not f.can_discharge() and not f.discharge(),"泄压末帧拒绝放压")
+			ok(f.pressure==50 and not f.spider_swarms[0].swept and _count_notes(f,"blast")==0,"失败不清虫不扣压")
+			f.clock+=1
+			ok(f.can_discharge() and f.discharge() and f.spider_swarms[0].swept and f.pressure==0,"冷却结束立即放压清群")
+
 func _init():
+	_test_pact_discharge()
 	_test_textures()
 	_test_full_release()
 	_test_early_break()

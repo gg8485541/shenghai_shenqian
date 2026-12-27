@@ -14,6 +14,7 @@ const PORCELAIN := Color("f3efe6")
 
 const ATLAS_PATH := "res://art/culture/jaw_parts.png"
 const RibbonDraw := preload("res://ribbon_draw.gd")
+const PartVfx := preload("res://part_vfx.gd")
 const SPRITES := {
 	"thick_pair": Rect2(39, 46, 312, 222),
 	"slender_tri": Rect2(405, 94, 346, 124),
@@ -103,14 +104,16 @@ static func draw_drill_hybrid(host, app: Dictionary, time: float, open_amount :=
 	var scales: Array = app.get("tooth_scale", [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
 	var phase := float(app.get("idle_phase", 0.0)) * TAU
 	var breath := sin(time * 2.7 + phase)
-	var gape := clampf(open_amount + 0.09 * breath, 0.0, 1.0)
+	var jaw_sp := PartVfx.snap_pulse(time, 3.0, phase * 0.15, false)
+	var gape := clampf(open_amount + 0.09 * breath + float(jaw_sp.open) * 0.56 - float(jaw_sp.snap) * 0.28, 0.0, 1.0)
 	var is_sickle := jaw in ["twin_scythe", "tri_fang", "serrated_hook", "crimson_crown"]
+	var is_seeker := jaw in ["ocular_cone", "prism_beak", "halo_lance", "seraph_ocular"]
 
 	# 同颚型个体微调（±10% 胖瘦/长短差异，由种子相位决定）
 	var len_var := 0.92 + fposmod(phase * 1.73, 0.18)
 	var thick_var := 0.93 + fposmod(phase * 2.91, 0.16)
-	var jaw_tint := Color("d67a7a") if is_sickle else Color.WHITE
-	var back_tint := Color("b69f96") if not is_sickle else Color("9e555a")
+	var jaw_tint := Color("d67a7a") if is_sickle else (Color("b8e8ec") if is_seeker else Color.WHITE)
+	var back_tint := Color("9e555a") if is_sickle else (Color("6f9ea8") if is_seeker else Color("b69f96"))
 
 	# 1. 中后层：活体胃膜囊（带局部色板染色与呼吸鼓胀）
 	var sac_tint: Color = SAC_TINTS.get(pal_name, SAC_TINTS["wine"])
@@ -129,7 +132,7 @@ static func draw_drill_hybrid(host, app: Dictionary, time: float, open_amount :=
 
 	# 2. 按轮廓拼装手绘颚瓣与手绘齿列（关节铰链旋转开合）
 	var hinge := Vector2(-4.0, 0.0)
-	if jaw in ["thick_pair", "twin_scythe"]:
+	if jaw in ["thick_pair", "twin_scythe", "ocular_cone"]:
 		# 两瓣厚重骨颚（上下铰链开合）
 		var ang := 0.14 + gape * 0.34
 		var sx := 0.44 * len_var
@@ -149,7 +152,7 @@ static func draw_drill_hybrid(host, app: Dictionary, time: float, open_amount :=
 		_blit(host, tex, "thick_pair", base_xf, hinge + Vector2(0, -8), -ang, Vector2(sx, sy), Vector2(0.12, 0.65), jaw_tint)
 		_blit(host, tex, "thick_pair", base_xf, hinge + Vector2(0, 8), ang, Vector2(sx * 0.96, -sy * 0.92), Vector2(0.12, 0.65), back_tint)
 
-	elif jaw in ["slender_tri", "tri_fang"]:
+	elif jaw in ["slender_tri", "tri_fang", "halo_lance"]:
 		# 三瓣细长外翻颚（上、中、下三叉剪影）
 		var ang := 0.22 + gape * 0.36
 		var sx := 0.44 * len_var
@@ -171,7 +174,7 @@ static func draw_drill_hybrid(host, app: Dictionary, time: float, open_amount :=
 		_blit(host, tex, "slender_tri", base_xf, hinge + Vector2(0, -6), -ang, Vector2(sx, sy), Vector2(0.12, 0.55), jaw_tint)
 		_blit(host, tex, "slender_tri", base_xf, hinge + Vector2(0, 6), ang, Vector2(sx, -sy), Vector2(0.12, 0.55), jaw_tint)
 
-	elif jaw in ["hooked_asym", "serrated_hook"]:
+	elif jaw in ["hooked_asym", "serrated_hook", "prism_beak"]:
 		# 偏侧钩颚：上方巨型下弯钩喙 + 下方短粗骨砧颚
 		var ang_top := 0.08 + gape * 0.28
 		var ang_bot := 0.16 + gape * 0.24
@@ -246,6 +249,17 @@ static func draw_drill_hybrid(host, app: Dictionary, time: float, open_amount :=
 
 	# 5. 脐带塑形徽记
 	_draw_umbilical(host, base_xf, str(app.get("umbilical", "")), Vector2(-14.0, 0.0))
+	if is_seeker:
+		host.draw_set_transform_matrix(base_xf)
+		var eye_p := Vector2(46.0 * len_var, 0.0)
+		var iris_r := 11.0 + gape * 3.5
+		host.draw_circle(eye_p, iris_r + 3.0, INK)
+		host.draw_circle(eye_p, iris_r, Color("e8f7f2"))
+		host.draw_circle(eye_p + Vector2(2.0 * cos(time * 2.2), 1.5 * sin(time * 1.8)), iris_r * 0.56, Color("1eb8c4") if jaw != "seraph_ocular" else GOLD)
+		host.draw_circle(eye_p + Vector2(2.5 * cos(time * 2.2), 1.5 * sin(time * 1.8)), iris_r * 0.25, INK)
+		host.draw_arc(eye_p, iris_r + 7.0, time * 1.2, time * 1.2 + PI * 1.35, 20, BRASS, 2.2, true)
+	if float(jaw_sp.clank) > 0.05:
+		PartVfx.draw_clank_spark(host, base_xf, Vector2(92.0 * len_var, 0.0), float(jaw_sp.clank), 0.0, 0.62)
 	host.draw_set_transform_matrix(base_xf)
 
 # ---------- 盾类融合件（100% 手绘质感贴图：蟹壳盾 / 剥皮人面骨盾 + 手绘齿列与第三表型） ----------
@@ -309,6 +323,134 @@ static func draw_shield_hybrid(host, app: Dictionary, time: float, guard := 0.0,
 				RibbonDraw.draw_forbidden(host, base_xf, "visceral_face_relief", Vector2.ZERO, 0.0, Vector2(0.26 if bold else 0.20, 0.26 if bold else 0.20))
 
 	_draw_umbilical(host, base_xf, str(app.get("umbilical", "")), Vector2(0, 34))
+	# 杂交盾牌活体特效（毒脉孢雾 / 奇迹金尘 / 举盾与周期盾缘火花）
+	var ph_s = app.get("phenotype", null)
+	if ph_s != null and typeof(ph_s) == TYPE_DICTIONARY and str(ph_s.get("id", "")) == "toxic_veins":
+		PartVfx.draw_spores(host, base_xf, Vector2(0.0, -8.0), time, phase * 0.2, Color("76f5a4"), 0.85 + guard * 0.5, 0.72, PartVfx.mild_gore)
+	if grade == "miracle":
+		PartVfx.draw_sacred_motes(host, base_xf, Vector2(0.0, -10.0), time, phase * 0.2, 0.92 + guard * 0.5, 0.78)
+	var sh_sp := PartVfx.snap_pulse(time, 3.1, phase * 0.15, false)
+	if guard > 0.12 or float(sh_sp.clank) > 0.05:
+		var rim_a := time * 4.5 + phase
+		PartVfx.draw_clank_spark(host, base_xf, Vector2.from_angle(rim_a) * (46.0 + guard * 8.0), maxf(guard * 0.72, float(sh_sp.clank) * 0.75), rim_a + PI * 0.5, 0.58)
+	host.draw_set_transform_matrix(base_xf)
+
+# ---------- 触手微弹融合件（追猎导弹藤：触须末端黄铜发射孔 + 局部色板囊体 + 表型） ----------
+
+static func draw_tentacle_hybrid(host, app: Dictionary, time: float, open_amount := 0.25, base_xf := Transform2D.IDENTITY):
+	var tex := _get_atlas()
+	var jaw := str(app.get("jaw", "twin_pod"))
+	var teeth := str(app.get("teeth", "barbed"))
+	var pal_name := str(app.get("palette", "wine"))
+	var rows: Array = app.get("rows", [[0.25, 0.5, 0.75], [0.25, 0.5, 0.75]])
+	var scales: Array = app.get("tooth_scale", [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+	var phase := float(app.get("idle_phase", 0.0)) * TAU
+	var breath := sin(time * 2.9 + phase)
+	var grade := str(app.get("grade", "stable"))
+	var pal := _pal(pal_name)
+	var vine_count := 3 if jaw in ["tri_whip", "gilded_hydra"] else 2
+	host.draw_set_transform_matrix(base_xf)
+	for vi in vine_count:
+		var spread := (float(vi) - float(vine_count - 1) * 0.5) * (0.44 if jaw != "coiled_launcher" else 0.30)
+		var base_a := spread + sin(time * 2.4 + phase + float(vi) * 1.3) * 0.14
+		var reach := (88.0 if jaw == "coiled_launcher" else 104.0) + open_amount * 18.0
+		var mid := Vector2.from_angle(base_a + (0.28 if jaw == "coiled_launcher" else 0.08)) * (reach * 0.52)
+		var tip := Vector2.from_angle(base_a) * reach
+		host.draw_line(Vector2(-18, 0), mid, INK, 16.0, true)
+		host.draw_line(mid, tip, INK, 13.0, true)
+		host.draw_line(Vector2(-18, 0), mid, pal[1], 11.0, true)
+		host.draw_line(mid, tip, pal[2], 8.0, true)
+		# 末端黄铜导弹发射孔
+		host.draw_circle(tip, 14.0, INK)
+		host.draw_circle(tip, 11.0, GOLD if grade == "miracle" else BRASS)
+		host.draw_circle(tip, 6.2, Color("201216"))
+		host.draw_circle(tip, 3.0 + open_amount * 2.0, Color("ff9f43") if open_amount > 0.2 else Color("d96b38"))
+	if tex != null:
+		var sac_tint: Color = SAC_TINTS.get(pal_name, SAC_TINTS["wine"])
+		_blit(host, tex, "sac_base", base_xf, Vector2(-12.0, 0.0), breath * 0.08, Vector2(0.24, 0.24), Vector2(0.5, 0.5), sac_tint)
+		if rows.size() > 0:
+			for i in mini(3, rows[0].size()):
+				var f := float(rows[0][i])
+				var tp := Vector2(lerpf(10.0, 62.0, f), -12.0 if i % 2 == 0 else 12.0)
+				_draw_tooth_sprite(host, tex, base_xf, tp, Vector2(0.4, -1.0 if i % 2 == 0 else 1.0), teeth, float(scales[0][i]) * 0.78)
+		var ph = app.get("phenotype", null)
+		if ph != null and typeof(ph) == TYPE_DICTIONARY:
+			var pid := str(ph.get("id", ""))
+			var bold := str(ph.get("strength", "subtle")) == "bold"
+			if pid == "crab_shell":
+				_blit(host, tex, "crab_shell", base_xf, Vector2(-16.0, -14.0), -0.1, Vector2(0.24 if bold else 0.18, 0.20), Vector2(0.5, 0.5), Color.WHITE)
+			elif pid == "toxic_veins":
+				_blit(host, tex, "toxic_veins", base_xf, Vector2(-10.0, 0.0), 0.0, Vector2(0.26 if bold else 0.19, 0.22), Vector2(0.5, 0.5), Color(1, 1, 1, 0.85))
+			elif pid == "clinging_hands":
+				RibbonDraw.draw_forbidden(host, base_xf, "clinging_hands", Vector2(-16.0, 2.0), 0.1, Vector2(0.24 if bold else 0.18, 0.24 if bold else 0.18))
+			elif pid == "face_relief":
+				RibbonDraw.draw_forbidden(host, base_xf, "visceral_face_relief", Vector2(-14.0, 0.0), 0.0, Vector2(0.22 if bold else 0.17, 0.22 if bold else 0.17))
+	_draw_umbilical(host, base_xf, str(app.get("umbilical", "")), Vector2(-28.0, 0.0))
+	if grade == "miracle":
+		PartVfx.draw_sacred_motes(host, base_xf, Vector2(24.0, 0.0), time, phase * 0.2, 0.85, 0.72)
+	host.draw_set_transform_matrix(base_xf)
+
+# ---------- 毒囊跳足融合件（雾囊跳足：半透明毒囊 + 腐雾孢子 + 骨刺踝节） ----------
+
+static func draw_leg_hybrid(host, app: Dictionary, time: float, open_amount := 0.25, base_xf := Transform2D.IDENTITY):
+	var tex := _get_atlas()
+	var jaw := str(app.get("jaw", "bulb_sac"))
+	var teeth := str(app.get("teeth", "blunt"))
+	var pal_name := str(app.get("palette", "abyss"))
+	var rows: Array = app.get("rows", [[0.25, 0.5, 0.75], [0.25, 0.5, 0.75]])
+	var scales: Array = app.get("tooth_scale", [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+	var phase := float(app.get("idle_phase", 0.0)) * TAU
+	var breath := sin(time * 3.1 + phase)
+	var grade := str(app.get("grade", "stable"))
+	var pal := _pal(pal_name)
+	host.draw_set_transform_matrix(base_xf)
+	# 筋腱跳足骨架折线
+	var hip := Vector2(-26.0, -44.0)
+	var knee := Vector2(18.0, -8.0)
+	var ankle := Vector2(-10.0, 32.0)
+	var toe := Vector2(46.0, 48.0)
+	for seg in [[hip, knee, 16.0], [knee, ankle, 13.0], [ankle, toe, 11.0]]:
+		host.draw_line(seg[0], seg[1], INK, float(seg[2]) + 5.0, true)
+		host.draw_line(seg[0], seg[1], pal[1], float(seg[2]), true)
+	# 踝后半透明毒囊（按轮廓区分单囊/双腺/棘踝/莲苞）
+	var sac_col := Color("7cf288", 0.78) if pal_name != "wine" else Color("d98692", 0.78)
+	if grade == "miracle":
+		sac_col = Color("f6e8b8", 0.85)
+	var sac_r := 22.0 + 3.0 * breath + open_amount * 6.0
+	if jaw == "twin_gland":
+		for off in [Vector2(-32.0, 14.0), Vector2(-18.0, 34.0)]:
+			host.draw_circle(off, sac_r * 0.78 + 3.0, INK)
+			host.draw_circle(off, sac_r * 0.78, sac_col)
+			host.draw_circle(off + Vector2(-4, -5), sac_r * 0.28, Color(1, 1, 1, 0.45))
+	else:
+		var sc_pos := Vector2(-26.0, 22.0)
+		host.draw_circle(sc_pos, sac_r + 3.0, INK)
+		host.draw_circle(sc_pos, sac_r, sac_col)
+		host.draw_circle(sc_pos + Vector2(-5, -6), sac_r * 0.34, Color(1, 1, 1, 0.48))
+		if jaw == "lotus_spore":
+			for k in 4:
+				var a := float(k) * PI * 0.5 + time * 0.4
+				host.draw_arc(sc_pos, sac_r + 6.0, a, a + 0.9, 14, GOLD, 2.4, true)
+	if tex != null:
+		if rows.size() > 0:
+			for i in mini(3, rows[0].size()):
+				var f := float(rows[0][i])
+				var tp := knee.lerp(ankle, f) + Vector2(8.0, 0.0)
+				_draw_tooth_sprite(host, tex, base_xf, tp, Vector2(0.85, -0.35), teeth, float(scales[0][i]) * (0.95 if jaw == "spined_hock" else 0.75))
+		var ph = app.get("phenotype", null)
+		if ph != null and typeof(ph) == TYPE_DICTIONARY:
+			var pid := str(ph.get("id", ""))
+			var bold := str(ph.get("strength", "subtle")) == "bold"
+			if pid == "crab_shell":
+				_blit(host, tex, "crab_shell", base_xf, knee, 0.4, Vector2(0.22 if bold else 0.16, 0.19), Vector2(0.5, 0.5), Color.WHITE)
+			elif pid == "toxic_veins":
+				_blit(host, tex, "toxic_veins", base_xf, Vector2(-24.0, 22.0), 0.1, Vector2(0.24 if bold else 0.18, 0.22), Vector2(0.5, 0.5), Color(1, 1, 1, 0.85))
+			elif pid == "clinging_hands":
+				RibbonDraw.draw_forbidden(host, base_xf, "clinging_hands", ankle + Vector2(6, -6), -0.2, Vector2(0.22 if bold else 0.17, 0.22 if bold else 0.17))
+			elif pid == "face_relief":
+				RibbonDraw.draw_forbidden(host, base_xf, "visceral_face_relief", Vector2(-24.0, 22.0), 0.0, Vector2(0.20 if bold else 0.16, 0.20 if bold else 0.16))
+	_draw_umbilical(host, base_xf, str(app.get("umbilical", "")), knee + Vector2(-8.0, 8.0))
+	PartVfx.draw_spores(host, base_xf, Vector2(-26.0, 26.0), time, phase * 0.2, TOXIC, 0.75 + open_amount * 0.5, 0.68, PartVfx.mild_gore)
 	host.draw_set_transform_matrix(base_xf)
 
 static func draw_organ(host, app: Dictionary, pos: Vector2, scale_val: float, angle: float, time: float, open_amount := 0.25, mirror := false, show_base := true):
@@ -319,6 +461,10 @@ static func draw_organ(host, app: Dictionary, pos: Vector2, scale_val: float, an
 	var rid := str(app.get("recipe_id", "drill_stomach"))
 	if rid == "shield_crab":
 		draw_shield_hybrid(host, app, time, open_amount, base_xf)
+	elif rid == "tentacle_hive":
+		draw_tentacle_hybrid(host, app, time, open_amount, base_xf)
+	elif rid == "frog_mist":
+		draw_leg_hybrid(host, app, time, open_amount, base_xf)
 	else:
 		draw_drill_hybrid(host, app, time, open_amount, show_base, base_xf)
 	host.draw_set_transform(Vector2.ZERO)

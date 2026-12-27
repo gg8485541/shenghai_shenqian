@@ -28,7 +28,7 @@ func test_1000_seeds():
 	for rid in OrganGen.recipe_ids():
 		seen_jaws[rid] = {}
 	for i in 1000:
-		var rid: String = OrganGen.recipe_ids()[i % 3]
+		var rid: String = OrganGen.recipe_ids()[i % OrganGen.recipe_ids().size()]
 		var ph = null if i % 3 == 0 else {"id": "crab_shell" if i % 2 == 0 else "toxic_veins", "strength": "bold" if i % 4 == 0 else "subtle"}
 		var grade := OrganGen.roll_grade(rid, 50000 + i, false)
 		var app := OrganGen.generate(rid, 50000 + i, grade, ph, [])

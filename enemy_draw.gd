@@ -3,6 +3,7 @@ extends RefCounted
 # 不修改战斗状态、冷却、耐久或掉落；统一按底盘 -> 器官/断口 -> 遮缝领口 -> 阵营变异/特性叠层绘制。
 
 const ROOT := "res://art/rigs/"
+const PartVfx := preload("res://part_vfx.gd")
 
 # 阵营叠层图集区域（来自 docs/shared-kit-v1/kit.js，图集原像素 [x, y, w, h]）
 const FACTION_REGIONS := {
@@ -566,6 +567,8 @@ func _draw_trait_overlay(ci: CanvasItem, traits: Dictionary, base_xf: Transform2
 			var xf := base_xf * Transform2D(0.0, scale_sz * 0.72 * pulse, 0.0, pos)
 			ci.draw_set_transform_matrix(xf)
 			ci.draw_texture_rect(bud_t, Rect2(-bud_t.get_size() * 0.5, bud_t.get_size()), false, Color(1, 0.9, 0.9, 0.95))
+	if not traits.is_empty():
+		PartVfx.draw_elite_trait_aura(ci, base_xf, traits, pos, t_sec, broken, maxf(0.75, scale_sz.x * 3.8))
 
 func _limb_info(u: Dictionary) -> Dictionary:
 	var limbs: Array = u.get("limbs", [])
@@ -587,6 +590,16 @@ func _limb_by_socket(u: Dictionary, socket_id: String) -> Dictionary:
 			return l
 	return {}
 
+# 半血以下逐渐失力，残血时达到峰值。预览用无血量字典保持健康姿态。
+static func injury(u:Dictionary)->float:
+	var maximum:=float(u.get("maximum",0))
+	if maximum<=0:return 0.0
+	return 1.0-smoothstep(0.12,0.55,float(u.get("hp",maximum))/maximum)
+
+static func heartbeat(t:float)->float:
+	var phase:=fposmod(t,1.0)
+	return exp(-pow((phase-0.16)/0.084,2.0))+0.53*exp(-pow((phase-0.40)/0.10,2.0))
+
 func _tint_for(hit_f: float, wind: float) -> Color:
 	return Color(1.0 + hit_f * 1.15, 1.0 + hit_f * 0.65 - wind * 0.08, 1.0 + hit_f * 0.5 - wind * 0.14, 1.0)
 
@@ -599,7 +612,8 @@ func draw_crab(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_s
 	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
 	var broken := bool(limb.get("broken", false)) or int(u.get("shell", 1)) <= 0
 	var traits: Dictionary = u.get("traits", {})
-	var breathe := sin(t_sec * 2.65)
+	var sag:=injury(u)*9.0+float(u.get("_fall",0))*80.0
+	var breathe := sin(t_sec * 2.65+pos.x*0.01)
 	var pitch := 0.012 * breathe - 0.06 * wind + 0.10 * hit_f
 	var tint := _tint_for(hit_f, wind)
 	var grafted := bool(limb.get("grafted", false))
@@ -621,7 +635,7 @@ func draw_crab(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_s
 		[Vector2(138, 42), Vector2(252, 148), 0.88, 0.95],
 	]
 	for ls in leg_specs:
-		var hip: Vector2 = ls[0]
+		var hip: Vector2 = ls[0]+Vector2(0,sag)
 		var foot: Vector2 = ls[1] + Vector2(0, -4.0 * breathe)
 		var dir_x: float = -1.0 if foot.x < hip.x else 1.0
 		var knee := _solve_2bone(hip, foot, 118.0, 138.0, -dir_x)
@@ -629,9 +643,10 @@ func draw_crab(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_s
 		_draw_bone(ci, "crab/thigh.png", CRAB_PIVOTS.thigh, hip, knee, 489.0, 0.24 * float(ls[2]), base, l_tint, dir_x)
 		_draw_bone(ci, "crab/foot.png", CRAB_PIVOTS.foot, knee, foot, 609.0, 0.21 * float(ls[2]), base, l_tint, dir_x)
 
-	var body_xf := base * Transform2D(pitch, Vector2.ONE, 0.0, Vector2.ZERO)
-	# 远钳
-	_draw_part(ci, "crab/far.png", CRAB_PIVOTS.far, body_xf * Transform2D(0.25 + 0.04 * breathe - 0.14 * wind, Vector2(0.42, 0.40), 0.0, Vector2(-150, -4)), tint)
+	var body_xf := base * Transform2D(pitch, Vector2.ONE, 0.0, Vector2(0,sag))
+	# 远钳（加入错峰轻微开合摆动）
+	var far_sp := PartVfx.snap_pulse(t_sec, 3.1, pos.x * 0.019 + 0.45, false)
+	_draw_part(ci, "crab/far.png", CRAB_PIVOTS.far, body_xf * Transform2D(0.25 + 0.04 * breathe - 0.14 * wind - 0.16 * float(far_sp.open), Vector2(0.42, 0.40), 0.0, Vector2(-150, -4)), tint)
 	# 躯干底盘
 	_draw_part(ci, "crab/torso.png", CRAB_PIVOTS.torso, body_xf * Transform2D(0.0, Vector2(0.38, 0.31), 0.0, Vector2.ZERO), tint)
 
@@ -662,16 +677,28 @@ func draw_crab(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_s
 			_draw_faction_piece(ci, fv, "seam", body_xf * Transform2D(0.0, Vector2.ONE, 0.0, Vector2(14, -74)), Vector2(185, 75), Vector2(0.5, 0.5), tint)
 	else:
 		_draw_part(ci, "crab/socket.png", CRAB_PIVOTS.socket, body_xf * Transform2D(0.0, Vector2(0.28, 0.25), 0.0, Vector2(24, -72)), tint)
+		PartVfx.draw_broken_stump_fx(ci, body_xf, Vector2(24, -76), t_sec, pos.x * 0.011, true, 0.95)
+	if not broken:
+		if back_key == "hive":
+			PartVfx.draw_steam_vent(ci, body_xf, Vector2(-12, -135), -PI * 0.58, t_sec, pos.x * 0.017, 1.05 + wind * 0.6, 0.95)
+			PartVfx.draw_embers(ci, body_xf, Vector2(-10, -126), t_sec, pos.x * 0.013, 1.05 + wind * 0.7, 0.92)
+		elif back_key == "lung":
+			PartVfx.draw_spores(ci, body_xf, Vector2(24, -108), t_sec, pos.x * 0.015, Color("76f5a4"), 1.05 + wind * 0.5, 0.96)
+		else:
+			PartVfx.draw_steam_vent(ci, body_xf, Vector2(18, -94), -PI * 0.52, t_sec, pos.x * 0.019, 0.85 + wind * 0.5, 0.88)
 
 	# 特性叠件（棘壳 / 断口再生肉芽）
 	_draw_trait_overlay(ci, traits, body_xf, Vector2(24, -92 if not broken else -76), Vector2(0.32, 0.32), broken, t_sec)
 
-	# 近侧主钳
+	# 近侧主钳（接入间歇连夹脉冲 + 合拢火星）
+	var c_sp := PartVfx.snap_pulse(t_sec, 2.5, pos.x * 0.013, true)
 	var w_pos := Vector2(170, 56 + 4.0 * breathe) + Vector2(24 * wind, -20 * wind)
-	var gap := 0.28 + 0.05 * breathe + 0.32 * wind
-	var ang := 0.08 + 0.22 * wind
+	var gap := 0.14 + 0.04 * breathe + 0.48 * float(c_sp.open) + 0.30 * wind
+	var ang := 0.08 + 0.22 * wind + 0.06 * float(c_sp.open)
 	_draw_part(ci, "crab/upper.png", CRAB_PIVOTS.upper, body_xf * Transform2D(ang, Vector2(0.25, 0.22), 0.0, w_pos), tint)
 	_draw_part(ci, "crab/lower.png", CRAB_PIVOTS.lower, body_xf * Transform2D(ang - gap, Vector2(0.25, 0.22), 0.0, w_pos), tint)
+	if float(c_sp.clank) > 0.04:
+		PartVfx.draw_clank_spark(ci, body_xf, w_pos + Vector2(105, 16), float(c_sp.clank), ang, 0.92)
 
 	# 阵营肩盖
 	if fv != "wild" and FACTION_REGIONS.has(fv):
@@ -707,7 +734,10 @@ func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float,
 	var broken := arm_broken and shoulder_broken
 	var jaw_wind: float = wind if str(u.get("windup_kind", "")) == "sentinel_shoulder_bite" else 0.0
 	var traits: Dictionary = u.get("traits", {})
-	var breathe := sin(t_sec * 2.4)
+	var hurt:=injury(u)
+	var fold:=float(u.get("_fall",0))
+	var sag:=hurt*13.0+fold*52.0
+	var breathe := sin(t_sec * 2.4+pos.x*0.01)+hurt*0.33*sin(t_sec*12.0)
 	var tint := _tint_for(hit_f, wind)
 	var rot := 0.015 * breathe + 0.07 * wind + 0.08 * hit_f
 	var base := Transform2D(0.0, Vector2.ONE * scale_by, 0.0, pos)
@@ -717,8 +747,8 @@ func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float,
 		_draw_contact_shadow(ci, Vector2(-15, -30), 125.0, 95.0, Color(1.0, 0.25, 0.14, 0.15 * wind), base)
 
 	# 双腿 IK（thigh/shin 为竖向原图，vertical=true 严丝合缝连接髋/膝/踝）
-	var f_hip := Vector2(-24, 34)
-	var b_hip := Vector2(36, 40)
+	var f_hip := Vector2(-24, 34+sag)
+	var b_hip := Vector2(36, 40+sag)
 	var f_ank := Vector2(-62, 128)
 	var b_ank := Vector2(68, 124)
 	var f_knee := _solve_2bone(f_hip, f_ank, 58.0, 60.0, 1.0)
@@ -730,7 +760,7 @@ func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float,
 	_draw_bone(ci, "sentinel/shin.png", SENTINEL_PIVOTS.shin, f_knee, f_ank, 328.0, 0.24, base, tint, 1.0, true)
 	_draw_part(ci, "sentinel/foot.png", SENTINEL_PIVOTS.foot, base * Transform2D(0.0, Vector2(0.22, 0.21), 0.0, f_ank), tint)
 
-	var body_xf := base * Transform2D(rot, Vector2.ONE, 0.0, Vector2(0, -18 + 3.0 * breathe))
+	var body_xf := base * Transform2D(rot-0.09*hurt-0.23*fold, Vector2.ONE, 0.0, Vector2(0, -18 + 3.0 * breathe+sag))
 	# 远臂
 	_draw_part(ci, "sentinel/far_arm.png", SENTINEL_PIVOTS.far_arm, body_xf * Transform2D(0.06 * breathe + 0.16 * wind, Vector2(0.29, 0.29), 0.0, Vector2(-62, -32)), tint)
 	# 圣庭圣环压在躯干与头盔后方
@@ -742,6 +772,8 @@ func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float,
 	if fv != "wild" and fv != "bone_court" and FACTION_REGIONS.has(fv):
 		_draw_faction_piece(ci, fv, "crest", body_xf * Transform2D(0.32, Vector2.ONE, 0.0, Vector2(45, -48)), Vector2(150, 165), Vector2(0.5, 0.855), tint)
 	# 头盔 + 红色目镜（对准面罩眼缝）
+	if hurt>0.1 and fold==0 and sin(t_sec*9.0+pos.x*0.01)>0.64:
+		PartVfx.draw_electric_arcs(ci,body_xf,Vector2(-38,-10),Vector2(38,12),t_sec,0.3,Color("77f6fd"),0.85*hurt,0.72)
 	var head_xf := body_xf * Transform2D(-0.04 * breathe - 0.06 * wind, Vector2(0.27, 0.27), 0.0, Vector2(-4, -44))
 	_draw_part(ci, "sentinel/head.png", SENTINEL_PIVOTS.head, head_xf, tint)
 	_draw_soft_glow(ci, Vector2(-28, -140), 22.0, Color(1.0, 0.22, 0.08, 0.42 + 0.28 * wind), head_xf)
@@ -769,12 +801,15 @@ func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float,
 			_draw_part(ci, "sentinel/jaw_lower.png", SENTINEL_PIVOTS.jaw_lower, jh_xf * Transform2D(0.25 - 0.38 * jaw_wind, Vector2(0.86, 0.86), 0.0, Vector2(6, 34)), tint)
 			_draw_part(ci, "sentinel/jaw_upper.png", SENTINEL_PIVOTS.jaw_upper, jh_xf * Transform2D(0.04 + 0.18 * jaw_wind, Vector2(0.88, 0.88), 0.0, Vector2.ZERO), tint)
 		else:
-			_draw_part(ci, "sentinel/pauldron_closed.png", SENTINEL_PIVOTS.pauldron_closed, body_xf * Transform2D(0.05 * breathe, Vector2(0.25, 0.25), 0.0, sh_pos + Vector2(4, -2)), tint)
+			var sh_sp := PartVfx.snap_pulse(t_sec, 3.2, pos.x * 0.011, false)
+			_draw_part(ci, "sentinel/pauldron_closed.png", SENTINEL_PIVOTS.pauldron_closed, body_xf * Transform2D(0.05 * breathe - 0.14 * float(sh_sp.open), Vector2(0.25, 0.25), 0.0, sh_pos + Vector2(4, -2 - 4.0 * float(sh_sp.open))), tint)
+			PartVfx.draw_electric_arcs(ci, body_xf, sh_pos + Vector2(-12, -20), sh_pos + Vector2(26, -8), t_sec, pos.x * 0.017 + 0.4, Color("6ef8ff"), 0.72 + wind * 0.8, 0.72)
 	else:
 		_draw_part(ci, "sentinel/shoulder_stump.png", SENTINEL_PIVOTS.shoulder_stump, body_xf * Transform2D(0.0, Vector2(0.24, 0.24), 0.0, sh_pos), tint)
+		PartVfx.draw_broken_stump_fx(ci, body_xf, sh_pos, t_sec, pos.x * 0.013 + 0.2, true, 0.85)
 
 	# 主臂与血电骨刃（独立读取 arm_broken / arm_limb.grafted）
-	var arm_xf := body_xf * Transform2D(0.08 * breathe + 0.38 * wind, Vector2(0.30, 0.30), 0.0, Vector2(58, -12))
+	var arm_xf := body_xf * Transform2D(0.08 * breathe + 0.38 * wind + 0.19*hurt + 0.74*fold, Vector2(0.30, 0.30), 0.0, Vector2(58, -12))
 	_draw_part(ci, "sentinel/main_arm.png", SENTINEL_PIVOTS.main_arm, arm_xf, tint)
 	if not arm_broken:
 		var arm_grafted := bool(arm_limb.get("grafted", false))
@@ -788,8 +823,11 @@ func draw_sentinel(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float,
 				_draw_faction_piece(ci, fv, "seam", arm_xf * Transform2D(0.0, Vector2(2.4, 2.4), 0.0, Vector2(-36, 200)), Vector2(72, 32), Vector2(0.5, 0.5), tint)
 		if not drawn_arm_graft:
 			_draw_part(ci, "sentinel/blade.png", SENTINEL_PIVOTS.blade, arm_xf * Transform2D(-0.22 - 0.20 * wind, Vector2(0.82, 0.82), 0.0, Vector2(-38, 222)), tint)
+			PartVfx.draw_electric_arcs(ci, arm_xf, Vector2(-32, 185), Vector2(-118, 495), t_sec, pos.x * 0.015, Color("6ef8ff"), 1.05 + wind * 1.15, 2.1)
+			PartVfx.draw_electric_arcs(ci, arm_xf, Vector2(-50, 240), Vector2(-106, 460), t_sec, pos.x * 0.015 + 0.55, Color("ff5c72"), 0.88 + wind * 1.1, 1.8)
 	else:
 		_draw_part(ci, "sentinel/arm_stump.png", SENTINEL_PIVOTS.arm_stump, arm_xf * Transform2D(0.0, Vector2(0.68, 0.68), 0.0, Vector2(-36, 200)), tint)
+		PartVfx.draw_broken_stump_fx(ci, arm_xf, Vector2(-36, 200), t_sec, pos.x * 0.019, true, 2.3)
 
 	_draw_trait_overlay(ci, traits, body_xf, sh_pos, Vector2(0.24, 0.24), broken, t_sec)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -813,7 +851,11 @@ func draw_hound(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_
 	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
 	var broken := bool(limb.get("broken", false)) or int(u.get("shell", 1)) <= 0
 	var traits: Dictionary = u.get("traits", {})
-	var breathe := sin(t_sec * 3.2)
+	var hurt:=injury(u)
+	var fold:=float(u.get("_fall",0))
+	var pant:=sin(t_sec*9.8+pos.x*0.013)
+	var breathe := lerpf(sin(t_sec*3.2+pos.x*0.013),pant,hurt*0.84)
+	var sag:=hurt*11+fold*61
 	var tint := _tint_for(hit_f, wind)
 	var rot := 0.02 * breathe - 0.12 * wind + 0.09 * hit_f
 	var base := Transform2D(0.0, Vector2.ONE * scale_by, 0.0, pos + Vector2(-wind * 18.0, 4.0 * breathe + wind * 8.0))
@@ -822,36 +864,36 @@ func draw_hound(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_
 	if wind > 0.05:
 		_draw_contact_shadow(ci, Vector2(-65, 22), 95.0, 58.0, Color(1.0, 0.34, 0.08, 0.16 * wind), base)
 
-	var body_xf := base * Transform2D(rot, Vector2.ONE, 0.0, Vector2.ZERO)
+	var body_xf := base * Transform2D(rot-0.065*hurt-0.08*fold, Vector2.ONE, 0.0, Vector2(0,sag))
 	# 远侧双足（竖向原图 vertical=true）
-	_draw_bone(ci, "hound/hind_thigh.png", HOUND_PIVOTS.hind_thigh, Vector2(56, 26), Vector2(82, 74), 308.0, 0.22, body_xf, tint.darkened(0.2), 1.0, true)
-	_draw_bone(ci, "hound/hind_shin.png", HOUND_PIVOTS.hind_shin, Vector2(82, 74), Vector2(72, 114), 316.0, 0.21, body_xf, tint.darkened(0.2), 1.0, true)
-	_draw_part(ci, "hound/paw_hind.png", HOUND_PIVOTS.paw_hind, body_xf * Transform2D(0.0, Vector2(0.16, 0.15), 0.0, Vector2(72, 114)), tint.darkened(0.18))
-	_draw_bone(ci, "hound/fore_upper.png", HOUND_PIVOTS.fore_upper, Vector2(-66, 32), Vector2(-84, 78), 314.0, 0.24, body_xf, tint.darkened(0.18), 1.0, true)
-	_draw_bone(ci, "hound/fore_lower.png", HOUND_PIVOTS.fore_lower, Vector2(-84, 78), Vector2(-94, 118), 324.0, 0.23, body_xf, tint.darkened(0.18), 1.0, true)
-	_draw_part(ci, "hound/paw_front.png", HOUND_PIVOTS.paw_front, body_xf * Transform2D(0.0, Vector2(0.17, 0.16), 0.0, Vector2(-94, 118)), tint.darkened(0.15))
+	_draw_bone(ci, "hound/hind_thigh.png", HOUND_PIVOTS.hind_thigh, Vector2(56, 26), Vector2(82+sag*0.4,74-sag*0.45), 308.0, 0.22, body_xf, tint.darkened(0.2), 1.0, true)
+	_draw_bone(ci, "hound/hind_shin.png", HOUND_PIVOTS.hind_shin, Vector2(82+sag*0.4,74-sag*0.45), Vector2(72,114-sag), 316.0, 0.21, body_xf, tint.darkened(0.2), 1.0, true)
+	_draw_part(ci, "hound/paw_hind.png", HOUND_PIVOTS.paw_hind, body_xf * Transform2D(0.0, Vector2(0.16, 0.15), 0.0, Vector2(72,114-sag)), tint.darkened(0.18))
+	_draw_bone(ci, "hound/fore_upper.png", HOUND_PIVOTS.fore_upper, Vector2(-66, 32), Vector2(-84-sag*0.4,78-sag*0.45), 314.0, 0.24, body_xf, tint.darkened(0.18), 1.0, true)
+	_draw_bone(ci, "hound/fore_lower.png", HOUND_PIVOTS.fore_lower, Vector2(-84-sag*0.4,78-sag*0.45), Vector2(-94,118-sag), 324.0, 0.23, body_xf, tint.darkened(0.18), 1.0, true)
+	_draw_part(ci, "hound/paw_front.png", HOUND_PIVOTS.paw_front, body_xf * Transform2D(0.0, Vector2(0.17, 0.16), 0.0, Vector2(-94,118-sag)), tint.darkened(0.15))
 
 	# 双段骨尾
-	var tb_rot := 0.12 + 0.12 * sin(t_sec * 3.8 - 1.0) - 0.22 * wind
+	var tb_rot := 0.12 + 0.38*hurt + 0.42*fold + 0.12 * sin(t_sec * 3.8 - 1.0) - 0.22 * wind
 	var tb_xf := body_xf * Transform2D(tb_rot, Vector2(0.28, 0.28), 0.0, Vector2(105, -24))
 	_draw_part(ci, "hound/tail_base.png", HOUND_PIVOTS.tail_base, tb_xf, tint)
 	_draw_part(ci, "hound/tail_tip.png", HOUND_PIVOTS.tail_tip, tb_xf * Transform2D(-0.14 + 0.18 * sin(t_sec * 3.8 - 2.0), Vector2(1.08, 1.08), 0.0, Vector2(298, -260)), tint)
 
 	# 躯干
-	_draw_part(ci, "hound/torso.png", HOUND_PIVOTS.torso, body_xf * Transform2D(0.0, Vector2(0.32, 0.32), 0.0, Vector2.ZERO), tint)
+	_draw_part(ci, "hound/torso.png", HOUND_PIVOTS.torso, body_xf * Transform2D(0.0, Vector2(0.32, 0.32+0.014*breathe), 0.0, Vector2.ZERO), tint)
 	if fv != "wild" and FACTION_REGIONS.has(fv):
 		_draw_faction_piece(ci, fv, "crest", body_xf * Transform2D(0.25, Vector2.ONE, 0.0, Vector2(-12, -32)), Vector2(170, 180), Vector2(0.5, 0.855), tint)
 
 	# 近侧双足（竖向原图 vertical=true）
-	_draw_bone(ci, "hound/hind_thigh.png", HOUND_PIVOTS.hind_thigh, Vector2(88, 18), Vector2(118, 70), 308.0, 0.24, body_xf, tint, 1.0, true)
-	_draw_bone(ci, "hound/hind_shin.png", HOUND_PIVOTS.hind_shin, Vector2(118, 70), Vector2(110, 118), 316.0, 0.23, body_xf, tint, 1.0, true)
-	_draw_part(ci, "hound/paw_hind.png", HOUND_PIVOTS.paw_hind, body_xf * Transform2D(0.0, Vector2(0.18, 0.17), 0.0, Vector2(110, 118)), tint)
-	_draw_bone(ci, "hound/fore_upper.png", HOUND_PIVOTS.fore_upper, Vector2(-24, 24), Vector2(-42, 74), 314.0, 0.25, body_xf, tint, 1.0, true)
-	_draw_bone(ci, "hound/fore_lower.png", HOUND_PIVOTS.fore_lower, Vector2(-42, 74), Vector2(-54, 120), 324.0, 0.24, body_xf, tint, 1.0, true)
-	_draw_part(ci, "hound/paw_front.png", HOUND_PIVOTS.paw_front, body_xf * Transform2D(0.0, Vector2(0.19, 0.18), 0.0, Vector2(-54, 120)), tint)
+	_draw_bone(ci, "hound/hind_thigh.png", HOUND_PIVOTS.hind_thigh, Vector2(88, 18), Vector2(118+sag*0.4,70-sag*0.45), 308.0, 0.24, body_xf, tint, 1.0, true)
+	_draw_bone(ci, "hound/hind_shin.png", HOUND_PIVOTS.hind_shin, Vector2(118+sag*0.4,70-sag*0.45), Vector2(110,118-sag), 316.0, 0.23, body_xf, tint, 1.0, true)
+	_draw_part(ci, "hound/paw_hind.png", HOUND_PIVOTS.paw_hind, body_xf * Transform2D(0.0, Vector2(0.18, 0.17), 0.0, Vector2(110,118-sag)), tint)
+	_draw_bone(ci, "hound/fore_upper.png", HOUND_PIVOTS.fore_upper, Vector2(-24, 24), Vector2(-42-sag*0.4,74-sag*0.45), 314.0, 0.25, body_xf, tint, 1.0, true)
+	_draw_bone(ci, "hound/fore_lower.png", HOUND_PIVOTS.fore_lower, Vector2(-42-sag*0.4,74-sag*0.45), Vector2(-54,120-sag), 324.0, 0.24, body_xf, tint, 1.0, true)
+	_draw_part(ci, "hound/paw_front.png", HOUND_PIVOTS.paw_front, body_xf * Transform2D(0.0, Vector2(0.19, 0.18), 0.0, Vector2(-54,120-sag)), tint)
 
 	# 颈位兽颚（转移到圣母肩环后隐藏原颚；支持嫁接器官）
-	var nk_pos := Vector2(-94, -14)
+	var nk_pos := Vector2(-94, -14+hurt*9+fold*9)
 	var grafted := bool(limb.get("grafted", false))
 	var limb_part := str(limb.get("limb_part", ""))
 	if not omit_jaw:
@@ -864,10 +906,22 @@ func draw_hound(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t_
 				if drawn_graft and fv != "wild" and FACTION_REGIONS.has(fv):
 					_draw_faction_piece(ci, fv, "seam", body_xf * Transform2D(-0.2, Vector2.ONE, 0.0, nk_pos), Vector2(80, 34), Vector2(0.5, 0.5), tint)
 			if not drawn_graft:
+				var h_sp := PartVfx.snap_pulse(t_sec, 2.6, pos.x * 0.017, false)
 				var jaw_xf := body_xf * Transform2D(-0.34 + 0.06 * breathe - 0.14 * wind, Vector2(0.24, 0.24), 0.0, nk_pos)
-				draw_beast_jaw(ci, jaw_xf, 0.25 + 0.55 * wind, wind, tint, false)
+				draw_beast_jaw(ci, jaw_xf, clampf(0.18 + 0.62 * float(h_sp.open) + 0.55 * wind + 0.21*hurt*(1.0+pant), 0.0, 1.0), maxf(wind, float(h_sp.open) * 0.72), tint, false)
+				if hurt>0.1 and fold==0.0 and not PartVfx.mild_gore and bool(u.get("hp",0)):
+					var drop:=fposmod(t_sec*1.44+pos.x*0.017,1.0)
+					var lip:=Vector2(-294,-178)
+					ci.draw_set_transform_matrix(jaw_xf)
+					ci.draw_line(lip,lip+Vector2(0,50*minf(drop*2,1)),Color(0.95,0.73,0.54,0.65*hurt*(1-drop)),4.0,true)
+					ci.draw_circle(lip+Vector2(0,250*drop*drop),7,Color(1.0,0.85,0.66,0.86*hurt*(1-drop)))
+				PartVfx.draw_embers(ci, body_xf, nk_pos + Vector2(-46, -24), t_sec, pos.x * 0.013, 0.92 + wind * 0.7, 0.85)
+				if float(h_sp.clank) > 0.05:
+					PartVfx.draw_clank_spark(ci, body_xf, nk_pos + Vector2(-62, -16), float(h_sp.clank), PI, 0.82)
 		else:
 			_draw_part(ci, "hound/neck_stump.png", HOUND_PIVOTS.neck_stump, body_xf * Transform2D(0.0, Vector2(0.26, 0.26), 0.0, nk_pos), tint)
+			PartVfx.draw_broken_stump_fx(ci, body_xf, nk_pos, t_sec, pos.x * 0.015, false, 0.92)
+			PartVfx.draw_embers(ci, body_xf, nk_pos + Vector2(-8, -8), t_sec, pos.x * 0.015 + 0.3, 0.75, 0.75)
 
 	_draw_trait_overlay(ci, traits, body_xf, nk_pos, Vector2(0.24, 0.24), broken, t_sec)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -884,7 +938,8 @@ func draw_pump_priest(ci: CanvasItem, u: Dictionary, pos: Vector2, sc: float, t:
 	var fv := str(limb.get("faction_variant", u.get("faction_variant","wild")))
 	var decorated := not miniature and FACTION_REGIONS.has(fv)
 	var wave := sin(t * 3.4 + pos.x * 0.02)
-	var pulse := pow(maxf(0.0, sin(t * 7.2)), 4.0)
+	var hurt:=injury(u)
+	var pulse:=lerpf(heartbeat(t*1.14),heartbeat(t*1.87),hurt)*(1.0-float(u.get("_fall",0)))
 	var tint := _tint_for(hit, wind).darkened(0.14 if broken else 0.0)
 	var base := Transform2D(0.0, Vector2.ONE * sc, 0, pos)
 	if not miniature:
@@ -904,9 +959,28 @@ func draw_pump_priest(ci: CanvasItem, u: Dictionary, pos: Vector2, sc: float, t:
 		if _draw_graft_organ(ci, str(limb.get("limb_part","")), graft, tint) and decorated:
 			_draw_faction_piece(ci, fv, "seam", graft, Vector2(67,30), Vector2(0.5,0.5), tint)
 	else:
-		var size := 1.0 + 0.075 * pulse - 0.16 * wind
+		var size := 1.0 + (0.13+0.05*hurt)*pulse - 0.16 * wind
+		if not miniature and not u.has("_fall"):
+			ci.draw_set_transform_matrix(body)
+			for k in 2:
+				var sign_x:=1.0 if k==0 else -1.0
+				var last:=Vector2(spec.stump_local)
+				for j in range(1,12):
+					var f:=j/11.0
+					var next:=Vector2(spec.stump_local)+Vector2(sign_x*(13*f+25*sin(f*PI)),88*f)
+					var intensity:=lerpf(heartbeat(t*1.14-f*0.5),heartbeat(t*1.87-f*0.5),hurt)
+					var tone:=Color("ff8952") if not PartVfx.mild_gore else Color("87d2bd")
+					ci.draw_line(last,next,Color(tone,0.14+0.74*intensity),2.0+intensity*2.2,true)
+					last=next
 		_draw_atlas_organ(ci, sheet, PUMP_GLAND, joint, 0.04 * wave, Vector2(size, 1.0 + 0.06 * pulse + wind * 0.09), tint * Color(1.0 + wind,1.0 + wind * 0.28,1.0))
 	if not miniature:
+		if broken:
+			PartVfx.draw_broken_stump_fx(ci, body, Vector2(spec.stump_local), t, pos.x * 0.015, false, 0.92)
+			PartVfx.draw_blood_mist(ci, body, Vector2(spec.stump_local), t, pos.x * 0.015 + 0.3, 0.85, 0.82, Color("ff5c6e"))
+		else:
+			PartVfx.draw_blood_mist(ci, body, Vector2(spec.stump_local) + Vector2(0, -14), t, pos.x * 0.013, 0.95 + pulse * 0.45 + wind * 0.8, 0.92, Color("ff5062"))
+			PartVfx.draw_embers(ci, body, Vector2(spec.stump_local) + Vector2(8, -22), t, pos.x * 0.019, 0.85 + wind * 0.9, 0.82)
+			PartVfx.draw_steam_vent(ci, body, Vector2(18, -72), -PI * 0.46, t, pos.x * 0.017, 0.75 + wind * 0.5, 0.76)
 		_draw_trait_overlay(ci, u.get("traits",{}), body, spec.stump_local if broken else Vector2(35,-52), Vector2(0.15,0.15), broken, t)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -963,6 +1037,9 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 		var b_xf := body_xf * Transform2D(0.19 + 0.06 * sin(t_sec * 3.0), Vector2(0.76, 0.76), 0.0, bell_p)
 		ci.draw_set_transform_matrix(b_xf)
 		ci.draw_texture_rect(bell_t, Rect2(Vector2(-226, -471), bell_t.get_size()), false, tint)
+		if not opts.get("miniature", false):
+			PartVfx.draw_boss_pulse_wave(ci, body_xf, "boss_bell_wave", bell_p + Vector2(36, -120), 220.0 + grab_prog * 70.0, t_sec, 0.35, 2.5, Color(1.0, 0.88, 0.56, 0.65 + grab_prog * 0.3))
+			PartVfx.draw_sacred_motes(ci, body_xf, bell_p + Vector2(36, -120), t_sec, 0.27, 0.85 + grab_prog * 0.8, 1.85)
 	if grab_prog > 0.02:
 		_draw_soft_glow(ci, bell_p + Vector2(60, -140), 155.0, Color(1.0, 0.82, 0.42, 0.35 + 0.35 * sin(t_sec * 9.0)), body_xf)
 
@@ -979,8 +1056,8 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 		_draw_atlas_organ(ci, sheet, PUMP_SOCKET, chest, 0, Vector2.ONE, tint)
 		if not heart_broken:
 			var heat := float(opts.get("heart_wind",0))
-			var beat := pow(maxf(0.0,sin(t_sec * 6.5)),4.0)
-			var size := 1.0 + 0.07 * beat + 0.18 * heat
+			var beat:=lerpf(heartbeat(t_sec*1.05),heartbeat(t_sec*1.78),injury(u))
+			var size := 1.0 + 0.14 * beat + 0.18 * heat
 			_draw_atlas_organ(ci, sheet, MATRON_HEART, chest, -0.12, Vector2.ONE * size, tint * Color(1.0+heat,1.0+heat*0.48,1.0))
 		var growth := float(opts.get("bud",0))
 		if growth>0 and (pump_broken or heart_broken):
@@ -988,6 +1065,11 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 			var bud_size := 0.34 + growth * 0.65 + sin(t_sec * 5.0) * 0.04
 			var bud_tint := Color("8e554d") if opts.get("sealed",false) else tint
 			_draw_atlas_organ(ci, sheet, FIRE_BUD, body_xf.translated_local(bud_p), -0.28 if pump_broken else 0, Vector2.ONE * bud_size, bud_tint)
+			if not opts.get("miniature", false):
+				if opts.get("sealed", false):
+					PartVfx.draw_embers(ci, body_xf, bud_p, t_sec, 0.44, 1.2, 1.8)
+				else:
+					PartVfx.draw_blood_mist(ci, body_xf, bud_p, t_sec, 0.31, 0.95 + growth * 0.6, 1.75, Color("ff5c72"))
 		var side := int(opts.get("side",-1))
 		if not pump_broken and not heart_broken and side in [4,5]:
 			ci.draw_set_transform_matrix(body_xf)
@@ -995,25 +1077,55 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 			for angle in [0.0,PI]:
 				ci.draw_arc(selected,95,angle-0.50,angle+0.50,16,Color("ffdc8c"),7.0,true)
 
-	# 抓取机械爪（近肩）
+	# 抓取机械爪（近肩，待机周期狠握迸火）
+	var m_sp := PartVfx.snap_pulse(t_sec, 2.7, 0.35, true)
 	var rest_wrist := Vector2(615 + sin(t_sec * 2.2) * 35.0, 926 + sin(t_sec * 3.0) * 40.0) - MATRON_PIVOTS.body
 	var grab_target := Vector2(-420, -490)
 	var wrist_p := rest_wrist.lerp(grab_target, grab_prog)
 	var c_mid := _solve_2bone(root_p, wrist_p, 385.0, 385.0, -1.0)
 	_draw_bone(ci, "matron/upper.png", MATRON_PIVOTS.upper, root_p, c_mid, 526.0, 0.74, body_xf, tint)
 	_draw_bone(ci, "matron/pump.png", MATRON_PIVOTS.pump, wrist_p, c_mid, 522.0, 0.76, body_xf, tint)
-	var claw_key := "matron/grip.png" if grab_prog > 0.6 else "matron/open.png"
-	var claw_pv: Vector2 = MATRON_PIVOTS.grip if grab_prog > 0.6 else MATRON_PIVOTS.open
-	_draw_part(ci, claw_key, claw_pv, body_xf * Transform2D(lerpf(-0.68, -0.32, grab_prog), Vector2(0.69, 0.69), 0.0, wrist_p), tint)
+	var claw_closed: bool = (grab_prog > 0.6) or (grab_prog < 0.08 and float(m_sp.snap) > 0.35)
+	var claw_key := "matron/grip.png" if claw_closed else "matron/open.png"
+	var claw_pv: Vector2 = MATRON_PIVOTS.grip if claw_closed else MATRON_PIVOTS.open
+	_draw_part(ci, claw_key, claw_pv, body_xf * Transform2D(lerpf(-0.68, -0.32, grab_prog) + float(m_sp.open) * 0.14, Vector2(0.69, 0.69), 0.0, wrist_p), tint)
+	if not opts.get("miniature", false):
+		if float(m_sp.clank) > 0.05 and grab_prog < 0.15:
+			PartVfx.draw_clank_spark(ci, body_xf, wrist_p + Vector2(-72, 48), float(m_sp.clank), PI * 0.8, 2.2)
+		if grab_prog > 0.05:
+			PartVfx.draw_electric_arcs(ci, body_xf, wrist_p + Vector2(-95, -20), wrist_p + Vector2(-20, 85), t_sec, 0.25, Color("ffd875"), 1.25, 2.1)
+		# 远肩泵管 & 胸腔锅炉常驻高压蒸汽 + 熔炉热浪环 + 沸血雾；断管/断心处剧烈漏汽冒火
+		if not pump_broken:
+			var pw := float(opts.get("pump_wind", 0.0))
+			PartVfx.draw_steam_vent(ci, body_xf, far_p + Vector2(-36, -65), -PI * 0.65, t_sec, 0.15, 1.15 + wind * 0.5 + pw * 0.8, 2.15)
+			var mz := matron_muzzle(opts)
+			PartVfx.draw_steam_vent(ci, body_xf, mz + Vector2(-20, -10), PI * 0.85, t_sec, 0.45, 0.95 + pw * 1.1, 1.95)
+			if pw > 0.12:
+				PartVfx.draw_embers(ci, body_xf, mz, t_sec, 0.19, 1.4, 2.1)
+		else:
+			PartVfx.draw_broken_stump_fx(ci, body_xf, MATRON_PIPE + Vector2(-24, -18), t_sec, 0.25, true, 2.25)
+		if not heart_broken:
+			var hw := float(opts.get("heart_wind", 0.0))
+			PartVfx.draw_boss_pulse_wave(ci, body_xf, "boss_aura_fire", core_p, 250.0 + hw * 95.0, t_sec, 0.2, clampf(2.3 - hw * 0.9, 1.2, 2.3), Color(1.0, 0.64, 0.30, 0.68 + hw * 0.28))
+			PartVfx.draw_steam_vent(ci, body_xf, core_p + Vector2(18, -78), -PI * 0.45, t_sec, 0.58, 1.05 + hw * 0.6, 1.95)
+			PartVfx.draw_blood_mist(ci, body_xf, core_p + Vector2(-10, -25), t_sec, 0.41, 0.95 + hw * 0.7, 1.85, Color("ff5842"))
+			PartVfx.draw_embers(ci, body_xf, core_p + Vector2(0, 10), t_sec, 0.33, 1.05 + hw * 0.8, 1.85)
+		else:
+			PartVfx.draw_broken_stump_fx(ci, body_xf, core_p, t_sec, 0.48, true, 2.25)
 
 	# 肩环嫁接接口 + 融合后的猎犬兽颚
 	_draw_part(ci, "hound/graft_ring.png", HOUND_PIVOTS.graft_ring, body_xf * Transform2D(0.16, Vector2(0.72, 0.72), 0.0, socket_p), tint)
 	if grab_prog > 0.02:
 		_draw_soft_glow(ci, socket_p, 165.0, Color(1.0, 0.82, 0.42, 0.35 + 0.3 * sin(t_sec * 10.0)), body_xf)
 	if fused and not shoulder_broken:
+		var fj_sp := PartVfx.snap_pulse(t_sec, 2.6, 0.22, false)
 		var jaw_xf := body_xf * Transform2D(-0.78 + 0.06 * sin(t_sec * 3.0) + 0.30 * shoulder_wind, Vector2(0.70, 0.70), 0.0, socket_p + Vector2(-12, -16))
-		draw_beast_jaw(ci, jaw_xf, 0.28 + 0.58 * shoulder_wind, shoulder_wind, tint, false)
+		draw_beast_jaw(ci, jaw_xf, clampf(0.22 + 0.58 * float(fj_sp.open) + 0.58 * shoulder_wind, 0.0, 1.0), maxf(shoulder_wind, float(fj_sp.open) * 0.7), tint, false)
 		_draw_faction_piece(ci, "brass_order", "seam", body_xf * Transform2D(0.18, Vector2.ONE, 0.0, socket_p + Vector2(0, 32)), Vector2(180, 74), Vector2(0.5, 0.5), tint)
+		if not opts.get("miniature", false):
+			PartVfx.draw_embers(ci, body_xf, socket_p + Vector2(-68, -95), t_sec, 0.42, 0.95 + shoulder_wind * 0.6, 1.75)
+			if float(fj_sp.clank) > 0.05:
+				PartVfx.draw_clank_spark(ci, body_xf, socket_p + Vector2(-92, -110), float(fj_sp.clank), -2.2, 1.9)
 	elif fused and shoulder_broken:
 		_draw_part(ci, "hound/neck_stump.png", HOUND_PIVOTS.neck_stump, body_xf * Transform2D(0.0, Vector2(0.58, 0.58), 0.0, socket_p), tint)
 
@@ -1045,7 +1157,7 @@ func _spider_egg_pos(i: int, motion: Vector2) -> Vector2:
 	var j := i % 4
 	return Vector2(1056.0 + float(j) * 92.0 + float(row) * 3.0, 337.0 - float(j) * 15.0 + float(row) * 85.0) - SPIDER_ORIGIN + motion
 
-func _spider_chain(i: int, t_sec: float, motion: Vector2, wind: float, limp: float) -> Array:
+func _spider_chain(i: int, t_sec: float, motion: Vector2, wind: float, limp: float, fold:=0.0) -> Array:
 	var ls: Array = SPIDER_LEGS[i]
 	var hip := Vector2(float(ls[0]), float(ls[1])) - SPIDER_ORIGIN + motion
 	var knee_rest := Vector2(float(ls[2]), float(ls[3])) - SPIDER_ORIGIN
@@ -1055,6 +1167,8 @@ func _spider_chain(i: int, t_sec: float, motion: Vector2, wind: float, limp: flo
 	var lift := pow(sin(q / 0.17 * PI), 2.0) * 24.0 * (1.0 - wind) if q < 0.17 else 0.0
 	var knee := knee_rest + motion * 0.72 + Vector2(0.0, wind * (23.0 if (i % 2) == 1 else -11.0) + limp * 8.0)
 	var foot := foot_rest + Vector2((-1.0 if float(ls[6]) < float(ls[0]) else 1.0) * lift * 0.64, -lift)
+	foot.x=lerpf(foot.x,hip.x,fold*0.54)
+	knee.y+=fold*44
 	var a := (ankle_rest - knee_rest).length()
 	var c := (foot_rest - ankle_rest).length()
 	var ab := foot - knee
@@ -1081,11 +1195,13 @@ func draw_spider(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 	var sac_states: Array = opts.get("sac_states", [0, 0])
 	var sac_ages: Array = opts.get("sac_ages", [0.0, 0.0])
 	var tint := _tint_for(hit_f, wind)
+	var hurt:=injury(u)
+	var fold:=float(u.get("_fall",0))
 	var limp := 1.0 if broken else 0.0
 	var shake := sin(t_sec * TAU * 6.0) if (shaking and not broken) else 0.0
 	var motion := Vector2(
 		sin(t_sec * 1.37) * 4.0 + shake * 7.0 + wind * 18.0 + hit_f * 26.0,
-		sin(t_sec * 2.8) * 8.0 + shake * 12.0 - wind * 45.0 + limp * 16.0
+		sin(t_sec * 2.8) * 8.0 + shake * 12.0 - wind * 45.0 + limp * 16.0+hurt*(26+9*sin(t_sec*8))+fold*106
 	)
 	var base := Transform2D(0.0, Vector2.ONE * (0.34 * scale_by), 0.0, pos)
 
@@ -1096,7 +1212,7 @@ func draw_spider(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 
 	# 5 条远侧/后侧步足（索引 0..4）
 	for i in range(5):
-		var ch := _spider_chain(i, t_sec, motion, wind, limp)
+		var ch := _spider_chain(i, t_sec, motion, wind, limp, fold)
 		var hip: Vector2 = ch[0]
 		var knee: Vector2 = ch[1]
 		var ankle: Vector2 = ch[2]
@@ -1132,10 +1248,11 @@ func draw_spider(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 		var q := (1.0 + 0.024 * sin(3.8 * t_sec + float(i)) + 0.084 * wind + 0.034 * wind * sin(14.0 * t_sec + float(i) * 0.7)) * 0.204 * size
 		_draw_contact_shadow(ci, ep + Vector2(0.0, -8.0), 74.0, 62.0, Color(0.10, 0.02, 0.0, 0.76), base)
 		if st == 0:
-			var full_s := q * (1.0 - 0.09 * limp)
+			var ripple:=heartbeat(t_sec*1.08-0.13*float(i%4)-row*0.48)
+			var full_s := q * (1.0 - 0.09 * limp + ripple*(0.13+0.12*wind))
 			_draw_part(ci, "spider/full.png", SPIDER_PIVOTS.full, base * Transform2D(0.06 * sin(float(i) + t_sec), Vector2(full_s, full_s * 1.05), 0.0, ep), tint)
 			var f := (0.101 + 0.008 * sin(t_sec * 2.7 + float(i))) * size
-			var mv := wind * 5.0 * sin(16.0 * t_sec + float(i))
+			var mv := (4.0+wind*7.0+ripple*4.0)*sin(10.0*t_sec+float(i))
 			var b_key := "strideA" if sin(9.0 * t_sec + float(i) * 2.0) > 0.0 else "strideB"
 			_draw_part(ci, "spider/%s.png" % b_key, SPIDER_PIVOTS[b_key], base * Transform2D(-0.74 + 0.13 * sin(5.0 * t_sec + float(i)), Vector2(f * 1.25, f * 1.49), 0.0, ep + Vector2(mv, 8.0 + mv * 0.5)), Color(0.18, 0.08, 0.04, 0.30))
 			_draw_soft_glow(ci, ep + Vector2(0.0, 14.0), 56.0, Color(1.0, 0.62, 0.14, 0.32 + 0.42 * wind * (0.5 + 0.5 * cos(11.0 * t_sec + float(i)))), base)
@@ -1166,7 +1283,7 @@ func draw_spider(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 				if fv != "wild" and FACTION_REGIONS.has(fv):
 					_draw_faction_piece(ci, fv, "seam", base * Transform2D(-0.2, Vector2(2.4, 2.4), 0.0, stump_p), Vector2(78, 34), Vector2(0.5, 0.5), tint)
 				continue
-		var ch := _spider_chain(i, t_sec, motion, wind, limp)
+		var ch := _spider_chain(i, t_sec, motion, wind, limp, fold)
 		var hip: Vector2 = ch[0]
 		var knee: Vector2 = ch[1]
 		var ankle: Vector2 = ch[2]
@@ -1183,8 +1300,19 @@ func draw_spider(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 				var pq := fposmod(t_sec * 2.7, 1.0)
 				_draw_soft_glow(ci, hip.lerp(knee, pq), 30.0, Color(1.0, 0.84, 0.32, wind * 0.90), base)
 
-	# 特性叠件（棘壳 / 断足再生肉芽）
-	var trait_p := (Vector2(863.0, 416.0) - SPIDER_ORIGIN + motion) if broken else (body_pos + Vector2(0.0, -140.0))
+	# 特性叠件（棘壳 / 断足再生肉芽）+ 双关节液压蒸汽/震囊热浪沸雾/断足短路火星
+	var sp_stump := Vector2(863.0, 416.0) - SPIDER_ORIGIN + motion
+	if broken:
+		PartVfx.draw_broken_stump_fx(ci, base, sp_stump, t_sec, 0.22, true, 2.25)
+	else:
+		PartVfx.draw_steam_vent(ci, base, body_pos + Vector2(-120.0, -140.0), -PI * 0.62, t_sec, 0.18, 0.92 + wind * 0.6, 2.0)
+		PartVfx.draw_steam_vent(ci, base, body_pos + Vector2(180.0, -110.0), -PI * 0.35, t_sec, 0.65, 0.85 + wind * 0.6, 1.85)
+		PartVfx.draw_embers(ci, base, body_pos + Vector2(60.0, 95.0), t_sec, 0.52, 0.95 + wind * 0.7, 1.9)
+		if shaking or wind > 0.2:
+			PartVfx.draw_boss_pulse_wave(ci, base, "boss_aura_fire", body_pos + Vector2(30.0, 65.0), 340.0, t_sec, 0.12, 1.5, Color(1.0, 0.68, 0.24, 0.75))
+			PartVfx.draw_blood_mist(ci, base, body_pos + Vector2(40.0, 95.0), t_sec, 0.28, 1.15, 2.0, Color("ff7832"))
+			PartVfx.draw_electric_arcs(ci, base, sp_stump + Vector2(-80, -40), sp_stump + Vector2(110, 60), t_sec, 0.35, Color("ffc857"), 1.15, 2.1)
+	var trait_p := sp_stump if broken else (body_pos + Vector2(0.0, -140.0))
 	_draw_trait_overlay(ci, traits, base, trait_p, Vector2(0.62, 0.62), broken, t_sec)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -1347,7 +1475,7 @@ func draw_split_reef(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale
 	var grafted := bool(limb.get("grafted", false))
 	var broken := bool(limb.get("broken", false)) or int(u.get("shell", 1)) <= 0
 	var traits: Dictionary = u.get("traits", {})
-	var wave := sin(t_sec * 3.6 + pos.x * 0.04)
+	var wave := lerpf(sin(t_sec * 3.6 + pos.x * 0.04),sin(t_sec*8.2+pos.x*0.02)*1.5,injury(u)*0.78)
 	var b_sc: float = [0.84, 0.88, 0.86, 0.82][sp]
 	var sx := scale_by * b_sc * (1.0 + 0.025 * wave + wind * 0.09 - hit_f * 0.10)
 	var sy := scale_by * b_sc * (1.0 - 0.024 * wave - wind * 0.08 + hit_f * 0.09)
@@ -1385,8 +1513,13 @@ func draw_split_reef(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale
 			var l_sc: float = [0.56, 0.78, 0.62, 0.56][sp]
 			var l_rot: float = [-0.18 + wave * 0.12 - wind * 0.28, wave * 0.03, wave * 0.05, -wave * 0.06][sp]
 			var pulse := 1.0 + 0.05 * sin(t_sec * 5.0 + float(sp)) if sp in [2, 3] else 1.0
-			ci.draw_set_transform_matrix(sock_xf * Transform2D(l_rot, Vector2.ONE * (b_sc * l_sc * pulse), 0.0, Vector2.ZERO))
+			var m_sp := PartVfx.snap_pulse(t_sec, 2.6, pos.x * 0.013 + float(sp) * 0.2, false) if sp == 0 else {"open": 0.0, "clank": 0.0}
+			ci.draw_set_transform_matrix(sock_xf * Transform2D(l_rot - 0.18 * float(m_sp.open), Vector2.ONE * (b_sc * l_sc * pulse), 0.0, Vector2.ZERO))
 			ci.draw_texture_rect_region(t_sheet, Rect2(-lr.size * 0.5, lr.size), lr, tint)
+			if sp == 0 and float(m_sp.clank) > 0.05:
+				PartVfx.draw_clank_spark(ci, base, sock_p + Vector2(-42, -16), float(m_sp.clank), PI, 0.78)
+			elif sp in [2, 3]:
+				PartVfx.draw_spores(ci, base, sock_p + Vector2(0, -18), t_sec, pos.x * 0.015 + float(sp) * 0.3, Color("76f5a4"), 0.96 + wind * 0.5, 0.92)
 		if (fv != "wild" or grafted) and FACTION_REGIONS.has(fv):
 			_draw_faction_piece(ci, fv, "seam", base * Transform2D(rot, Vector2.ONE, 0.0, spec.seam_local), Vector2(72, 32), Vector2(0.5, 0.5), tint)
 	else:
@@ -1395,6 +1528,7 @@ func draw_split_reef(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale
 		var st_sc := 0.22 if st_path == "sentinel/arm_stump.png" else 0.11
 		_draw_soft_glow(ci, sock_p, 38.0, Color(0.95, 0.26, 0.22, 0.55 + 0.2 * wave), base)
 		_draw_part(ci, st_path, st_piv, sock_xf * Transform2D(0.0, Vector2.ONE * st_sc, 0.0, Vector2.ZERO), tint)
+		PartVfx.draw_broken_stump_fx(ci, base, sock_p, t_sec, pos.x * 0.019 + float(sp) * 0.2, sp == 1, 0.86)
 
 	var trait_p: Vector2 = sock_p if broken else Vector2(0.0, -48.0)
 	_draw_trait_overlay(ci, traits, base, trait_p, Vector2(0.16, 0.16), broken, t_sec)
@@ -1404,6 +1538,65 @@ func _draw_atlas_organ(ci: CanvasItem, sheet: Texture2D, rig: Dictionary, joint:
 	var region: Rect2 = rig.organ
 	ci.draw_set_transform_matrix(joint * Transform2D(angle, stretch * float(rig.size), 0.0, Vector2.ZERO))
 	ci.draw_texture_rect_region(sheet, Rect2(region.position - Vector2(rig.pivot), region.size), region, tint)
+
+const DEPTH_DIR := "res://art/chamber/depth/"
+const CREATOR_LAYERS := ["layer_0_back_hoses","layer_1_veins","layer_2_skirt","layer_3_torso_arm","layer_4_head_crown"]
+const CHAMBER_LAYERS := ["bg_0_far","bg_1_mid_heart","bg_2_front_pillars"]
+const GRID_X := 12
+const GRID_Y := 20
+var _creator_uv := PackedVector2Array()
+var _creator_indices := PackedInt32Array()
+
+func _creator_depth(ci:CanvasItem,body:Transform2D,t:float,tint:Color,wind:float,charge:float,broken:bool,opening:float)->bool:
+	var pieces:Array[Texture2D]=[]
+	for key in CREATOR_LAYERS:
+		var img:=tex(DEPTH_DIR+key+".png")
+		if not img or img.get_size()!=Vector2(1024,1536):return false
+		pieces.append(img)
+	if _creator_uv.is_empty():
+		for y in GRID_Y+1:
+			for x in GRID_X+1:
+				var i:=_creator_uv.size()
+				_creator_uv.append(Vector2(float(x)/GRID_X,float(y)/GRID_Y))
+				if x<GRID_X and y<GRID_Y:
+					var j:=i+GRID_X+1
+					_creator_indices.append_array(PackedInt32Array([i,i+1,j,j,i+1,j+1]))
+	ci.draw_set_transform_matrix(body)
+	var turn:=sin(t*1.16)*0.55-wind*0.85
+	var heat:=0.0 if broken else 0.19+0.14*heartbeat(t*1.05)+0.45*charge+0.24*opening
+	var pts:=PackedVector2Array()
+	var colors:=PackedColorArray()
+	pts.resize(_creator_uv.size())
+	colors.resize(pts.size())
+	for layer in pieces.size():
+		for i in pts.size():
+			var uv:=_creator_uv[i]
+			var p:=uv*Vector2(1024,1536)-CREATOR_PIVOT
+			var hem:=smoothstep(0.48,1.0,uv.y)
+			match layer:
+				0:
+					p.x+=hem*18.0*sin(t*1.65-uv.y*5.0)-turn*8.0
+				1:
+					p.x+=hem*(28.0*sin(t*2.5-uv.y*10.0+uv.x*4.0)-turn*18.0)
+				2:
+					p.x+=hem*(17.0*sin(t*2.0-uv.y*6.0)+turn*14.0)
+					p.y+=hem*7.0*cos(t*2.0+uv.x*5.0)
+				3:
+					# Keep shoulder, chest and palm rigid during swaps.
+					p.x+=(uv.x-0.5)*16.0*sin(t*2.3)*smoothstep(0.36,0.43,uv.y)*(1.0-smoothstep(0.44,0.53,uv.y))
+				4:
+					var crown:=1.0-smoothstep(0.0,0.24,uv.y)
+					p.x+=turn*25.0*crown
+					p.y+=crown*5.0*sin(t*2.3-0.4)
+			pts[i]=p
+			var light:=heat*exp(-p.distance_squared_to(CREATOR_CHEST)/60000.0)
+			var glint:=0.0
+			if layer>=2:
+				var band:=uv.x+uv.y*0.46-0.68-0.88*sin(t*0.93)-wind*0.28
+				glint=0.16*exp(-band*band*95.0)
+			colors[i]=tint*Color(1.0+light+glint,1.0+light*0.56+glint*0.86,1.0+light*0.12+glint*0.5)
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(),_creator_indices,pts,colors,_creator_uv,PackedInt32Array(),PackedFloat32Array(),pieces[layer].get_rid())
+	return true
 
 static func creator_transform(feet:Vector2, sc:float, t:float, pose:Dictionary)->Transform2D:
 	var lean := 0.034 * float(pose.get("hit",0)) - 0.045 * float(pose.get("arm_wind",0))
@@ -1435,14 +1628,33 @@ func draw_creator(ci:CanvasItem,feet:Vector2,sc:float,t:float,pose:Dictionary={}
 	var heart_broken := bool(pose.get("heart_broken",false))
 	if not miniature:
 		_draw_contact_shadow(ci,Vector2.ZERO,429,44,Color(0.02,0.01,0.05,0.58),Transform2D(0,Vector2.ONE*sc,0,feet))
-	# 头冠随阶段展开，第三阶段的外环独立反转。
+	# 头冠随阶段展开，第三阶段的外环独立反转 + 神圣审判大阵演化
+	var crown_local := Vector2(479, 259) - CREATOR_PIVOT
+	if not miniature:
+		PartVfx.draw_boss_seal(ci, body, "boss_sacred_seal", crown_local, 330.0 + float(phase) * 58.0, t * 0.18, Color(1.0, 0.92, 0.68, 0.58 + float(phase) * 0.10))
+		if phase >= 2:
+			PartVfx.draw_boss_seal(ci, body, "boss_sacred_seal", crown_local, 460.0 + opening * 120.0, -t * 0.26, Color(1.0, 0.84, 0.52, 0.42 + opening * 0.28))
 	_draw_atlas_organ(ci,ornaments,ANGEL_HALO,halo,t*.13,Vector2.ONE*(4.65+phase*.55),Color("eac787"))
 	if phase>=2 and not miniature:
 		_draw_atlas_organ(ci,ornaments,ANGEL_HALO,halo,-t*.32,Vector2.ONE*(4.15+3.65*opening),Color("ffcc88b0"))
-	_draw_part(ci,CREATOR_BODY,CREATOR_PIVOT,body,tint)
+	if miniature or not _creator_depth(ci,body,t,tint,arm_wind,heart_wind,heart_broken,opening):
+		_draw_part(ci,CREATOR_BODY,CREATOR_PIVOT,body,tint)
 	if not arm_broken:
-		var arm:Dictionary=CREATOR_ARMS[pose.get("kind","mech")]
-		_draw_atlas_organ(ci,sheet,arm,body*creator_arm_xf(t,pose),0,Vector2.ONE,tint*Color(1.0+arm_wind*.5,1.0+arm_wind*.24,1.0))
+		var kind_s := str(pose.get("kind","mech"))
+		var arm:Dictionary=CREATOR_ARMS[kind_s]
+		var arm_xf_l := creator_arm_xf(t,pose)
+		_draw_atlas_organ(ci,sheet,arm,body*arm_xf_l,0,Vector2.ONE,tint*Color(1.0+arm_wind*.5,1.0+arm_wind*.24,1.0))
+		if not miniature:
+			var arm_tip := arm_xf_l * Vector2(-285, 290)
+			if kind_s == "mech":
+				PartVfx.draw_steam_vent(ci, body, arm_tip + Vector2(60, -90), -PI * 0.65, t, 0.22, 1.1 + arm_wind * 0.8, 2.3)
+				PartVfx.draw_electric_arcs(ci, body, arm_xf_l * Vector2(-80, 90), arm_tip, t, 0.31, Color("ffd678"), 1.05 + arm_wind * 0.9, 2.2)
+			elif kind_s == "bio":
+				PartVfx.draw_blood_mist(ci, body, arm_tip, t, 0.25, 1.05 + arm_wind * 0.8, 2.2, Color("ff5c72"))
+				PartVfx.draw_spores(ci, body, arm_tip + Vector2(-40, -30), t, 0.51, Color("76f5a4"), 0.95, 2.0)
+			else:
+				PartVfx.draw_sacred_motes(ci, body, arm_tip, t, 0.18, 1.15 + arm_wind * 0.8, 2.4)
+				PartVfx.draw_electric_arcs(ci, body, arm_xf_l * Vector2(-70, 80), arm_tip, t, 0.44, Color("fff0a8"), 1.1 + arm_wind * 0.9, 2.2)
 	if phase>=2:
 		_draw_atlas_organ(ci,ornaments,ANGEL_STUMP,body.translated_local(CREATOR_PALM),0.15,Vector2(1.28,1.04),tint)
 	if opening>0:
@@ -1450,9 +1662,17 @@ func draw_creator(ci:CanvasItem,feet:Vector2,sc:float,t:float,pose:Dictionary={}
 			var hinge := chest.translated_local(Vector2(sign_x*84,60))
 			_draw_atlas_organ(ci,ornaments,ANGEL_WING,hinge,sign_x*(1.52-opening*1.56),Vector2(sign_x,1)*opening*1.48,tint)
 	if not heart_broken:
-		var pulse := pow(maxf(0.0,sin(t*6.6)),4.0)
-		var size := 1.0 + .08*pulse + .24*heart_wind + .32*opening
+		var pulse:=lerpf(heartbeat(t*1.05),heartbeat(t*1.85),float(pose.get("injury",0)))
+		var size := 1.0 + .15*pulse + .24*heart_wind + .32*opening
 		_draw_atlas_organ(ci,sheet,CREATOR_HEART,chest,0,Vector2.ONE*size,tint*Color(1.0+heart_wind*.4,1.0+heart_wind*.27,1.0))
+		if not miniature:
+			PartVfx.draw_boss_pulse_wave(ci, body, "boss_sacred_seal", CREATOR_CHEST, 230.0 + heart_wind * 90.0 + opening * 75.0, t, 0.12, clampf(2.4 - heart_wind * 0.9, 1.2, 2.4), Color(1.0, 0.90, 0.62, 0.42 + heart_wind * 0.24))
+	if not miniature:
+		PartVfx.draw_sacred_motes(ci, body, crown_local, t, 0.2, 1.15 + opening * 0.6, 2.3)
+		if arm_broken:
+			PartVfx.draw_broken_stump_fx(ci, body, CREATOR_SHOULDER, t, 0.4, true, 2.2)
+		if heart_broken:
+			PartVfx.draw_broken_stump_fx(ci, body, CREATOR_CHEST, t, 0.7, true, 2.2)
 	var side := int(pose.get("side",-1))
 	if side in [4,5] and not pose.get("locked",false):
 		ci.draw_set_transform_matrix(body)
@@ -1481,11 +1701,13 @@ func draw_fission_angel(ci: CanvasItem, u: Dictionary, pos: Vector2, sc: float, 
 	var joint := body.translated_local(ANGEL_HINGE)
 	var halo := body.translated_local(Vector2(-6,-61))
 	var flare := smoothstep(0.0,0.9,wind) if native else 0.0
-	var angle := 0.76 + 0.09 * sin(t * 4.6 + pos.x * 0.02) - 0.48 * flare
+	var angle := 0.76 + 0.09 * sin(t * 4.6 + pos.x * 0.02) - 0.48 * flare + 0.21*injury(u) + 0.48*float(u.get("_fall",0))
 	var wing_tint := tint * Color(1.0 + flare * 0.42,1.0 + flare * 0.27,1.0)
 	if not miniature:
 		var base := Transform2D(0.0, Vector2.ONE * sc, 0, pos)
 		_draw_contact_shadow(ci,Vector2(0,111),74,11,Color(0.01,0.015,0.05,0.53),base)
+		if not broken:
+			PartVfx.draw_boss_seal(ci, body, "boss_sacred_seal", Vector2(-6, -54), 56.0 + flare * 24.0, t * 0.42, Color(1.0, 0.92, 0.68, 0.56 + flare * 0.32))
 	_draw_atlas_organ(ci,sheet,ANGEL_HALO,halo,t * 0.24 + flare * 0.6,Vector2.ONE * (1.0 + 0.12 * flare),wing_tint)
 	if native:
 		_draw_atlas_organ(ci,sheet,ANGEL_WING,body.translated_local(Vector2(-1,-32)),-angle,Vector2(-0.82,0.86),wing_tint.darkened(0.20))
@@ -1503,6 +1725,12 @@ func draw_fission_angel(ci: CanvasItem, u: Dictionary, pos: Vector2, sc: float, 
 	else:
 		_draw_atlas_organ(ci,sheet,ANGEL_WING,joint,angle,Vector2.ONE,wing_tint)
 	if not miniature:
+		if broken:
+			PartVfx.draw_broken_stump_fx(ci, body, ANGEL_HINGE, t, pos.x * 0.015, true, 0.85)
+		else:
+			PartVfx.draw_sacred_motes(ci, body, Vector2(-6, -54), t, pos.x * 0.013, 1.05 + wind * 0.6, 0.92)
+			if flare > 0.08:
+				PartVfx.draw_electric_arcs(ci, body, Vector2(-38, -28), Vector2(46, -16), t, pos.x * 0.019, Color("ffe894"), 1.0 + flare, 0.85)
 		_draw_trait_overlay(ci,u.get("traits",{}),body,ANGEL_HINGE if broken else Vector2(1,6),Vector2(0.13,0.13),broken,t)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -1519,7 +1747,7 @@ func draw_bell_chassis(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, sca
 	var grafted := bool(limb.get("grafted", false))
 	var broken := bool(limb.get("broken", int(u.get("shell", 1)) <= 0))
 	var traits: Dictionary = u.get("traits", {})
-	var wave := sin(t_sec * 3.5 + pos.x * 0.035)
+	var wave := lerpf(sin(t_sec * 3.5 + pos.x * 0.035),sin(t_sec*8.2+pos.x*0.02)*1.5,injury(u)*0.78)
 	var rig: Dictionary = BELL_RIGS[sp]
 	var sx := scale_by * (1.0 + 0.024 * wave + wind * 0.09 - hit_f * 0.10)
 	var sy := scale_by * (1.0 - 0.022 * wave - wind * 0.08 + hit_f * 0.09)
@@ -1559,6 +1787,7 @@ func draw_bell_chassis(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, sca
 		var st_sc: float = [0.14, 0.12, 0.052, 0.056][sp]
 		_draw_soft_glow(ci, sock_p, 19.0, Color(0.95, 0.24, 0.20, 0.18 + 0.08 * wave), base)
 		_draw_part(ci, st_path, st_piv, sock_xf * Transform2D(-0.48 if sp == 2 else 0.0, Vector2.ONE * st_sc, 0.0, Vector2.ZERO), tint)
+		PartVfx.draw_broken_stump_fx(ci, base, sock_p, t_sec, pos.x * 0.017 + float(sp) * 0.2, true, 0.88)
 	elif grafted:
 		var graft_xf := sock_xf
 		if sp == 2:
@@ -1570,11 +1799,26 @@ func draw_bell_chassis(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, sca
 		if _draw_graft_organ(ci, limb_part, graft_xf, tint) and FACTION_REGIONS.has(fv):
 			_draw_faction_piece(ci, fv, "seam", graft_xf, Vector2(78, 34), Vector2(0.5, 0.5), tint)
 	else:
+		var b_rev := PartVfx.rev_pulse(t_sec, 2.8, pos.x * 0.015 + float(sp) * 0.25)
 		match sp:
-			0: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, wave * 0.04 - wind * 0.16, Vector2.ONE, tint)
-			1: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, wind * 0.12, Vector2(1.0 + wind * 0.16, 1.0), tint)
-			2: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, flap, Vector2(1.0, 0.76), tint)
-			3: _draw_atlas_organ(ci, t_sheet, rig, sock_xf, wave * 0.05, Vector2.ONE * (1.0 + 0.04 * wave + 0.10 * wind), tint)
+			0:
+				_draw_atlas_organ(ci, t_sheet, rig, sock_xf.translated_local(b_rev.jitter * 2.2), wave * 0.04 - wind * 0.16 + float(b_rev.rev) * 0.14 * sin(t_sec * 36.0), Vector2.ONE, tint)
+				PartVfx.draw_steam_vent(ci, base, sock_p + Vector2(14, -46), -PI * 0.48, t_sec, pos.x * 0.013, 0.95 + wind * 0.5, 0.88)
+				if float(b_rev.rev) > 0.1:
+					PartVfx.draw_clank_spark(ci, base, sock_p + Vector2(-28, 12), float(b_rev.rev) * 0.82, PI, 0.78)
+			1:
+				_draw_atlas_organ(ci, t_sheet, rig, sock_xf.translated_local(b_rev.jitter * 2.6), wind * 0.12, Vector2(1.0 + wind * 0.16 + float(b_rev.surge) * 0.08, 1.0), tint)
+				PartVfx.draw_steam_vent(ci, base, sock_p + Vector2(22, -48), -PI * 0.42, t_sec, pos.x * 0.017 + 0.3, 1.05 + wind * 0.5, 0.92)
+				PartVfx.draw_embers(ci, base, sock_p + Vector2(-24, 0), t_sec, pos.x * 0.017, 0.85, 0.82)
+			2:
+				_draw_atlas_organ(ci, t_sheet, rig, sock_xf, flap, Vector2(1.0, 0.76), tint)
+				PartVfx.draw_spores(ci, base, sock_p + Vector2(12, -16), t_sec, pos.x * 0.015, Color("c4d498"), 0.88 + wind * 0.6, 0.86)
+				if wind > 0.12:
+					PartVfx.draw_embers(ci, base, sock_p + Vector2(-18, -8), t_sec, pos.x * 0.019, 0.95 + wind * 0.8, 0.82)
+			3:
+				_draw_atlas_organ(ci, t_sheet, rig, sock_xf.translated_local(b_rev.jitter * 1.8), wave * 0.05, Vector2.ONE * (1.0 + 0.04 * wave + 0.10 * wind), tint)
+				PartVfx.draw_boss_pulse_wave(ci, base, "boss_bell_wave", sock_p + Vector2(0, -10), 84.0 + wind * 36.0, t_sec, pos.x * 0.017, 2.4, Color(1.0, 0.88, 0.54, 0.62 + wind * 0.25))
+				PartVfx.draw_steam_vent(ci, base, sock_p + Vector2(0, -32), -PI * 0.5, t_sec, pos.x * 0.019 + 0.5, 0.85 + wind * 0.5, 0.78)
 
 	var trait_p: Vector2 = sock_p if broken else Vector2(0.0, -54.0)
 	_draw_trait_overlay(ci, traits, base, trait_p, Vector2(0.18, 0.18), broken, t_sec)
@@ -1593,7 +1837,7 @@ func draw_spire(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale_by: 
 	var grafted := bool(limb.get("grafted", false))
 	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
 	var decorated := not miniature and FACTION_REGIONS.has(fv)
-	var wave := sin(t * (2.6 + sp * 0.35) + pos.x * 0.02)
+	var wave := lerpf(sin(t * (2.6 + sp * 0.35) + pos.x * 0.02),sin(t*8.2+pos.x*0.02)*1.5,injury(u)*0.78)
 	var tint := _tint_for(hit, wind).darkened(0.14 if broken else 0.0)
 	var base := Transform2D(0.0, Vector2.ONE * scale_by, 0.0, pos)
 	if not miniature:
@@ -1627,6 +1871,17 @@ func draw_spire(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale_by: 
 				_draw_atlas_organ(ci, sheet, rig, joint, -0.16 + 0.07 * wave - 0.55 * wind, Vector2.ONE, tint)
 			3: _draw_atlas_organ(ci, sheet, rig, joint, 0.055 * wave, Vector2.ONE * (1 + 0.06 * wave + 0.25 * wind), tint)
 	if not miniature:
+		if broken:
+			PartVfx.draw_broken_stump_fx(ci, body, Vector2(spec.stump_local), t, pos.x * 0.017 + float(sp) * 0.2, sp == 2, 0.85)
+		else:
+			var sp_p: Vector2 = Vector2(spec.stump_local)
+			match sp:
+				0: PartVfx.draw_frost_mist(ci, body, sp_p + Vector2(-12, 10), t, pos.x * 0.013, 1.05 + wind * 0.5, 0.96)
+				1:
+					PartVfx.draw_electric_arcs(ci, body, sp_p + Vector2(-46, -12), sp_p + Vector2(36, 42), t, pos.x * 0.015, Color("6ef8ff"), 1.15 + wind * 0.9, 0.95)
+					PartVfx.draw_electric_arcs(ci, body, sp_p + Vector2(-28, 36), sp_p + Vector2(44, -8), t, pos.x * 0.015 + 0.45, Color("90f8ff"), 0.95 + wind * 0.8, 0.85)
+				2: PartVfx.draw_sacred_motes(ci, body, sp_p + Vector2(0, -28), t, pos.x * 0.017, 1.05 + wind * 0.5, 0.95)
+				3: PartVfx.draw_spores(ci, body, sp_p + Vector2(0, -14), t, pos.x * 0.019, Color("76f5a4"), 1.05 + wind * 0.5, 0.95)
 		_draw_trait_overlay(ci, u.get("traits",{}), body, spec.stump_local if broken else Vector2(24,-38), Vector2(0.15,0.15), broken, t)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -1674,6 +1929,31 @@ func draw_priest(ci: CanvasItem, feet: Vector2, sc: float, t: float, opts: Dicti
 			var center := Vector2(0,-30 if i == 0 else 0)
 			for side in [0.0, PI]:
 				ci.draw_arc(center, 103 if i == 0 else 72, side-0.31, side+0.31, 14, Color("ffe5a4"), 3.0, true)
+	if not opts.get("miniature", false):
+		var p_growth := float(opts.get("bud", 0.0))
+		if broken == 4:
+			PartVfx.draw_broken_stump_fx(ci, xf, PRIEST_JOINTS[0], t, 0.2, false, 1.05)
+			if p_growth > 0.05:
+				if opts.get("sealed", false):
+					PartVfx.draw_embers(ci, xf, PRIEST_JOINTS[0], t, 0.3, 1.15, 1.0)
+				else:
+					PartVfx.draw_spores(ci, xf, PRIEST_JOINTS[0], t, 0.3, Color("9c7cff"), 1.0 + p_growth * 0.6, 1.05)
+		else:
+			var eye_c := wind if kind == "priest_eyes" else 0.0
+			PartVfx.draw_boss_seal(ci, xf, "boss_eye_halo", PRIEST_JOINTS[0] + Vector2(0, -34), 116.0 + eye_c * 32.0, t * (0.22 + eye_c * 0.6), Color(0.86, 0.96, 1.0, 0.72 + eye_c * 0.26))
+			PartVfx.draw_sacred_motes(ci, xf, PRIEST_JOINTS[0] + Vector2(0, -34), t, 0.15, 1.1 + eye_c * 0.8, 1.08)
+			if eye_c > 0.12:
+				PartVfx.draw_electric_arcs(ci, xf, PRIEST_JOINTS[0] + Vector2(-58, -46), PRIEST_JOINTS[0] + Vector2(58, -18), t, 0.28, Color("ffe594"), 1.1 + eye_c, 1.05)
+		if broken == 5:
+			PartVfx.draw_broken_stump_fx(ci, xf, PRIEST_JOINTS[1], t, 0.55, false, 1.05)
+			if p_growth > 0.05:
+				if opts.get("sealed", false):
+					PartVfx.draw_embers(ci, xf, PRIEST_JOINTS[1], t, 0.6, 1.15, 1.0)
+				else:
+					PartVfx.draw_spores(ci, xf, PRIEST_JOINTS[1], t, 0.6, Color("6cf2d8"), 1.05 + p_growth * 0.6, 1.05)
+		else:
+			var lung_c := wind if kind == "priest_lung" else 0.0
+			PartVfx.draw_spores(ci, xf, PRIEST_JOINTS[1] + Vector2(-10, -12), t, 0.42, Color("6cf2d8"), 1.15 + lung_c * 0.9, 1.12 + lung_c * 0.2)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # 第五层心室 3 种专属敌人（黄金齿轮卫 / 圣骸拟态体 / 律法执行官）
@@ -1688,7 +1968,7 @@ func draw_chamber_court(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, sc
 	var fv := str(limb.get("faction_variant", u.get("faction_variant", "wild")))
 	var broken := bool(limb.get("broken", false)) or int(u.get("shell", 1)) <= 0
 	var grafted := bool(limb.get("grafted", false))
-	var wave := sin(t * 2.7 + pos.x * 0.03)
+	var wave := lerpf(sin(t * 2.7 + pos.x * 0.03),sin(t*8.2+pos.x*0.02)*1.5,injury(u)*0.78)
 	var tint := _tint_for(hit, wind)
 	var bob := (4.0 if sp != 3 else 7.5) * wave
 	var base := Transform2D(0, Vector2.ONE * scale_by, 0, pos + Vector2(0, bob))
@@ -1697,6 +1977,8 @@ func draw_chamber_court(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, sc
 	var body := base * Transform2D(hit * 0.10 - wind * 0.06 + 0.014 * wave, Vector2(1.0 + 0.012 * wave, 1.0 - 0.012 * wave), 0, Vector2.ZERO)
 	if not miniature and fv != "wild" and FACTION_REGIONS.has(fv):
 		_draw_faction_piece(ci, fv, "crest", body * Transform2D(0.0, Vector2.ONE, 0.0, spec.crest_local), Vector2(118, 96), Vector2(0.5, 0.85), tint)
+	if not miniature and sp == 3 and not broken:
+		PartVfx.draw_boss_seal(ci, body, "boss_sacred_seal", Vector2(spec.stump_local), 66.0 + wind * 24.0, -t * 0.45, Color(1.0, 0.90, 0.56, 0.68 + wind * 0.24))
 	ci.draw_set_transform_matrix(body.scaled_local(Vector2.ONE * float(rig.scale)))
 	var bsrc: Rect2 = rig.body
 	ci.draw_texture_rect_region(sheet, Rect2(bsrc.position - Vector2(rig.center), bsrc.size), bsrc, tint)
@@ -1714,6 +1996,17 @@ func draw_chamber_court(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, sc
 		if sp == 3 and wind > 0.05 and not miniature:
 			_draw_soft_glow(ci, Vector2(spec.stump_local), 62.0 * wind, Color(1.0, 0.84, 0.42, 0.42 * wind), body)
 	if not miniature:
+		if broken:
+			PartVfx.draw_broken_stump_fx(ci, body, Vector2(spec.stump_local), t, pos.x * 0.013 + float(sp) * 0.2, true, 0.88)
+		else:
+			var jp := Vector2(spec.stump_local)
+			PartVfx.draw_sacred_motes(ci, body, jp + Vector2(0, -24), t, pos.x * 0.015 + float(sp) * 0.3, 1.0 + wind * 0.5, 0.92)
+			if sp == 1:
+				PartVfx.draw_electric_arcs(ci, body, jp + Vector2(-38, -14), jp + Vector2(30, 24), t, pos.x * 0.019, Color("ffd97a"), 0.95 + wind * 0.8, 0.86)
+				PartVfx.draw_clank_spark(ci, body, jp + Vector2(-28, -20), 0.45 + 0.45 * absf(sin(t * 4.5 + pos.x * 0.01)), -2.2, 0.72)
+			elif sp == 2:
+				PartVfx.draw_electric_arcs(ci, body, jp + Vector2(-42, -16), jp + Vector2(28, 22), t, pos.x * 0.017, Color("c48aff"), 1.0 + wind * 0.8, 0.88)
+				PartVfx.draw_blood_mist(ci, body, jp + Vector2(-10, 6), t, pos.x * 0.013, 0.82 + wind * 0.5, 0.78, Color("d46eff"))
 		_draw_trait_overlay(ci, u.get("traits", {}), body, Vector2(spec.stump_local) if broken else Vector2(18, -42), Vector2(0.16, 0.16), broken, t)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -1739,6 +2032,8 @@ func draw_endless_sovereign(ci: CanvasItem, feet: Vector2, sc: float, t: float, 
 	var base := Transform2D(0, Vector2.ONE * sc, 0, feet + Vector2(0, -10.0 * wave))
 	if not miniature:
 		_draw_contact_shadow(ci, Vector2(0, 12), 210, 22, Color(0.03, 0.01, 0.08, 0.65), Transform2D(0, Vector2.ONE * sc, 0, feet))
+		PartVfx.draw_boss_seal(ci, Transform2D(0, Vector2.ONE * sc, 0, feet), "boss_abyss_vortex", Vector2(0, 8), 240.0, t * 0.42, Color(echo_col.r * 0.5 + 0.5, echo_col.g * 0.5 + 0.5, echo_col.b * 0.5 + 0.5, 0.62 + wind * 0.3), 0.22)
+		PartVfx.draw_boss_seal(ci, base, "boss_abyss_vortex", Vector2(-12, -310), 215.0 + wind * 45.0, -t * 0.34, Color(echo_col.r * 0.55 + 0.45, echo_col.g * 0.55 + 0.45, echo_col.b * 0.55 + 0.45, 0.68 + wind * 0.28))
 		_draw_soft_glow(ci, Vector2(0, -290), 210 + 24 * wave, Color(echo_col, 0.14 + 0.16 * wind), base)
 	var xf := base * Transform2D(hit * 0.06 - wind * 0.04, Vector2(1.0, 1.0 + 0.01 * wave), 0, Vector2.ZERO)
 	var tint := _tint_for(hit, wind)
@@ -1770,6 +2065,15 @@ func draw_endless_sovereign(ci: CanvasItem, feet: Vector2, sc: float, t: float, 
 			ci.draw_set_transform_matrix(arm_j)
 			for a in [0.0, PI]:
 				ci.draw_arc(Vector2(-150, 0), 96, a - 0.32, a + 0.32, 14, Color("ffe5a4"), 3.2, true)
+	if not miniature:
+		if broken_core:
+			PartVfx.draw_broken_stump_fx(ci, xf, SOVEREIGN_JOINTS[1], t, 0.3, true, 1.55)
+		else:
+			PartVfx.draw_electric_arcs(ci, xf, SOVEREIGN_JOINTS[1] + Vector2(-65, -24), SOVEREIGN_JOINTS[1] + Vector2(68, 28), t, 0.22, echo_col, 1.05 + wind * 0.7, 1.4)
+		if broken_arm:
+			PartVfx.draw_broken_stump_fx(ci, xf, SOVEREIGN_JOINTS[0], t, 0.65, true, 1.55)
+		else:
+			PartVfx.draw_electric_arcs(ci, xf, SOVEREIGN_JOINTS[0] + Vector2(-180, -32), SOVEREIGN_JOINTS[0] + Vector2(-42, 46), t, 0.68, Color("ffd27d"), 0.95 + wind * 0.8, 1.35)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # 全层区/嫁接件统一飞肢解析与渲染

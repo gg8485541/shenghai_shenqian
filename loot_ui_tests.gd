@@ -132,6 +132,58 @@ func _test_old_save_fallback_and_anim():
 	var step := LootUi.step_anim(built.entries, fast_end + 0.2, null, Callable())
 	ok(int(step.landed_count) == 2 and bool(step.all_done), "推进至结束后全部物品应入袋完成")
 
+func _make_demo_items(count: int, include_purple: bool, rarity_base: String = "white") -> Array:
+	var out: Array = []
+	for i in count:
+		if include_purple and i == count - 1:
+			out.append({"kind": "organ", "part": 0, "slot": 0, "rarity": "purple", "faction": "brass_order", "amount": 1})
+		elif rarity_base == "sample":
+			out.append({"kind": "sample", "part": 9, "amount": 2})
+		elif rarity_base == "blue":
+			out.append({"kind": "organ", "part": 2, "slot": 1, "rarity": "blue", "amount": 1})
+		else:
+			out.append({"kind": "organ", "part": i % 6, "slot": i % 6, "rarity": "white", "amount": 1})
+	return out
+
+func _test_anim_pacing_and_modes():
+	# 1. 普通胜利各档位与件数均应严格落在 1.10s ~ 1.65s
+	var cases := [
+		["1件样本", _make_demo_items(1, false, "sample")],
+		["1件蓝装", _make_demo_items(1, false, "blue")],
+		["1件紫装", _make_demo_items(1, true, "white")],
+		["4件含紫", _make_demo_items(4, true, "white")],
+		["6件含紫", _make_demo_items(6, true, "white")],
+		["12件含紫", _make_demo_items(12, true, "white")],
+	]
+	for c in cases:
+		var lbl: String = str(c[0])
+		var built := LootUi.build_anim_entries(c[1], {}, LootUi.COMBAT_BAG_CENTER, true)
+		var et := float(built.end_t)
+		ok(et >= 1.10 and et <= 1.65, "%s 胜利演出时长应在 1.10~1.65s，实际 %.3fs" % [lbl, et])
+
+	# 2. 多件错峰压缩 + 紫装压轴最后入袋 + 手动加速
+	var b6 := LootUi.build_anim_entries(_make_demo_items(6, true, "white"), {}, LootUi.COMBAT_BAG_CENTER, true)
+	var e6: Array = b6.entries
+	ok(e6.size() == 6, "6件含紫应生成 6 个动画项")
+	var stagger_span := float(e6[5].delay) - float(e6[0].delay)
+	ok(stagger_span <= 0.181, "6件错峰总跨度应压缩在 0.18s 内，实际 %.3fs" % stagger_span)
+	ok(int(e6[5].q.rank) >= 3, "紫装应排在最末压轴出场")
+	var prev_end := float(e6[4].delay) + float(e6[4].pop_dur) + float(e6[4].hold_dur) + float(e6[4].fly_dur)
+	var purple_end := float(e6[5].delay) + float(e6[5].pop_dur) + float(e6[5].hold_dur) + float(e6[5].fly_dur)
+	ok(purple_end > prev_end + 0.08, "紫装压轴入袋应晚于前一件普通件")
+	var fast6 := LootUi.accelerate_anim(e6, 0.15)
+	ok(fast6 < float(b6.end_t) - 0.5, "6件含紫手动加速应大幅缩短时长")
+	var st6 := LootUi.step_anim(e6, fast6 + 0.05, null, Callable())
+	ok(int(st6.landed_count) == 6 and bool(st6.all_done), "加速推进后 6 件应全部入袋")
+
+	# 3. 战败抢救残骸应短于胜利且全部入袋
+	for cnt in [1, 6]:
+		var bd := LootUi.build_anim_entries(_make_demo_items(cnt, true, "white"), {}, LootUi.COMBAT_BAG_CENTER, false)
+		var bv := LootUi.build_anim_entries(_make_demo_items(cnt, true, "white"), {}, LootUi.COMBAT_BAG_CENTER, true)
+		ok(float(bd.end_t) < 1.05 and float(bd.end_t) < float(bv.end_t), "战败 %d 件应明显短于胜利，实际 %.3fs" % [cnt, float(bd.end_t)])
+		var sd := LootUi.step_anim(bd.entries, float(bd.end_t) + 0.05, null, Callable())
+		ok(int(sd.landed_count) == cnt and bool(sd.all_done), "战败 %d 件结束后应全部入袋" % cnt)
+
 func _test_live_reef_scene():
 	var reef = load("res://reef.tscn").instantiate()
 	root.add_child(reef)
@@ -161,6 +213,37 @@ func _test_live_reef_scene():
 	ok(reef.inspect_drawer == "build" and reef.paused and reef.drawer_auto_paused, "战斗中打开抽屉应自动暂停")
 	reef.act("drawer_close")
 	ok(reef.inspect_drawer == "" and not reef.paused, "关闭抽屉应恢复战斗")
+
+	# 实机常速 / 快进 / 战败掉落演出时长分测
+	for u in reef.d.targets:
+		u.hp = 0
+	reef.hitstop = 0.0
+	var run_anim := func(items_arr: Array, won_flag: bool, spd: float) -> float:
+		var built := LootUi.build_anim_entries(items_arr, {}, LootUi.COMBAT_BAG_CENTER, won_flag)
+		reef.page = "fight"
+		reef.trip["phase"] = "fork" if won_flag else "lost"
+		reef.inspect_drawer = ""
+		reef.paused = false
+		reef.hitstop = 0.0
+		reef.current_speed = spd
+		reef.ended = reef.time
+		reef.loot_anim = built.entries
+		reef.loot_anim_end = float(built.end_t)
+		reef.loot_anim_t = 0.0
+		reef.loot_anim_active = true
+		var wall := 0.0
+		var dt := 0.05
+		while reef.loot_anim_active and wall < 5.0:
+			reef._process(dt)
+			wall += dt
+		return wall
+	var items6 := _make_demo_items(6, true, "white")
+	var normal_wall: float = run_anim.call(items6, true, 0.6)
+	var fast_wall: float = run_anim.call(items6, true, 1.0)
+	var defeat_wall: float = run_anim.call(_make_demo_items(4, true, "white"), false, 0.6)
+	ok(normal_wall >= 1.10 and normal_wall <= 1.68, "实机常速 6 件含紫耗时应在目标区间，实际 %.2fs" % normal_wall)
+	ok(fast_wall < normal_wall - 0.25 and fast_wall <= 1.25, "实机快进应以 1.35x 显著缩短耗时，实际 %.2fs (常速 %.2fs)" % [fast_wall, normal_wall])
+	ok(defeat_wall < 1.0, "实机战败抢救演出应小于 1.0s，实际 %.2fs" % defeat_wall)
 	reef.queue_free()
 
 func _init():
@@ -170,6 +253,7 @@ func _run():
 	_test_normal_and_boss_loot()
 	_test_defeat_salvage_and_rift_and_contract()
 	_test_old_save_fallback_and_anim()
+	_test_anim_pacing_and_modes()
 	await _test_live_reef_scene()
 	print("Loot UI checks: %d, failures: %d" % [checks, fails])
 	quit(fails)

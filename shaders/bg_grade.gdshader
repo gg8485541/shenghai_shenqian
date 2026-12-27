@@ -13,8 +13,26 @@ uniform float haze_strength : hint_range(0.0, 0.6) = 0.16;
 uniform float vignette : hint_range(0.0, 0.8) = 0.26;
 uniform float top_hud_dim : hint_range(0.0, 0.7) = 0.22;
 
+varying vec4 v_modulate;
+uniform bool layered = false;
+uniform sampler2D middle : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D foreground : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec2 parallax;
+
+void vertex() {
+	v_modulate = COLOR;
+}
+
 void fragment() {
 	vec4 col = texture(TEXTURE, UV);
+	if (layered) {
+		vec2 uv = (UV - 0.5) * 0.985 + 0.5;
+		vec2 travel = parallax * vec2(0.006, 0.003);
+		vec4 heart = texture(middle, uv);
+		vec4 frame = texture(foreground, uv - travel * 0.65);
+		col.rgb = mix(texture(TEXTURE, uv + travel).rgb, heart.rgb, heart.a);
+		col.rgb = mix(col.rgb, frame.rgb, frame.a);
+	}
 	vec3 c = clamp(col.rgb, 0.0, 1.0);
 
 	// 1. 柔和暗部抬升 + 曝光 + 温和对比度
@@ -45,5 +63,5 @@ void fragment() {
 	float vig = smoothstep(0.38, 0.88, length(d)) * vignette;
 	c *= clamp(1.0 - top_mask - vig, 0.35, 1.0);
 
-	COLOR = vec4(clamp(c, 0.0, 1.0), col.a) * COLOR;
+	COLOR = vec4(clamp(c, 0.0, 1.0), col.a) * v_modulate;
 }

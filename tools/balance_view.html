@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圣骸深潜 · 关卡实测</title>
+<style>
+*{box-sizing:border-box}body{background:#101e22;color:#f2e8d3;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif;margin:0;font-variant-numeric:tabular-nums}main{max-width:1250px;padding:34px 3vw;margin:auto}header,nav,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:12px}header{justify-content:space-between;border-bottom:1px solid #426167;padding-bottom:20px}h1{font: bold 30px serif;letter-spacing:2px;margin:8px 0}h2{margin:26px 0 10px;font-size:19px;color:#f2cc91}small,p,a{color:#afc2c4}small{letter-spacing:2px}button,select{font:inherit;border:1px solid #486365;color:inherit;border-radius:5px;background:#192e33;cursor:pointer;padding:6px 13px}button.active,button:hover{background:#ebce9b;color:#142426}.filters{margin:19px 0}select{margin-left:8px}section{overflow:auto;border:1px solid #345058;border-radius:6px}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}th,td{text-align:right;padding:10px 12px;border-bottom:1px solid #30474c}th{background:#1c3439;color:#bfceca;font-weight:500}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#192f34}td:first-child{color:#ead2ad}tr:hover{background:#1c3439}td button{width:100%;min-width:73px;padding:8px 6px;border-color:transparent}td button.chosen{outline:2px solid #f4d594}td button:hover{color:white}b{color:#77ddc9}.loss{color:#ffad91}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:15px}.stats div{background:#1c3236;padding:12px 16px;border-left:3px solid #5aaca2}.stats b{font-size:24px;display:block}p{font-size:13px}footer{border-top:1px solid #426167;margin-top:24px;padding:16px 0}#detail{max-height:380px}a{margin-right:20px}
+</style>
+<main>
+<header><div><small>圣骸深潜　/　2026.12.27</small><h1>调参前后对照</h1></div><nav id="tabs"></nav></header>
+<div class="filters" id="filters"></div>
+<p id="hint"></p><section id="matrix"></section>
+<h2 id="title"></h2><div class="stats" id="stats"></div>
+<section id="compare"></section><p id="changes"></p><section id="byroom"></section>
+<p>逐房统计只含到达该房间的战斗，时长取中位数，生命、护膜与治疗取均值。低点取入场、受击、出场生命的最小值，受击扣血不含主动自损。E 为休整，不计战斗时间。战败越早，后续房间的样本越少。</p>
+<details><summary>展开逐趟记录</summary><section id="detail"></section></details>
+<footer><a href="changes.csv">下载前后对照 CSV</a><a href="rooms.csv">下载逐房 CSV</a><a href="tables.md">查看完整表格</a><p>种子 42、81、107、509，各走 BE、BF、CE、CF。每个样本从该章满血开局，智能破拆，不选畸变或裂隙。测试固定配装，不模拟真人操作或跨章成长。时间为游戏模拟秒。</p></footer>
+</main>
+<script>
+const data=/*DATA*/[];
+const before=/*BEFORE*/[];
+const routeKey=r=>JSON.stringify([r[13],...r.slice(0,7)]);
+const previous=new Map(before.map(r=>[routeKey(r),r]));
+const $=s=>document.getElementById(s), zones={reef:'泄压肉渠',bell:'骨钟工坊',furnace:'炼血熔炉',spire:'灵视菌塔',chamber:'造物主心室'},builds={FIRE:'锅炉',BROOD:'母巢',ICE:'冰系',ROT:'菌蚀',GEAR:'裂变'},tabs={levels:'关卡梯度',new:'终极分支',arms:'武器组合',ablation:'质变拆分'};
+const configs={levels:{10:'常压 +0',13:'常压 +3',15:'常压 +5',18:'常压 +8',20:'加压 +0',23:'加压 +3',25:'加压 +5',35:'超压 +5',38:'超压 +8',48:'禁忌 +8'},new:{none:'关闭 +8',left:'全左',right:'全右'},ablation:{dual:'均不选',swords_only:'只开剑阵 A',disc_only:'只开锯盾 A',evolved:'双 A',alt:'双 B'},arms:{empty:'空位',main:'主臂',dual:'多臂',evolved:'多臂质变'}};
+const round2=data.some(r=>r[13]==='stress');
+if(round2){
+ delete tabs.ablation;
+ tabs.levels='禁忌五章';tabs.new='冰系分支';tabs.arms='裂变配装';tabs.stress='禁忌扩测';
+ configs.levels={48:'禁忌 +8'};configs.new=configs.stress={left:'全左',right:'全右'};
+}
+let tab='levels',key='',filter='',route='';
+const avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1):'—';
+function mid(a){a.sort((x,y)=>x-y);return a.length?((a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2).toFixed(1):'—'}
+const wins=a=>a.filter(r=>r[7]);
+const table=(h,rows)=>'<table><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table>';
+const select=(label,id,items,value)=>'<label>'+label+'<select id="'+id+'">'+Object.entries(items).map(([k,v])=>'<option value="'+k+'" '+(k===value?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
+const rowid=r=>r[0]+(tab==='levels'?'':'/'+r[3]),colid=r=>tab==='levels'?String(r[1]*10+r[2]):r[4];
+function render(){
+ $('tabs').innerHTML=Object.entries(tabs).map(([id,v])=>'<button class="'+(id===tab?'active':'')+'" data-tab="'+id+'">'+v+'</button>').join('');
+ let set=data.filter(r=>r[13]===tab);
+ let pool=Object.fromEntries(Object.entries(builds).filter(([b])=>set.some(r=>r[3]===b)));
+ $('filters').innerHTML=select('流派','build',{'':'全部',...pool},filter)+select('路线','route',{'':'全部',BE:'BE',BF:'BF',CE:'CE',CF:'CF'},route);
+ $('build').onchange=e=>{filter=e.target.value;render()};$('route').onchange=e=>{route=e.target.value;render()};
+ set=set.filter(r=>(!filter||filter===r[3])&&(!route||route===r[5]));
+ $('hint').textContent=({stress:'禁忌 +8，种子 42 和 509。冰系与菌蚀使用狂战双生心，裂变使用黄铜永动心。固定 +3、+5 左项，仅更换六槽 +8。',levels:'锅炉和母巢。+5、+8 使用对应心脏和三枚种子。+0、+3 使用基础胚心。',new:'超压 +8，基础胚心。固定 +3、+5 左项，仅更换六槽 +8。',ablation:'母巢固定双持紫品 +5 武器，选中的武器在两档都走同一侧。',arms:'加压 +3，紫品 +5 武器。多臂使用浮光剑阵与锯片盾，裂变另配轨道炮。质变两档均选 A。'})[tab]+(round2?' 每格为上轮通关数 → 本轮通关数 / 总趟数，颜色表示本轮通关率。':' 数字为通关趟数 / 总趟数。')+' 点选格子查看战斗详情。';
+ const cols=configs[tab],groups=new Map(),rows=[];
+ for(let z in zones) for(let b of tab==='levels'?['']:Object.keys(pool)){
+ let id=z+(b?'/'+b:''),arr=set.filter(r=>rowid(r)===id);if(!arr.length)continue;
+ let label=zones[z]+(b?' · '+builds[b]:'');
+ rows.push([label,...Object.keys(cols).map(k=>{
+ let a=arr.filter(r=>colid(r)===k);if(!a.length)return '—';
+ let w=wins(a).length,p=w/a.length,ref=id+'_'+k;
+ groups.set(ref,[label+'　'+cols[k],a]);
+ return '<button data-key="'+ref+'" style="background:hsl('+(11+155*p)+' 39% '+(30-p*5)+'%)">'+(round2?wins(a.map(r=>previous.get(routeKey(r)))).length+' → ':'')+w+' / '+a.length+'</button>'})])
+ }
+ $('matrix').innerHTML=table(['章节',...Object.values(cols)],rows);
+ const defaultKey=round2?({levels:'chamber_48',new:'chamber/ICE_left',arms:'chamber/GEAR_evolved',stress:'chamber/ICE_left'})[tab]:'furnace_23';
+ if(!groups.has(key))key=groups.has(defaultKey)?defaultKey:groups.keys().next().value;
+ function choose(k){
+ key=k;document.querySelectorAll('[data-key]').forEach(v=>v.classList.toggle('chosen',v.dataset.key===k));
+ let [label,a]=groups.get(key),w=wins(a);
+ $('title').textContent=label;
+ let loss=a.filter(r=>!r[7]),counts={};loss.forEach(r=>counts[r[8]]=(counts[r[8]]||0)+1);
+ let stats={'通关率':(100*w.length/a.length).toFixed(1)+'%','胜局平均余血':w.length?avg(w.map(r=>100*r[10]/r[9]))+'%':'—','胜局总时长中位数':w.length?mid(w.map(r=>Object.values(r[11]).reduce((x,v)=>x+v[0],0)/100))+' 秒':'—','未通关房间':Object.entries(counts).map(([k,n])=>k+'×'+n).join('　')||'无'};
+ $('stats').innerHTML=Object.entries(stats).map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
+ const old=a.map(r=>previous.get(routeKey(r)));
+ function summary(name,rows){
+   const won=wins(rows);
+   return [name,won.length+' / '+rows.length,avg(won.map(r=>100*r[10]/r[9])),mid(won.map(r=>Object.values(r[11]).reduce((s,v)=>s+v[0],0)/100)),...['G','H'].map(c=>mid(rows.filter(r=>r[11][c]).map(r=>r[11][c][0]/100)))];
+ }
+ $('compare').innerHTML=table(['版本','通关','胜局余血 %','胜局总秒','精英秒','首领秒'],[summary('调整前',old),summary('调整后',a)]);
+ $('changes').textContent='相同种子与路线中，败转胜 '+a.filter((r,i)=>r[7]&&!old[i][7]).length+' 趟，胜转败 '+a.filter((r,i)=>!r[7]&&old[i][7]).length+' 趟。下表为调整后数据。';
+ let roomRows=[];
+ for(let c of 'ABCDFGH'){
+ let rr=a.map(r=>r[11][c]).filter(Boolean);if(!rr.length)continue;
+ roomRows.push([c+({G:'　精英',H:'　首领'}[c]||''),rr.length,rr.filter(v=>v[2]<=0).length,rr.filter(v=>v[10]).length,mid(rr.map(v=>v[0]/100)),...[1,2,3,4,5,6].map(i=>avg(rr.map(v=>v[i]))),avg(rr.map(v=>v[8]))])
+ }
+ $('byroom').innerHTML=table(['房间','到达','阵亡','超时','秒','入场血','结束血','观测低点','受击扣血','吸收','治疗','技能结算'],roomRows);
+ $('detail').innerHTML=table(['流派','路线','种子','原结果','新结果','余血','总秒','延长复测'],a.map(r=>[builds[r[3]],r[5],r[6],previous.get(routeKey(r))[7]?'通关':previous.get(routeKey(r))[8]+' 未过',r[7]?'<b>通关</b>':'<span class="loss">'+r[8]+(r[11][r[8]][10]?' 超时':' 阵亡')+'</span>',r[10]+'/'+r[9],(Object.values(r[11]).reduce((s,v)=>s+v[0],0)/100).toFixed(1),r[12]?'是':'—']));
+ }
+ $('matrix').onclick=e=>{if(e.target.dataset.key)choose(e.target.dataset.key)};choose(key)
+}
+$('tabs').onclick=e=>{if(e.target.dataset.tab){tab=e.target.dataset.tab;key=filter='';render()}};render();
+</script></html>

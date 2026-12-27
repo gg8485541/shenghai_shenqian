@@ -75,6 +75,22 @@ func run():
 	h_sim.mark(0, false, 3)
 	h_sim.slice_target(0, h_sim.root_event())
 	expect(h_sim.eggs >= 1, "母群血镰达 5 层直接为母巢产卵")
+	var nb_sim := Circuit.new([11, -1, -1, -1, -1, -1], true, false, 0, 0, true, {0: {"part": 11, "branch": "", "branch5": "", "innate": "", "instinct": "", "faction_variant": "brass_order"}})
+	nb_sim.begin(0, Circuit.NORMAL, nb_sim.root_event(0))
+	expect(nb_sim.targets[0].burn >= 1 and nb_sim.clock < nb_sim.overclock_end, "非血镰器官修会变体自然出手生效")
+	var nh_sim := Circuit.new([11, -1, -1, -1, -1, -1], true, false, 0, 0, true, {0: {"part": 11, "branch": "", "branch5": "", "innate": "", "instinct": "", "faction_variant": "heretic_lab"}})
+	var nh_hp0: int = int(nh_sim.hp)
+	nh_sim.begin(0, Circuit.NORMAL, nh_sim.root_event(0))
+	expect(nh_sim.hp < nh_hp0 and nh_sim.frenzy == 2 and float(nh_sim.targets[0].get("brand_hex", 0.0)) > 0.0, "非血镰器官渎神变体自然出手生效")
+	var nd_sim := Circuit.new(Circuit.BROOD, true, false, 0, 0, true, {0: {"part": 1, "branch": "", "branch5": "", "innate": "", "instinct": "", "faction_variant": "heretic_lab"}})
+	var nd_ctx = nd_sim.root_event(0)
+	nd_sim.begin(0, Circuit.NORMAL, nd_ctx)
+	nd_sim.perform(0, nd_ctx)
+	expect(nd_sim.frenzy == 2, "血镰完整自然出手不重复触发渎神变体")
+	var nv_sim := Circuit.new([11, -1, -1, -1, -1, -1], true, false, 0, 0, true, {0: {"part": 11, "branch": "", "branch5": "", "innate": "", "instinct": "", "faction_variant": "brood_hive"}})
+	nv_sim.targets[0].shell = 1
+	nv_sim.hit(0, 10, 0, nv_sim.root_event(0), 10)
+	expect(nv_sim.eggs >= 1, "母群异化任意器官破拆产卵")
 
 	# 5. 基因种子：巨骸骨化 130 血/180% 膜上限、腐殖脓球受击爆破溅射孢蚀、黑铁甲壳 5 跳
 	var g_sim := Circuit.new(Circuit.FIRE, true, false, 0, 0, true, {}, {"frame": "seed_ossmodula", "dermal": "seed_pustule_sac"})

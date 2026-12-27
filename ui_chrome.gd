@@ -4,6 +4,16 @@ extends RefCounted
 
 const UI_PATH := "res://art/ui/brass_frames.png"
 const ICONS_PATH := "res://art/lab/hearts_and_seeds.png"
+const BAG_ICONS_PATH := "res://art/ui/bag_vault_icons.png"
+
+const BAG_ICON_RECTS := {
+	"icon_bag": Rect2(44, 50, 326, 316),
+	"icon_vault": Rect2(480, 66, 288, 303),
+	"icon_flask_nutrient": Rect2(935, 53, 210, 318),
+	"icon_flask_catalyst": Rect2(79, 471, 266, 308),
+	"icon_bond": Rect2(469, 471, 309, 310),
+	"icon_mutation": Rect2(877, 470, 326, 313),
+}
 
 const UI_RECTS := {
 	"btn_brass_dark": Rect2(44, 321, 936, 450),
@@ -29,6 +39,7 @@ const ICON_RECTS := {
 
 static var _ui_tex: Texture2D = null
 static var _icons_tex: Texture2D = null
+static var _bag_icons_tex: Texture2D = null
 static var _loaded := false
 
 static func _ensure_loaded():
@@ -47,6 +58,12 @@ static func _ensure_loaded():
 			iimg.fix_alpha_edges()
 			iimg.generate_mipmaps()
 			_icons_tex = ImageTexture.create_from_image(iimg)
+	if FileAccess.file_exists(BAG_ICONS_PATH):
+		var bimg := Image.new()
+		if bimg.load_png_from_buffer(FileAccess.get_file_as_bytes(BAG_ICONS_PATH)) == OK:
+			bimg.fix_alpha_edges()
+			bimg.generate_mipmaps()
+			_bag_icons_tex = ImageTexture.create_from_image(bimg)
 
 static func has_ui() -> bool:
 	_ensure_loaded()
@@ -55,6 +72,19 @@ static func has_ui() -> bool:
 static func has_icons() -> bool:
 	_ensure_loaded()
 	return _icons_tex != null
+
+static func has_bag_icons() -> bool:
+	_ensure_loaded()
+	return _bag_icons_tex != null
+
+static func draw_bag_icon(canvas, key: String, pos: Vector2, size: float, tint := Color.WHITE) -> bool:
+	_ensure_loaded()
+	if _bag_icons_tex == null or not BAG_ICON_RECTS.has(key) or tint.a <= 0.005:
+		return false
+	var r: Rect2 = BAG_ICON_RECTS[key]
+	var dim := r.size * (size / maxf(r.size.x, r.size.y))
+	canvas.draw_texture_rect_region(_bag_icons_tex, Rect2(pos - dim * 0.5, dim), r, tint)
+	return true
 
 static func draw_nine_slice(canvas, key: String, dest: Rect2, corner_dst := 16.0, corner_src_frac := 0.22, tint := Color.WHITE) -> bool:
 	_ensure_loaded()

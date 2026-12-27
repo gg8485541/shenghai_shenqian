@@ -2,3 +2,5 @@
 build/
 *.tmp
 .workbuddy/
+__pycache__/
+*.pyc

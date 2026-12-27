@@ -2,7 +2,10 @@ extends SceneTree
 # Use the Windows release template matching the Godot version running this script.
 func _init():
 	var pack=PCKPacker.new()
-	var paths=["organ_registry.gd","ward_layers.gd","enemy_draw.gd","reef.tscn","reef.gd","reef_fight.gd","reef_run.gd","organ_gen.gd","organ_draw.gd","ribbon_draw.gd","aberration_draw.gd","aberration_rig.gd","vfx_draw.gd","ui_chrome.gd","loot_ui.gd","shaders/aberration.gdshader","shaders/bg_grade.gdshader","art/vfx/combat_vfx.png","art/ui/brass_frames.png","engine_room.tscn","circuit.gd","engine_room.gd","arena.tscn","arena.gd","vault.gd","ink.gd","anatomy.gd","duel.gd","sound.gd","lab.tscn","lab.gd","lab_data.gd"]
+	var paths=["ascension_vfx.gd","arm_weapons.gd","weapon_art.gd","weapon_evolution.gd","organ_registry.gd","ward_layers.gd","bench_compare.gd","enemy_draw.gd","enemy_fall.gd","reef.tscn","reef.gd","combat_moments.gd","battle_report.gd","reef_fight.gd","reef_run.gd","organ_gen.gd","organ_draw.gd","ribbon_draw.gd","aberration_draw.gd","aberration_rig.gd","vfx_draw.gd","part_vfx.gd","combat_brush.gd","art/vfx/paint_fragments.png","shaders/ward_edge.gdshader","ui_chrome.gd","loot_ui.gd","shaders/aberration.gdshader","shaders/bg_grade.gdshader","art/vfx/combat_vfx.png","art/vfx/part_ambient_vfx.png","art/vfx/boss_elite_vfx.png","art/vfx/element_zone_vfx.png","art/rig/animated_claws.png","art/rig/animated_parts_b2.png","art/ui/brass_frames.png","art/ui/bag_vault_icons.png","engine_room.tscn","circuit.gd","engine_room.gd","arena.tscn","arena.gd","vault.gd","ink.gd","anatomy.gd","duel.gd","sound.gd","audio_manager.gd","lab.tscn","lab.gd","lab_data.gd"]
+	paths.append("combat_motion.gd")
+	for sheet in preload("res://weapon_art.gd").SHEETS:
+		paths.append("art/weapons/"+sheet+".png")
 	paths.append_array(["menu.tscn","menu.gd","preferences.gd","art/menu/bg.png"])
 	paths.append_array(["canal.gd","art/gate/canal.png","art/gate/parts.png"])
 	paths.append_array(["diver.gd","art/rig/workbench.png","art/rig/base.png","art/rig/organs.png","art/rig/batch1a_organs.png","art/rig/crawler_body.png","art/rig/crawler_parts.png","art/rig/mutant_frames.png","art/rig/batch1b_organs_a.png","art/rig/batch1b_organs_b.png","art/rig/batch1b_blueprints.png","art/rig/batch2_organs_a.png","art/rig/batch2_organs_b.png","art/rig/batch2_blueprints.png","art/rig/batch3_organs_a.png","art/rig/batch3_organs_b.png","art/rig/batch3_blueprints_hover.png","art/rig/batch4_organs_a.png","art/rig/batch4_organs_b.png","art/rig/batch4_organs_c.png","art/lab/specimens.png","art/reef/enemies.png","art/bell/workshop_bg.png","art/bell/split.png","art/bell/overseer.png","art/culture/jaw_parts.png","art/culture/micro_organs.png","art/culture/forbidden_parts.png","art/culture/aberration_parts.png","art/culture/ribbon_flesh.png","art/culture/ribbon_insect.png","art/culture/ribbon_sacred.png","art/culture/ribbon_demon.png","art/culture/ribbon_biomech.png","art/culture/ribbon_spine.png"])
@@ -11,6 +14,9 @@ func _init():
 	paths.append_array(["art/furnace/foundry.png","art/furnace/pumps.png"])
 	paths.append_array(["art/chamber/ventricle.png","art/chamber/angel.png","art/chamber/court.png"])
 	paths.append_array(["art/chamber/creator.png","art/chamber/regalia.png"])
+	var renderer=preload("res://enemy_draw.gd")
+	for layer in renderer.CREATOR_LAYERS+renderer.CHAMBER_LAYERS:
+		paths.append(renderer.DEPTH_DIR.trim_prefix("res://")+layer+".png")
 	paths.append_array(["art/endless/abyss_bg.png","art/endless/sovereign.png"])
 	paths.append_array(["art/mutations/icons_a.png","art/mutations/icons_b.png","art/mutations/card_frames.png"])
 	# 模块化拆件美术（crab / sentinel / hound / matron / shared-kit）
@@ -24,6 +30,18 @@ func _init():
 					paths.append("art/rigs/"+sub+"/"+fn)
 				fn=dir.get_next()
 			dir.list_dir_end()
+	# 原创 BGM 音轨
+	var bgm_dir=DirAccess.open("res://audio/bgm")
+	if bgm_dir:
+		bgm_dir.list_dir_begin()
+		var bfn=bgm_dir.get_next()
+		while bfn!="":
+			if not bgm_dir.current_is_dir() and (bfn.ends_with(".wav") or bfn.ends_with(".ogg") or bfn.ends_with(".mp3")):
+				paths.append("audio/bgm/"+bfn)
+			bfn=bgm_dir.get_next()
+		bgm_dir.list_dir_end()
+	# 仅正式包关闭开发入口，项目内运行和独立试玩不受影响。
+	ProjectSettings.set_setting("application/config/production_build",true)
 	var cfg="user://project.binary"
 	if ProjectSettings.save_custom(cfg)!=OK:
 		quit(1)

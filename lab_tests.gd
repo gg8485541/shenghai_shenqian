@@ -8,8 +8,11 @@ func check(valid,label):
 	if not valid:
 		failed+=1
 		printerr("FAILED ",label)
+func clear_test_slot():
+	for suffix in ["",".prev",".tmp"]:
+		if FileAccess.file_exists(PATH+suffix):DirAccess.remove_absolute(PATH+suffix)
 func fresh():
-	if FileAccess.file_exists(PATH):DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	clear_test_slot()
 	var lab=Lab.new(PATH,true)
 	lab.load_save()
 	return lab
@@ -124,6 +127,6 @@ func run():
 	a.queue_free()
 	labscene.queue_free()
 	await process_frame
-	if FileAccess.file_exists(PATH):DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	clear_test_slot()
 	print("Lab checks: ",total," failures: ",failed)
 	quit(failed)

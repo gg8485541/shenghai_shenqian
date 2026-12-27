@@ -13,6 +13,12 @@ func check(ok,label):
 func _init():
 	run.call_deferred()
 
+func _rig_of(scene):
+	var r = scene.get("hero_rig")
+	if r != null:
+		return r
+	return scene.get("combat_rig")
+
 func frame(scene,label):
 	scene.queue_redraw()
 	if DisplayServer.get_name()=="headless":
@@ -20,6 +26,22 @@ func frame(scene,label):
 		await process_frame
 	else:
 		await RenderingServer.frame_post_draw
+		check(scene.diver.sheets.size()==3 and scene.diver.joints.all(func(p):return p.is_finite() and p!=Vector2.ZERO),"first_frame "+label)
+		var rig=_rig_of(scene)
+		if rig!=null:
+			for _wait in 4:
+				if rig.is_joints_ready():
+					break
+				await RenderingServer.frame_post_draw
+			check(rig.is_joints_ready(),"rig_ready "+label)
+			var predicted:Array[Vector2]=rig.compute_world_joints(rig._sync_world_feet)
+			var max_err:=0.0
+			if predicted.size()>=6:
+				for s in 6:
+					max_err=maxf(max_err,predicted[s].distance_to(scene.diver.joints[s]))
+			else:
+				max_err=999.0
+			check(max_err<0.1,"parity "+label+" err=%.4f"%max_err)
 		check(root.get_texture().get_image().save_png("res://build/rig-"+label+"-preview.png")==OK,"capture "+label)
 	check(scene.diver.sheets.size()==3 and scene.diver.joints.all(func(p):return p.is_finite() and p!=Vector2.ZERO),"draw "+label)
 	var keys=scene.buttons.keys()
@@ -81,14 +103,33 @@ func run():
 	lab.mouse=Vector2(495,820)
 	check(lab.display_parts()==lab.lab.circuit_parts(),"exact launch preview")
 	var room=load("res://engine_room.tscn").instantiate()
-	root.add_child(room)
-	room.set_process(false)
-	room.sound.muted=true
 	room.use_loadout(lab.lab)
 	room.reset()
 	check(room.parts==lab.display_parts() and room.d.effects[0].branch=="pierce_burn_3","same rig loadout")
+	# 首次切换体架与槽位连线验证（在加入 room 之前渲染 lab 画面，并关闭落盘以免写用户存档）
+	lab.lab.persistent=false
+	lab.lab.data["unlocked_skeletons"]=["humanoid","crawler","hover"]
+	lab.run_action("skel_crawler")
+	lab.mouse=Vector2(105,375)
+	await frame(lab,"switch_crawler")
+	var crawler_joints=lab.diver.joints.duplicate()
+	check(crawler_joints.all(func(p):return p.x>=150.0 and p.x<=650.0 and p.y>=120.0 and p.y<=680.0),"crawler joints in bench")
+	lab.run_action("skel_hover")
+	lab.mouse=Vector2(650,375)
+	await frame(lab,"switch_hover")
+	var hover_joints=lab.diver.joints.duplicate()
+	check(hover_joints.all(func(p):return p.x>=150.0 and p.x<=650.0 and p.y>=120.0 and p.y<=680.0),"hover joints in bench")
+	check(hover_joints[2].y<crawler_joints[2].y-30.0,"hover lift applied on first switch")
 	lab.queue_free()
 	await process_frame
+	root.add_child(room)
+	room.set_process(false)
+	room.sound.muted=true
+	# 战斗场景首帧挂点与特效起点验证
+	await frame(room,"room_first")
+	check(room.diver.joints[0].x>=120.0 and room.diver.joints[0].x<=650.0 and room.diver.joints[0].y>=220.0 and room.diver.joints[0].y<=720.0,"room first weapon joint")
+	check(room.diver.joints[1].x>=120.0 and room.diver.joints[1].x<=650.0 and room.diver.joints[1].y>=220.0 and room.diver.joints[1].y<=720.0,"room first guard joint")
+	check(room.diver.joints[3].x>=120.0 and room.diver.joints[3].x<=650.0 and room.diver.joints[3].y>=220.0 and room.diver.joints[3].y<=720.0,"room first aim joint")
 	for build in ["fire","blood"]:
 		room.run_action(build)
 		for tick in ([20,409,469] if build=="fire" else [20,201,413]):

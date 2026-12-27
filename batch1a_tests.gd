@@ -149,6 +149,8 @@ func _init():
 	expect(lab.skeleton_preview_allowed("crawler"), "crawler preview unlocked after 2 insect genes")
 	expect(not lab.skeleton_unlocked("crawler"), "crawler save locked before reef boss win")
 	lab.data.boss_wins = 1
+	expect(not lab.skeleton_unlocked("crawler"), "tutorial does not count as reef clear")
+	lab.data.bell_unlocked = true
 	expect(lab.skeleton_unlocked("crawler"), "crawler unlocked after reef boss win + 2 insect genes")
 	var granted := lab.grant_segment_catalysts("reef", 1)
 	expect(int(granted.get("blood_crystal", 0)) == 1 and int(granted.get("rot_gland", 0)) == 1, "reef normal grants 2 catalysts (1 blood_crystal + 1 rot_gland)")
