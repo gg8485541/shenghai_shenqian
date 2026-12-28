@@ -340,23 +340,81 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		var elapsed:int=sim.clock-int(canvas.events.get("weapon_start"+str(slot),-1000))
 		var thrown:=id=="disc" and elapsed>=0 and elapsed<82
 		if not thrown:
-			var offset:=Vector2(14,-8)
-			var turn:=-0.24
+			var fam:=family_of(id)
+			var clock_sec:float=float(sim.clock)*0.01
+			var phase:float=clock_sec*3.1+float(slot)*1.45
+			var breath:float=sin(phase)
+			# 错开底座器官核心区，确保主臂/副臂/背部挂件在实机中清晰可辨
+			var slot_bias:=Vector2(28.0,-10.0) if slot==0 else (Vector2(28.0,6.0) if slot==1 else Vector2(-14.0,-56.0))
+			var offset:=slot_bias+Vector2(0.0,breath*2.6)
+			var turn:=-0.24+0.045*cos(phase)
+			var scale_w:=1.24
+			match fam:
+				"冷兵器":
+					turn=-0.34+0.055*breath
+					offset=slot_bias+Vector2(2.0,-2.0+breath*2.4)
+					scale_w=1.30
+				"热武器":
+					turn=-0.10+0.03*breath
+					offset=slot_bias+Vector2(4.0,0.0+breath*1.8)
+					scale_w=1.24
+				"魔法":
+					turn=-0.18+0.06*sin(phase*0.85)
+					offset=slot_bias+Vector2(0.0,-8.0+breath*4.2)
+					scale_w=1.26
+				"飞剑":
+					turn=-0.52+0.12*sin(phase*1.2)
+					offset=slot_bias+Vector2(cos(phase)*4.0,-10.0+breath*4.5)
+					scale_w=1.28
+				"盾牌":
+					turn=-0.06+0.03*breath
+					offset=slot_bias+Vector2(6.0,2.0+breath*1.6)
+					scale_w=1.32
+				"弓弩":
+					turn=-0.14+0.035*breath
+					offset=slot_bias+Vector2(3.0,-2.0+breath*2.0)
+					scale_w=1.28
 			var fx:Dictionary=sim.effects[slot]
-			if elapsed>=0 and elapsed<32 and int(fx.get("weapon_level",0))>=5 and fx.get("weapon_picks",{}).has("5"):
-				var kick:=sin(PI*smoothstep(0.0,1.0,elapsed/32.0))
-				match family_of(id):
+			var is_evo5:bool=int(fx.get("weapon_level",0))>=5 and fx.get("weapon_picks",{}).has("5")
+			var amp:float=1.28 if is_evo5 else 1.0
+			if elapsed>=0 and elapsed<36:
+				# 通用 V2 三段式武器动力学：蓄力反拉(ant) -> 爆发过冲(stk) -> 阻尼回稳(rec)
+				var u:float=clampf(float(elapsed)/36.0,0.0,1.0)
+				var ant:float=sin(clampf(u/0.20,0.0,1.0)*PI) if u<0.20 else 0.0
+				var stk:float=sin(clampf((u-0.14)/0.40,0.0,1.0)*PI) if (u>=0.14 and u<0.54) else 0.0
+				var rec:float=sin(clampf((u-0.50)/0.50,0.0,1.0)*PI)*0.35 if u>=0.50 else 0.0
+				match fam:
 					"冷兵器":
-						turn+=1.42*kick
-						offset+=Vector2(22,-13)*kick
+						if id=="lance" or id=="hook":
+							offset+=Vector2(-10.0*ant+28.0*stk-5.0*rec,-4.0*stk)*amp
+							turn+=(-0.22*ant+0.16*stk)*amp
+						else:
+							turn+=(-0.46*ant+1.26*stk-0.22*rec)*amp
+							offset+=Vector2(-8.0*ant+22.0*stk-4.0*rec,-12.0*stk)*amp
+						scale_w*=1.0+0.14*stk*amp
 					"热武器":
-						offset.x-=16*kick
-						turn-=0.26*kick
-					"弓弩":offset+=Vector2(14,-4)*kick
-					"魔法":offset.y-=21*kick
-					"飞剑":turn-=1.06*kick
-					"盾牌":offset.x+=23*kick
-			draw_icon(canvas,id,origin+offset,1.03,turn)
+						offset+=Vector2(4.0*ant-16.0*stk+5.0*rec,-4.0*stk)*amp
+						turn+=(-0.24*stk+0.08*rec)*amp
+						scale_w*=1.0+0.10*stk*amp
+					"弓弩":
+						offset+=Vector2(-9.0*ant+15.0*stk-3.0*rec,-4.0*stk)*amp
+						turn+=(-0.10*ant+0.08*stk)*amp
+					"魔法":
+						offset+=Vector2(-4.0*ant+12.0*stk,-8.0*ant-20.0*stk+4.0*rec)*amp
+						turn+=(-0.18*ant+0.28*stk)*amp
+						scale_w*=1.0+0.14*stk*amp
+					"飞剑":
+						turn+=(0.38*ant-0.98*stk+0.24*rec)*amp
+						offset+=Vector2(-6.0*ant+18.0*stk,-10.0*stk)*amp
+						scale_w*=1.0+0.12*stk*amp
+					"盾牌":
+						offset+=Vector2(-6.0*ant+24.0*stk-5.0*rec,-3.0*stk)*amp
+						turn+=(-0.08*ant+0.12*stk)*amp
+						scale_w*=1.0+0.12*stk*amp
+			var wep_p:=origin+offset
+			if canvas.has_method("glow"):
+				canvas.glow(wep_p,30.0,Color(0.0,0.0,0.0,0.36),1.0)
+			draw_icon(canvas,id,wep_p,scale_w,turn)
 		if thrown and elapsed>=62:
 			var end:Vector2=canvas.point(sim.victim())
 			draw_icon(canvas,id,end.lerp(origin,(elapsed-62)/20.0),1.2,elapsed*0.35)

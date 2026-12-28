@@ -97,7 +97,7 @@ func num(p,value,color,big=false):
 	nums.append([p,value,color,time,big])
 func react(key,value):
 	events[key]=time
-	var pt=(ARM if d.aim==0 else GUARD) if d.broken<0 else FOE-Vector2(0,176)
+	var pt=current_gate_port(d.aim) if d.broken<0 else FOE-Vector2(0,176)
 	match key:
 		"claw":
 			events["impact_pos"]=pt
@@ -110,9 +110,11 @@ func react(key,value):
 				sound.play("pin",-9,1.0,0.42,1)
 				burst(pt+Vector2(-70,0),11,FLESH,380)
 		"break":
+			pt=current_gate_port(value)
+			events["break_pos"]=pt
 			sound.play_limb_break(pt.x,"mech","flesh")
 			burst(pt,58,FLESH,610,-.34)
-			burst(GUARD if value==0 else ARM,32,H,520)
+			burst(current_gate_port(1-value),32,H,520)
 			num(pt+Vector2(-55,-108),"断 肢",H,true)
 			shake=18
 			delay=.136
@@ -309,8 +311,8 @@ func _input(event):
 				command(code)
 				return
 		if not paused and not d.over():
-			if d.broken<0 and pos.distance_to(GUARD)<126:choose(1)
-			elif d.broken<0 and Rect2(721,368,357,170).has_point(pos):choose(0)
+			if d.broken<0 and pos.distance_to(current_gate_port(1))<126:choose(1)
+			elif d.broken<0 and drill_area().has_point(pos):choose(0)
 			elif d.broken>=0 and pos.distance_to(Vector2(707,575))<132:command("action")
 func txt(s,x,y,sz,c=P,al=0,classic=false):
 	var ft=serif if classic else font
@@ -328,7 +330,10 @@ func moving_arm():
 	return 0.0
 func charge():
 	return clampf((d.clock-400)/400.0,0,1)
-func draw_gate():
+func gate_port(part,foe,hit,cc):
+	return (ARM if part==0 else GUARD)+(foe-FOE)+Vector2(0,sin(time*2.8)*4)
+
+func gate_pose():
 	var hit=flash("claw",.17)*.31+flash("pierce",.48)+flash("reverse",.4)+flash("saw",.29)
 	var leap=0.0
 	if d.clock>900 and d.clock%400>=374 and not d.over():leap=pow((d.clock%400-374)/26.0,3)
@@ -338,6 +343,21 @@ func draw_gate():
 	if d.boss<=0:foe+=Vector2(143,515)*down
 	var hero=PLAYER+Vector2(0,265*down if d.hp<=0 else 0)
 	var cc=charge() if d.clock<800 and d.broken!=0 else 0
+	return [foe,hero,hit,cc]
+
+func current_gate_port(part):
+	var pose=gate_pose()
+	return gate_port(part,pose[0],pose[2],pose[3])
+
+func drill_area():
+	return Rect2(current_gate_port(0)-Vector2(289,86),Vector2(357,170))
+
+func draw_gate():
+	var pose=gate_pose()
+	var foe=pose[0]
+	var hero=pose[1]
+	var hit=pose[2]
+	var cc=pose[3]
 	var attack=flash("claw",.25)
 	if d.clock%100>=85 and not d.over():attack=(d.clock%100-85)/15.0
 	glow(foe-Vector2(0,189),400,Color("e044232c"))
@@ -347,7 +367,7 @@ func draw_gate():
 	warden(foe,time,hit,cc,d.broken>=0)
 	hunter(hero,time,flash("wound",.37),attack)
 	if d.broken>=0:
-		var stump=(ARM if d.broken==0 else GUARD)+(foe-FOE)
+		var stump=gate_port(d.broken,foe,hit,cc)
 		if blood_level>0:
 			glow(stump,72,Color(BLOOD,.8 if blood_level>=2 else .38))
 		else:
@@ -356,13 +376,12 @@ func draw_gate():
 		ring(stump,32,G,2)
 		disk(stump,25,Color("321d18"))
 		core(stump,13+2*sin(time*6),BLOOD if blood_level>0 else Color("5f747d"))
-	var wind=sin(time*2.8)*4
 	for part in [0,1]:
-		var p=(ARM if part==0 else GUARD)+(foe-FOE)+Vector2(0,wind)
+		var p=gate_port(part,foe,hit,cc)
 		if d.broken!=part:
 			if part==0:
 				var enemy_hit=flash("enemy",.44) if d.clock<1200 else 0.0
-				auger(p+Vector2(cc*44,0),PI-.045,244+enemy_hit*471,1+enemy_hit*.4,time*(2+cc*3),0,false)
+				auger(p,PI-.045,244-cc*44+enemy_hit*471,1+enemy_hit*.4,time*(2+cc*3),0,false)
 			else:shield(p,1.0,-.14,3,0)
 			if d.broken>=0:
 				var lock=p+Vector2(-33,-49)
@@ -383,14 +402,14 @@ func draw_gate():
 		glow(SOCKET,145,Color(A,primed*.43))
 	if debris_on and ago("break")<.69:
 		var elapsed=ago("break")
-		var st=ARM if d.broken==0 else GUARD
+		var st=events.get("break_pos",ARM if d.broken==0 else GUARD)
 		for i in 6:
 			var q=st+Vector2((i-3)*109*elapsed,-(258+i*33)*elapsed+717*elapsed*elapsed)
 			gear(q,10+i,7,BR,elapsed*(6+i))
 			rivet(q,4)
 
 	if attack>0 and ago("pierce")>.43 and ago("reverse")>.3:
-		var tip=events.get("impact_pos",ARM) if d.clock%100<85 else ((ARM if d.aim==0 else GUARD) if d.broken<0 else FOE-Vector2(0,176))
+		var tip=events.get("impact_pos",ARM) if d.clock%100<85 else (current_gate_port(d.aim) if d.broken<0 else FOE-Vector2(0,176))
 		var grafted=d.used and ((d.broken==0 and not d.fired) or (d.broken==1 and d.nails>0))
 		var start=hero+(Vector2(73,-105) if grafted else Vector2(105,-193))
 		var stretch=1-pow(1-attack,4)
@@ -414,7 +433,7 @@ func claw_tip(point,amount):
 		rivet(bend,6)
 
 func draw_loot():
-	var start=ARM if d.broken==0 else GUARD
+	var start=events.get("break_pos",ARM if d.broken==0 else GUARD)
 	var s=moving_arm()
 	if d.fired:s=1.0
 	var raw=clampf((ago("break")-.08)/.5,0,1)
@@ -485,7 +504,7 @@ func _draw():
 		var m=flash(k,.38)
 		if m<=0:continue
 		var pt=FOE-Vector2(0,189) if k in ["pierce","reverse"] else SOCKET
-		if k=="break":pt=ARM if d.broken==0 else GUARD
+		if k=="break":pt=events.get("break_pos",ARM if d.broken==0 else GUARD)
 		var c=A if k=="pierce" else H
 		ring(pt,200*(1-m*m),Color(c,m*(.6 if flash_on else .24)),(8 if flash_on else 4)*m)
 		if flash_on:
@@ -628,9 +647,9 @@ func hud():
 		meter(x+20,854,214,6,d.joints[j]/float([24,12][j]),color)
 	if not paused and not d.over():
 		if d.broken<0:
-			if buttons["0"].has_point(mouse) or Rect2(721,368,357,170).has_point(mouse):
+			if buttons["0"].has_point(mouse) or drill_area().has_point(mouse):
 				skill_tip(1134,"夺钻","破拆目标  1",["拆下肉钻后急接，将蓄力转到自己身上。","出现逆转提示时，再按一次空格追加 6 点伤害。" if mode else "蓄力完成后自动贯穿司闸官。"],H)
-			elif buttons["1"].has_point(mouse) or mouse.distance_to(GUARD)<126:
+			elif buttons["1"].has_point(mouse) or mouse.distance_to(current_gate_port(1))<126:
 				skill_tip(1413,"拆盾","破拆目标  2",["接驳锯盾后获得护膜，亮钉表示剩余格挡次数。","首次格挡弹出锯盘，反击造成 12 点伤害。"],A)
 		elif call and buttons.action.has_point(mouse):
 			skill_tip(733,"逆转钻头" if d.window else "战地急接","空格",["在窗口结束前按空格追加一击。" if d.window else "接驳已拆下的器官，夺取敌方招式。"],H)

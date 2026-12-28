@@ -77,11 +77,21 @@ const CHAMBER_COURT_RIGS := {
 }
 const ENDLESS_BG := "res://art/endless/abyss_bg.png"
 const SOVEREIGN_ATLAS := "res://art/endless/sovereign.png"
+const SOVEREIGN_LAYERS := ["res://art/endless/depth/mantle.png","res://art/endless/depth/armor.png","res://art/endless/depth/crown.png"]
+const WARDEN_LAYERS := ["res://art/gate/depth/warden_back.png","res://art/gate/depth/warden_carapace.png","res://art/gate/depth/warden_front.png"]
+const OVERSEER_LAYERS := ["res://art/bell/depth/overseer_back.png","res://art/bell/depth/overseer_torso.png","res://art/bell/depth/overseer_front.png"]
+const MATRON_LAYERS := ["res://art/furnace/depth/matron_back.png","res://art/furnace/depth/matron_skirt.png","res://art/furnace/depth/matron_front.png"]
+const PRIEST_LAYERS := ["res://art/spire/depth/priest_back.png","res://art/spire/depth/priest_torso.png","res://art/spire/depth/priest_front.png"]
+const SOVEREIGN_HALO := {"organ":Rect2(188,80,420,167),"pivot":Vector2(398,165),"size":0.34}
+const SOVEREIGN_HEAD := {"organ":Rect2(284,6,196,400),"pivot":Vector2(374,350),"size":0.34}
 const SOVEREIGN_BODY := {"organ": Rect2(36, 13, 794, 1621), "pivot": Vector2(433, 1520), "size": 0.34}
-const SOVEREIGN_ARM := {"organ": Rect2(833, 76, 1656, 677), "pivot": Vector2(2380, 380), "size": 0.22}
-const SOVEREIGN_CORE := {"organ": Rect2(872, 855, 792, 752), "pivot": Vector2(1268, 1231), "size": 0.21}
+const SOVEREIGN_ARM := {"organ": Rect2(833, 76, 1656, 677), "pivot": Vector2(2406, 380), "size": 0.22}
+const SOVEREIGN_CORE := {"organ": Rect2(872, 855, 792, 752), "pivot": Vector2(1197, 1244), "size": 0.097}
 const SOVEREIGN_STUMP := {"organ": Rect2(1721, 914, 670, 679), "pivot": Vector2(2056, 1253), "size": 0.14}
-const SOVEREIGN_JOINTS := [Vector2(-68, -326), Vector2(-12, -310)]
+# 画面左侧已有细臂，空肩窝在右侧。挂点相对躯干脚底。
+const SOVEREIGN_JOINTS := [(Vector2(650,491)-Vector2(433,1520))*0.34,
+	(Vector2(334,501)-Vector2(433,1520))*0.34]
+const ARM_AIM := Vector2(-244,0)
 const MUTATION_ICONS_A := "res://art/mutations/icons_a.png"
 const MUTATION_ICONS_B := "res://art/mutations/icons_b.png"
 const MUTATION_FRAMES := "res://art/mutations/card_frames.png"
@@ -126,7 +136,7 @@ const PRIEST_BODY := "res://art/spire/body.png"
 const PRIEST_CROWN := "res://art/spire/crown.png"
 const PRIEST_LUNG := "res://art/spire/lung.png"
 const PRIEST_BUD := "res://art/spire/bud.png"
-const PRIEST_JOINTS := [Vector2(-43,-389), Vector2(-5,-303)]
+const PRIEST_JOINTS := [Vector2(-44.1,-395.64), Vector2(-0.42,-316.26)]
 const SPIRE_IDS := ["ch_fungal_guard", "ch_medusa", "ch_sacred_seraph", "ch_mycelium"]
 # 图集坐标，部件绕自己的根部转动。电触在伞盖后方，盾、法杖和菌囊在前方。
 const SPIRE_RIGS := [
@@ -984,7 +994,8 @@ func draw_pump_priest(ci: CanvasItem, u: Dictionary, pos: Vector2, sc: float, t:
 		_draw_trait_overlay(ci, u.get("traits",{}), body, spec.stump_local if broken else Vector2(35,-52), Vector2(0.15,0.15), broken, t)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
-const MATRON_CORE := Vector2(155,430) - MATRON_PIVOTS.body
+const MATRON_NEAR := Vector2(306,396) - MATRON_PIVOTS.body
+const MATRON_CORE := Vector2(158,422) - MATRON_PIVOTS.body
 const MATRON_PIPE := Vector2(100,407) - MATRON_PIVOTS.body
 const MATRON_SHOULDER := Vector2(144,408) - MATRON_PIVOTS.body
 const MATRON_MUZZLE := Vector2(-181,825) - MATRON_PIVOTS.body
@@ -1019,8 +1030,8 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 
 	# 局部锚点（相对 matron/body.png 左上角）
 	var core_p := MATRON_CORE
-	var socket_p := Vector2(394, 489) - MATRON_PIVOTS.body
-	var root_p := Vector2(294, 396) - MATRON_PIVOTS.body
+	var socket_p := MATRON_NEAR
+	var root_p := MATRON_NEAR
 	var far_p := MATRON_SHOULDER
 	var bell_p := Vector2(488, 440) - MATRON_PIVOTS.body
 
@@ -1041,10 +1052,11 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 			PartVfx.draw_boss_pulse_wave(ci, body_xf, "boss_bell_wave", bell_p + Vector2(36, -120), 220.0 + grab_prog * 70.0, t_sec, 0.35, 2.5, Color(1.0, 0.88, 0.56, 0.65 + grab_prog * 0.3))
 			PartVfx.draw_sacred_motes(ci, body_xf, bell_p + Vector2(36, -120), t_sec, 0.27, 0.85 + grab_prog * 0.8, 1.85)
 	if grab_prog > 0.02:
-		_draw_soft_glow(ci, bell_p + Vector2(60, -140), 155.0, Color(1.0, 0.82, 0.42, 0.35 + 0.35 * sin(t_sec * 9.0)), body_xf)
+		PartVfx._draw_glow(ci,body_xf,bell_p+Vector2(60,-140),155.0,Color(1.0,0.82,0.42,0.35+0.35*sin(t_sec*9.0)))
 
 	# 圣母躯体
-	_draw_part(ci, "matron/body.png", MATRON_PIVOTS.body, body_xf, tint)
+	if opts.get("miniature", false) or not _matron_depth(ci, body_xf, t_sec, tint, wind, grab_prog):
+		_draw_part(ci, "matron/body.png", MATRON_PIVOTS.body, body_xf, tint)
 	# 空胸座遮住旧躯干的红色核心，远肩断管绘在肩甲之前。
 	var heart_broken := bool(opts.get("heart_broken",false))
 	if sheet:
@@ -1114,12 +1126,12 @@ func draw_matron(ci: CanvasItem, u: Dictionary, pos: Vector2, scale_by: float, t
 			PartVfx.draw_broken_stump_fx(ci, body_xf, core_p, t_sec, 0.48, true, 2.25)
 
 	# 肩环嫁接接口 + 融合后的猎犬兽颚
-	_draw_part(ci, "hound/graft_ring.png", HOUND_PIVOTS.graft_ring, body_xf * Transform2D(0.16, Vector2(0.72, 0.72), 0.0, socket_p), tint)
+	_draw_part(ci, "hound/graft_ring.png", HOUND_PIVOTS.graft_ring, body_xf * Transform2D(0.16, Vector2.ONE * 0.47, 0.0, socket_p), tint)
 	if grab_prog > 0.02:
-		_draw_soft_glow(ci, socket_p, 165.0, Color(1.0, 0.82, 0.42, 0.35 + 0.3 * sin(t_sec * 10.0)), body_xf)
+		PartVfx._draw_glow(ci, body_xf, socket_p, 125.0, Color(1.0, 0.82, 0.42, 0.35 + 0.3 * sin(t_sec * 10.0)))
 	if fused and not shoulder_broken:
 		var fj_sp := PartVfx.snap_pulse(t_sec, 2.6, 0.22, false)
-		var jaw_xf := body_xf * Transform2D(-0.78 + 0.06 * sin(t_sec * 3.0) + 0.30 * shoulder_wind, Vector2(0.70, 0.70), 0.0, socket_p + Vector2(-12, -16))
+		var jaw_xf := body_xf * Transform2D(1.16 + 0.06 * sin(t_sec * 3.0) - 0.12 * shoulder_wind, Vector2.ONE * 0.51, 0.0, socket_p + Vector2(-12, -16))
 		draw_beast_jaw(ci, jaw_xf, clampf(0.22 + 0.58 * float(fj_sp.open) + 0.58 * shoulder_wind, 0.0, 1.0), maxf(shoulder_wind, float(fj_sp.open) * 0.7), tint, false)
 		_draw_faction_piece(ci, "brass_order", "seam", body_xf * Transform2D(0.18, Vector2.ONE, 0.0, socket_p + Vector2(0, 32)), Vector2(180, 74), Vector2(0.5, 0.5), tint)
 		if not opts.get("miniature", false):
@@ -1544,8 +1556,201 @@ const CREATOR_LAYERS := ["layer_0_back_hoses","layer_1_veins","layer_2_skirt","l
 const CHAMBER_LAYERS := ["bg_0_far","bg_1_mid_heart","bg_2_front_pillars"]
 const GRID_X := 12
 const GRID_Y := 20
-var _creator_uv := PackedVector2Array()
-var _creator_indices := PackedInt32Array()
+var _grid_uv := PackedVector2Array()
+var _grid_indices := PackedInt32Array()
+
+func _ensure_grid():
+	if not _grid_uv.is_empty():return
+	for y in GRID_Y+1:
+		for x in GRID_X+1:
+			var i:=_grid_uv.size()
+			_grid_uv.append(Vector2(float(x)/GRID_X,float(y)/GRID_Y))
+			if x<GRID_X and y<GRID_Y:
+				var j:=i+GRID_X+1
+				_grid_indices.append_array(PackedInt32Array([i,i+1,j,j,i+1,j+1]))
+
+func _load_boss_layers(paths: Array, expected: Vector2) -> Array[Texture2D]:
+	var pieces: Array[Texture2D] = []
+	for path in paths:
+		var img := tex(str(path))
+		if not img or img.get_size() != expected:
+			return []
+		pieces.append(img)
+	return pieces
+
+const WARDEN_PIVOT := Vector2(346,500)
+const WARDEN_PORTS := [Vector2(147,260),Vector2(534,261)]
+const CLOCK_PIVOT := Vector2(296.5,353)
+const CLOCK_HAND := Vector2(39,445)
+const CLOCK_CHEST := Vector2(230,254)
+
+static func shell_offset(uv:Vector2,t:float,wind:float)->Vector2:
+	var breath := sin(t*2.6)
+	return Vector2((uv.x-0.5)*14.0*breath,-5.0*breath-4.0*wind)*(1.0-smoothstep(0.68,0.85,uv.y))
+
+static func warden_port(part:int,t:float,wind:float)->Vector2:
+	var pixel:Vector2=WARDEN_PORTS[part-4]
+	return pixel-WARDEN_PIVOT+shell_offset(pixel/Vector2(752,511),t,wind)
+
+static func clock_offset(uv:Vector2,t:float,wind:float)->Vector2:
+	var yaw := sin(t*1.25)*0.22-wind*0.30
+	return Vector2(24.0*yaw,-3.5*sin(t*2.5)-5.0*wind)*(1.0-smoothstep(0.55,0.88,uv.y))
+
+func draw_warden_body_depth(ci: CanvasItem, xf: Transform2D, t: float, tint: Color, wind: float) -> bool:
+	var pieces := _load_boss_layers(WARDEN_LAYERS, Vector2(752, 511))
+	if pieces.is_empty():
+		return false
+	_ensure_grid()
+	ci.draw_set_transform_matrix(xf)
+	var yaw := sin(t * 1.35) * 0.20 - wind * 0.28
+	var breath := sin(t * 2.6)
+	var pivot := WARDEN_PIVOT
+	var pts := PackedVector2Array()
+	var colors := PackedColorArray()
+	pts.resize(_grid_uv.size())
+	colors.resize(pts.size())
+	for layer in pieces.size():
+		for i in pts.size():
+			var uv := _grid_uv[i]
+			var p := uv * Vector2(752.0, 511.0) - pivot
+			var ground := 1.0 - smoothstep(0.76, 0.90, uv.y)
+			match layer:
+				0:
+					p.x -= 22.0 * yaw * ground
+					p.y += (1.0 - smoothstep(0.0, 0.45, uv.y)) * 3.5 * sin(t * 6.5 + uv.x * 5.0)
+				1:
+					p += shell_offset(uv,t,wind)
+				2:
+					p.x += 24.0 * yaw * ground
+					p.y -= ground * 3.0 * breath
+			pts[i] = p
+			var glint := 0.0
+			if layer >= 1:
+				var band := uv.x + uv.y * 0.40 - 0.65 - 0.8 * sin(t * 0.95) - wind * 0.25
+				glint = (0.14 if layer == 2 else 0.08) * exp(-band * band * 70.0)
+			colors[i] = tint * Color(1.0 + glint, 1.0 + glint * 0.82, 1.0 + glint * 0.52)
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), _grid_indices, pts, colors, _grid_uv, PackedInt32Array(), PackedFloat32Array(), pieces[layer].get_rid())
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	return true
+
+func draw_overseer_body_depth(ci: CanvasItem, xf: Transform2D, t: float, tint: Color, wind: float) -> bool:
+	var pieces := _load_boss_layers(OVERSEER_LAYERS, Vector2(593, 706))
+	if pieces.is_empty():
+		return false
+	_ensure_grid()
+	ci.draw_set_transform_matrix(xf)
+	var yaw := sin(t * 1.25) * 0.22 - wind * 0.30
+	var breath := sin(t * 2.5)
+	var tick := sin(t * 8.0) * 0.5 + 0.5
+	var pivot := CLOCK_PIVOT
+	var pts := PackedVector2Array()
+	var colors := PackedColorArray()
+	pts.resize(_grid_uv.size())
+	colors.resize(pts.size())
+	for layer in pieces.size():
+		for i in pts.size():
+			var uv := _grid_uv[i]
+			var p := uv * Vector2(593.0, 706.0) - pivot
+			var upper := 1.0 - smoothstep(0.55, 0.88, uv.y)
+			match layer:
+				0:
+					p.x -= 26.0 * yaw * upper
+					p.y += upper * (2.5 * tick - 3.0 * breath)
+				1:
+					var chest := smoothstep(0.22, 0.34, uv.y) * (1.0 - smoothstep(0.46, 0.62, uv.y))
+					p.x += (uv.x - 0.5) * 11.0 * breath * chest
+				2:
+					p += clock_offset(uv,t,wind)
+			pts[i] = p
+			var glint := 0.0
+			if layer == 2:
+				var band := uv.x + uv.y * 0.35 - 0.62 - 0.9 * sin(t * 0.9) - wind * 0.26
+				glint = 0.18 * exp(-band * band * 75.0)
+			colors[i] = tint * Color(1.0 + glint, 1.0 + glint * 0.86, 1.0 + glint * 0.54)
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), _grid_indices, pts, colors, _grid_uv, PackedInt32Array(), PackedFloat32Array(), pieces[layer].get_rid())
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	return true
+
+func _matron_depth(ci: CanvasItem, body_xf: Transform2D, t: float, tint: Color, wind: float, grab_prog: float) -> bool:
+	var pieces := _load_boss_layers(MATRON_LAYERS, Vector2(704, 1254))
+	if pieces.is_empty():
+		return false
+	_ensure_grid()
+	ci.draw_set_transform_matrix(body_xf)
+	var yaw := sin(t * 1.18) * 0.22 - wind * 0.26 - grab_prog * 0.18
+	var pts := PackedVector2Array()
+	var colors := PackedColorArray()
+	pts.resize(_grid_uv.size())
+	colors.resize(pts.size())
+	for layer in pieces.size():
+		for i in pts.size():
+			var uv := _grid_uv[i]
+			var p := uv * Vector2(704.0, 1254.0) - MATRON_PIVOTS.body
+			var skirt := smoothstep(0.42, 0.66, uv.y) * (1.0 - smoothstep(0.90, 0.99, uv.y))
+			match layer:
+				0:
+					var cape := smoothstep(0.28, 0.52, uv.y)
+					p.x += cape * (18.0 * sin(t * 2.15 - uv.y * 6.5) - 26.0 * yaw)
+					p.y += cape * 6.0 * cos(t * 2.0 + uv.x * 4.5)
+				1:
+					# Keep chest core socket (uv.y 0.22..0.38) rigid so PUMP_SOCKET/MATRON_HEART stay aligned.
+					p.x += skirt * (14.0 * sin(t * 1.95 - uv.y * 5.8) + 10.0 * yaw)
+					p.y += skirt * 5.0 * cos(t * 1.95 + uv.x * 4.0)
+				2:
+					var head := 1.0 - smoothstep(0.0, 0.36, uv.y)
+					p.x += 28.0 * yaw * head
+					p.y += head * 5.0 * sin(t * 2.2 - 0.3)
+			pts[i] = p
+			var glint := 0.0
+			if layer >= 1:
+				var band := uv.x + uv.y * 0.42 - 0.66 - 0.85 * sin(t * 0.92) - wind * 0.24
+				glint = (0.18 if layer == 2 else 0.10) * exp(-band * band * 80.0)
+			colors[i] = tint * Color(1.0 + glint, 1.0 + glint * 0.68, 1.0 + glint * 0.36)
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), _grid_indices, pts, colors, _grid_uv, PackedInt32Array(), PackedFloat32Array(), pieces[layer].get_rid())
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	return true
+
+func _priest_depth(ci: CanvasItem, xf: Transform2D, t: float, tint: Color, wind: float) -> bool:
+	var pieces := _load_boss_layers(PRIEST_LAYERS, Vector2(1004, 1024))
+	if pieces.is_empty():
+		return false
+	_ensure_grid()
+	ci.draw_set_transform_matrix(xf)
+	var yaw := sin(t * 1.22) * 0.22 - wind * 0.28
+	var breath := sin(t * 2.7)
+	var pivot := Vector2(501.0, 1015.0)
+	var pts := PackedVector2Array()
+	var colors := PackedColorArray()
+	pts.resize(_grid_uv.size())
+	colors.resize(pts.size())
+	for layer in pieces.size():
+		for i in pts.size():
+			var uv := _grid_uv[i]
+			var p := uv * Vector2(1004.0, 1024.0) - pivot
+			var ground := 1.0 - smoothstep(0.84, 0.96, uv.y)
+			match layer:
+				0:
+					var cloak := smoothstep(0.32, 0.56, uv.y) * ground
+					p.x += cloak * (16.0 * sin(t * 2.0 - uv.y * 6.0) - 28.0 * yaw)
+				1:
+					var rib := smoothstep(0.20, 0.34, uv.y) * (1.0 - smoothstep(0.46, 0.60, uv.y))
+					var hem := smoothstep(0.48, 0.72, uv.y) * ground
+					p.x += (uv.x - 0.5) * 14.0 * breath * rib + hem * (13.0 * sin(t * 1.9 - uv.y * 5.2) + 8.0 * yaw)
+					p.y += hem * 4.5 * cos(t * 1.9 + uv.x * 4.5)
+				2:
+					var upper := 1.0 - smoothstep(0.45, 0.72, uv.y)
+					var claw := 1.0 - smoothstep(0.08, 0.34, uv.x)
+					p += priest_head_offset(t,wind) * upper
+					p.y += claw * (12.0 * sin(t * 2.5 - 0.5) - 16.0 * wind)
+			pts[i] = p
+			var glint := 0.0
+			if layer >= 1:
+				var band := uv.x + uv.y * 0.38 - 0.64 - 0.85 * sin(t * 0.88) - wind * 0.25
+				glint = (0.16 if layer == 2 else 0.09) * exp(-band * band * 75.0)
+			colors[i] = tint * Color(1.0 + glint * 0.72, 1.0 + glint * 0.96, 1.0 + glint * 0.92)
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), _grid_indices, pts, colors, _grid_uv, PackedInt32Array(), PackedFloat32Array(), pieces[layer].get_rid())
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	return true
 
 func _creator_depth(ci:CanvasItem,body:Transform2D,t:float,tint:Color,wind:float,charge:float,broken:bool,opening:float)->bool:
 	var pieces:Array[Texture2D]=[]
@@ -1553,24 +1758,17 @@ func _creator_depth(ci:CanvasItem,body:Transform2D,t:float,tint:Color,wind:float
 		var img:=tex(DEPTH_DIR+key+".png")
 		if not img or img.get_size()!=Vector2(1024,1536):return false
 		pieces.append(img)
-	if _creator_uv.is_empty():
-		for y in GRID_Y+1:
-			for x in GRID_X+1:
-				var i:=_creator_uv.size()
-				_creator_uv.append(Vector2(float(x)/GRID_X,float(y)/GRID_Y))
-				if x<GRID_X and y<GRID_Y:
-					var j:=i+GRID_X+1
-					_creator_indices.append_array(PackedInt32Array([i,i+1,j,j,i+1,j+1]))
+	_ensure_grid()
 	ci.draw_set_transform_matrix(body)
 	var turn:=sin(t*1.16)*0.55-wind*0.85
 	var heat:=0.0 if broken else 0.19+0.14*heartbeat(t*1.05)+0.45*charge+0.24*opening
 	var pts:=PackedVector2Array()
 	var colors:=PackedColorArray()
-	pts.resize(_creator_uv.size())
+	pts.resize(_grid_uv.size())
 	colors.resize(pts.size())
 	for layer in pieces.size():
 		for i in pts.size():
-			var uv:=_creator_uv[i]
+			var uv:=_grid_uv[i]
 			var p:=uv*Vector2(1024,1536)-CREATOR_PIVOT
 			var hem:=smoothstep(0.48,1.0,uv.y)
 			match layer:
@@ -1595,7 +1793,7 @@ func _creator_depth(ci:CanvasItem,body:Transform2D,t:float,tint:Color,wind:float
 				var band:=uv.x+uv.y*0.46-0.68-0.88*sin(t*0.93)-wind*0.28
 				glint=0.16*exp(-band*band*95.0)
 			colors[i]=tint*Color(1.0+light+glint,1.0+light*0.56+glint*0.86,1.0+light*0.12+glint*0.5)
-		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(),_creator_indices,pts,colors,_creator_uv,PackedInt32Array(),PackedFloat32Array(),pieces[layer].get_rid())
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(),_grid_indices,pts,colors,_grid_uv,PackedInt32Array(),PackedFloat32Array(),pieces[layer].get_rid())
 	return true
 
 static func creator_transform(feet:Vector2, sc:float, t:float, pose:Dictionary)->Transform2D:
@@ -1886,6 +2084,15 @@ func draw_spire(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, scale_by: 
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # 司祭以裙摆为原点。千眼冠和孢子肺独立蓄力，破拆后菌芽只从对应断口生长。
+static func priest_transform(feet:Vector2,sc:float,t:float,hit:float,wind:float)->Transform2D:
+	return Transform2D(hit*0.055-0.035*wind,Vector2(1.0,1.0+0.01*sin(t*2.7))*sc,0,feet)
+
+static func priest_head_offset(t:float,wind:float)->Vector2:
+	return Vector2(30.0*(sin(t*1.22)*0.22-wind*0.28),5.0*sin(t*2.7))
+
+static func priest_joints(t:float,wind:float)->Array:
+	return [PRIEST_JOINTS[0]+priest_head_offset(t,wind)*0.42,PRIEST_JOINTS[1]]
+
 func draw_priest(ci: CanvasItem, feet: Vector2, sc: float, t: float, opts: Dictionary = {}):
 	var wave := sin(t * 2.7)
 	var hit := float(opts.get("hit", 0))
@@ -1895,12 +2102,17 @@ func draw_priest(ci: CanvasItem, feet: Vector2, sc: float, t: float, opts: Dicti
 	var base := Transform2D(0, Vector2.ONE * sc, 0, feet)
 	if not opts.get("miniature",false):
 		_draw_contact_shadow(ci, Vector2.ZERO, 212, 21, Color(0.01,0.01,0.04,0.63), base)
-	var xf := base * Transform2D(hit * 0.055 - 0.035 * wind, Vector2(1.0, 1 + 0.01 * wave), 0, Vector2.ZERO)
-	_draw_part(ci, PRIEST_BODY, Vector2(501,1015), xf.scaled_local(Vector2.ONE * 0.42), _tint_for(hit,wind))
+	var xf := priest_transform(feet,sc,t,hit,wind)
+	var joints:=priest_joints(t,wind) if not opts.get("miniature",false) else PRIEST_JOINTS
+	if broken!=4 and not opts.get("miniature",false):
+		var charge:=wind if kind=="priest_eyes" else 0.0
+		PartVfx.draw_boss_seal(ci,xf,"boss_eye_halo",joints[0]+Vector2(0,-31),90.0+12.0*charge,t*(0.22+charge*0.6),Color(0.86,0.96,1.0,0.42))
+	if opts.get("miniature", false) or not _priest_depth(ci, xf.scaled_local(Vector2.ONE * 0.42), t, _tint_for(hit, wind), wind):
+		_draw_part(ci, PRIEST_BODY, Vector2(501,1015), xf.scaled_local(Vector2.ONE * 0.42), _tint_for(hit,wind))
 	for i in 2:
-		var joint := xf.translated_local(PRIEST_JOINTS[i])
+		var joint := xf.translated_local(joints[i])
 		if broken == i+4:
-			_draw_part(ci, "crab/socket.png", CRAB_PIVOTS.socket, joint.scaled_local(Vector2(0.074,0.11)), Color.WHITE)
+			_draw_part(ci, "crab/socket.png", CRAB_PIVOTS.socket, joint.scaled_local(Vector2(0.046,0.038) if i==0 else Vector2(0.074,0.11)), Color.WHITE)
 			var growth := float(opts.get("bud",0))
 			if growth > 0:
 				var bud_tint := Color("ff8059") if opts.get("sealed",false) else Color.WHITE
@@ -1909,8 +2121,8 @@ func draw_priest(ci: CanvasItem, feet: Vector2, sc: float, t: float, opts: Dicti
 		var charge := wind if kind == ["priest_eyes","priest_lung"][i] else 0.0
 		var selected := int(opts.get("side",-1)) == i+4 and broken < 0
 		var tint := _tint_for(hit,0) * Color(1 + charge * 0.60, 1 + charge * 0.36, 1 + charge * 0.14)
-		var size := 0.295 + charge * 0.026 if i == 0 else 0.218 + wave * 0.010 + charge * 0.044
-		var pivot := Vector2(322,264) if i == 0 else Vector2(270,222)
+		var size := 0.295 + charge * 0.026 if i == 0 else 0.18 + wave * 0.006 + charge * 0.018
+		var pivot := Vector2(330,270) if i == 0 else Vector2(270,222)
 		_draw_part(ci, PRIEST_CROWN if i == 0 else PRIEST_LUNG, pivot, joint.scaled_local(Vector2.ONE * size), tint)
 		if charge > 0.05:
 			ci.draw_set_transform_matrix(joint)
@@ -1932,28 +2144,27 @@ func draw_priest(ci: CanvasItem, feet: Vector2, sc: float, t: float, opts: Dicti
 	if not opts.get("miniature", false):
 		var p_growth := float(opts.get("bud", 0.0))
 		if broken == 4:
-			PartVfx.draw_broken_stump_fx(ci, xf, PRIEST_JOINTS[0], t, 0.2, false, 1.05)
+			PartVfx.draw_broken_stump_fx(ci, xf, joints[0], t, 0.2, false, 0.56)
 			if p_growth > 0.05:
 				if opts.get("sealed", false):
-					PartVfx.draw_embers(ci, xf, PRIEST_JOINTS[0], t, 0.3, 1.15, 1.0)
+					PartVfx.draw_embers(ci, xf, joints[0], t, 0.3, 1.15, 1.0)
 				else:
-					PartVfx.draw_spores(ci, xf, PRIEST_JOINTS[0], t, 0.3, Color("9c7cff"), 1.0 + p_growth * 0.6, 1.05)
+					PartVfx.draw_spores(ci, xf, joints[0], t, 0.3, Color("9c7cff"), 1.0 + p_growth * 0.6, 1.05)
 		else:
 			var eye_c := wind if kind == "priest_eyes" else 0.0
-			PartVfx.draw_boss_seal(ci, xf, "boss_eye_halo", PRIEST_JOINTS[0] + Vector2(0, -34), 116.0 + eye_c * 32.0, t * (0.22 + eye_c * 0.6), Color(0.86, 0.96, 1.0, 0.72 + eye_c * 0.26))
-			PartVfx.draw_sacred_motes(ci, xf, PRIEST_JOINTS[0] + Vector2(0, -34), t, 0.15, 1.1 + eye_c * 0.8, 1.08)
+			PartVfx.draw_sacred_motes(ci, xf, joints[0] + Vector2(0, -34), t, 0.15, 1.1 + eye_c * 0.8, 1.08)
 			if eye_c > 0.12:
-				PartVfx.draw_electric_arcs(ci, xf, PRIEST_JOINTS[0] + Vector2(-58, -46), PRIEST_JOINTS[0] + Vector2(58, -18), t, 0.28, Color("ffe594"), 1.1 + eye_c, 1.05)
+				PartVfx.draw_electric_arcs(ci, xf, joints[0] + Vector2(-58, -46), joints[0] + Vector2(58, -18), t, 0.28, Color("ffe594"), 1.1 + eye_c, 1.05)
 		if broken == 5:
-			PartVfx.draw_broken_stump_fx(ci, xf, PRIEST_JOINTS[1], t, 0.55, false, 1.05)
+			PartVfx.draw_broken_stump_fx(ci, xf, joints[1], t, 0.55, false, 1.05)
 			if p_growth > 0.05:
 				if opts.get("sealed", false):
-					PartVfx.draw_embers(ci, xf, PRIEST_JOINTS[1], t, 0.6, 1.15, 1.0)
+					PartVfx.draw_embers(ci, xf, joints[1], t, 0.6, 1.15, 1.0)
 				else:
-					PartVfx.draw_spores(ci, xf, PRIEST_JOINTS[1], t, 0.6, Color("6cf2d8"), 1.05 + p_growth * 0.6, 1.05)
+					PartVfx.draw_spores(ci, xf, joints[1], t, 0.6, Color("6cf2d8"), 1.05 + p_growth * 0.6, 1.05)
 		else:
 			var lung_c := wind if kind == "priest_lung" else 0.0
-			PartVfx.draw_spores(ci, xf, PRIEST_JOINTS[1] + Vector2(-10, -12), t, 0.42, Color("6cf2d8"), 1.15 + lung_c * 0.9, 1.12 + lung_c * 0.2)
+			PartVfx.draw_spores(ci, xf, joints[1] + Vector2(-10, -12), t, 0.42, Color("6cf2d8"), 1.15 + lung_c * 0.9, 1.12 + lung_c * 0.2)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # 第五层心室 3 种专属敌人（黄金齿轮卫 / 圣骸拟态体 / 律法执行官）
@@ -2011,10 +2222,108 @@ func draw_chamber_court(ci: CanvasItem, sp: int, u: Dictionary, pos: Vector2, sc
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # 无尽深渊独立首领「深渊主宰」（双独立可拆部位：4=拟态巨臂, 5=深渊核）
-static func sovereign_joint_world(part_id: int, feet: Vector2, sc: float, t: float = 0.0) -> Vector2:
+var _sovereign_layers: Array[Texture2D] = []
+var _sovereign_loaded := false
+var _sovereign_uv: Array[PackedVector2Array] = []
+
+func sovereign_depth_ready() -> bool:
+	if _sovereign_loaded:return not _sovereign_layers.is_empty()
+	_sovereign_loaded = true
+	_ensure_grid()
+	for path in SOVEREIGN_LAYERS:
+		var layer := tex(path)
+		if not layer or layer.get_size() != Vector2(2496,1664):
+			_sovereign_layers.clear()
+			return false
+		_sovereign_layers.append(layer)
+	# 光环与披风同图，裁开后各自运动。巨臂和头冠也分别绘制。
+	for rect:Rect2 in [Rect2(32,248,796,1390), Rect2(30,262,802,1348), SOVEREIGN_ARM.organ]:
+		var coords := PackedVector2Array()
+		for uv in _grid_uv:
+			coords.append((rect.position + uv * rect.size) / _sovereign_layers[0].get_size())
+		_sovereign_uv.append(coords)
+	return true
+
+static func sovereign_transform(feet:Vector2, sc:float, t:float, hit:float, wind:float) -> Transform2D:
 	var wave := sin(t * 2.3)
-	var off: Vector2 = SOVEREIGN_JOINTS[0 if part_id == 4 else 1]
-	return feet + (off + Vector2(0, -10.0 * wave)) * sc
+	return Transform2D(hit * 0.06 - wind * 0.04, Vector2(1.0,1.0 + 0.01 * wave) * sc, 0, feet + Vector2(0,-10.0 * wave))
+
+# 绕垂直轴投影胸甲曲面。关节、选中提示和破拆飞出点使用相同的局部坐标。
+static func _sovereign_project(p:Vector2, yaw:float, z:float) -> Vector2:
+	var depth := z * (1.0 - clampf(p.x * p.x / 18000.0, 0.0, 1.0))
+	p.x = cos(yaw) * p.x + sin(yaw) * depth
+	return p
+
+static func sovereign_yaw(t:float, wind:float) -> float:
+	return 0.27 * sin(t * 1.28) - 0.32 * wind
+
+static func sovereign_arm_pose(t:float, wind:float, yaw:float) -> Transform2D:
+	var turn := -1.28 + 0.06 * sin(t * 2.3) + 0.105 * wind
+	var stretch := Vector2(cos(yaw * 0.68), 1.0 - yaw * 0.18) * (1.0 + 0.06 * wind)
+	return Transform2D(turn,stretch,0,_sovereign_project(SOVEREIGN_JOINTS[0],yaw,48.0))
+
+# 肩端保持刚性，肘弯沿圆弧过渡，爪部沿切线向前伸。
+static func _bend_arm(p:Vector2) -> Vector2:
+	var reach := -p.x-40.0
+	if reach<=0.0:return p
+	var angle := minf(1.22,reach/126.0)
+	var center := Vector2(-40.0-126.0*sin(angle),126.0*(cos(angle)-1.0))
+	return center + Vector2(angle*126.0-reach,p.y).rotated(angle)
+
+func sovereign_joint_world(part_id:int, feet:Vector2, sc:float, t:float, hit:float, wind:float, aim:bool=false) -> Vector2:
+	var body := sovereign_transform(feet,sc,t,hit,wind)
+	var depth := sovereign_depth_ready()
+	var yaw := sovereign_yaw(t,wind) if depth else 0.0
+	if part_id == 5:return body * _sovereign_project(SOVEREIGN_JOINTS[1],yaw,48.0)
+	var arm := body * sovereign_arm_pose(t,wind,yaw)
+	if not aim:return arm.origin
+	return arm * (_bend_arm(ARM_AIM) if depth else ARM_AIM)
+
+func _sovereign_mesh(ci:CanvasItem, layer:int, xf:Transform2D, t:float, yaw:float, wind:float, tint:Color):
+	var sheet := _sovereign_layers[layer]
+	var coords := _sovereign_uv[layer]
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	points.resize(coords.size())
+	colors.resize(coords.size())
+	for i in coords.size():
+		var uv := _grid_uv[i]
+		var pixel := coords[i] * sheet.get_size()
+		var p := (pixel - Vector2(SOVEREIGN_BODY.pivot)) * float(SOVEREIGN_BODY.size)
+		var hem := smoothstep(-260.0,25.0,p.y)
+		match layer:
+			0: # 背部血管与披风滞后于胸甲，肩线以下逐渐放开。
+				# 颈后断管根部收进领口，避免转身时从肩甲外露出切面。
+				var collar := 1.0 - smoothstep(-426.0,-348.0,p.y)
+				p = _sovereign_project(p,yaw,lerpf(-34.0,48.0,collar))
+				p.y += collar * 12.0
+				p.x += hem * (16.0 * sin(t*2.25 - uv.y*5.5 + uv.x*2.0) - wind*22.0)
+				p.y += hem * 7.0 * sin(uv.x*8.0 - t*2.4)
+			1:
+				p = _sovereign_project(p,yaw,48.0)
+				p.x += hem * (8.0 * sin(t*2.25 - uv.y*4.7) + wind*9.0)
+				p.y += hem * 3.5 * cos(t*2.25 + uv.x*5.0)
+			2: # 锁住肩轴，爪尖随蓄力张开。
+				p = (pixel - Vector2(SOVEREIGN_ARM.pivot)) * float(SOVEREIGN_ARM.size)
+				var claw := 1.0 - smoothstep(0.16,0.49,uv.x)
+				p.y += claw * (p.y * (0.09*sin(t*2.8) + 0.27*wind) + 7.0*sin(t*2.3-0.7))
+				p = _bend_arm(p)
+		points[i] = p
+		var band := uv.x + 0.32 * uv.y - 0.6 - 1.6 * yaw
+		var sheen := (0.07 if layer == 0 else 0.34) * exp(-band*band*55.0)
+		colors[i] = tint * Color(1.0+sheen,1.0+0.82*sheen,1.0+0.6*sheen)
+	ci.draw_set_transform_matrix(xf)
+	RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(),_grid_indices,points,colors,coords,PackedInt32Array(),PackedFloat32Array(),sheet.get_rid())
+
+func _sovereign_body(ci:CanvasItem, xf:Transform2D, t:float, yaw:float, wind:float, tint:Color):
+	var halo := (Vector2(SOVEREIGN_HALO.pivot) - Vector2(SOVEREIGN_BODY.pivot)) * 0.34
+	halo = _sovereign_project(halo,yaw,-26.0) + Vector2(0,6.0*sin(t*2.0)-wind*12.0)
+	_draw_atlas_organ(ci,_sovereign_layers[0],SOVEREIGN_HALO,xf.translated_local(halo),yaw*0.37,Vector2(cos(yaw),1.0+0.17*sin(t*1.8)),tint)
+	_sovereign_mesh(ci,0,xf,t,yaw,wind,tint)
+	_sovereign_mesh(ci,1,xf,t,yaw,wind,tint)
+	var neck := (Vector2(SOVEREIGN_HEAD.pivot) - Vector2(SOVEREIGN_BODY.pivot)) * 0.34
+	neck = _sovereign_project(neck,yaw,48.0) + Vector2(0,2.0*sin(t*2.3))
+	_draw_atlas_organ(ci,_sovereign_layers[2],SOVEREIGN_HEAD,xf.translated_local(neck),yaw*0.29,Vector2(cos(yaw),1.0),tint)
 
 func draw_endless_sovereign(ci: CanvasItem, feet: Vector2, sc: float, t: float, opts: Dictionary = {}):
 	var sheet := tex(SOVEREIGN_ATLAS)
@@ -2034,46 +2343,57 @@ func draw_endless_sovereign(ci: CanvasItem, feet: Vector2, sc: float, t: float, 
 		_draw_contact_shadow(ci, Vector2(0, 12), 210, 22, Color(0.03, 0.01, 0.08, 0.65), Transform2D(0, Vector2.ONE * sc, 0, feet))
 		PartVfx.draw_boss_seal(ci, Transform2D(0, Vector2.ONE * sc, 0, feet), "boss_abyss_vortex", Vector2(0, 8), 240.0, t * 0.42, Color(echo_col.r * 0.5 + 0.5, echo_col.g * 0.5 + 0.5, echo_col.b * 0.5 + 0.5, 0.62 + wind * 0.3), 0.22)
 		PartVfx.draw_boss_seal(ci, base, "boss_abyss_vortex", Vector2(-12, -310), 215.0 + wind * 45.0, -t * 0.34, Color(echo_col.r * 0.55 + 0.45, echo_col.g * 0.55 + 0.45, echo_col.b * 0.55 + 0.45, 0.68 + wind * 0.28))
-		_draw_soft_glow(ci, Vector2(0, -290), 210 + 24 * wave, Color(echo_col, 0.14 + 0.16 * wind), base)
-	var xf := base * Transform2D(hit * 0.06 - wind * 0.04, Vector2(1.0, 1.0 + 0.01 * wave), 0, Vector2.ZERO)
+		PartVfx._draw_glow(ci, base, Vector2(0, -290), 238 + 24 * wave, Color(echo_col, 0.21 + 0.22 * wind))
+	var xf := sovereign_transform(feet,sc,t,hit,wind)
 	var tint := _tint_for(hit, wind)
-	# 主躯干
-	_draw_atlas_organ(ci, sheet, SOVEREIGN_BODY, xf, 0.0, Vector2.ONE, tint)
+	var depth := not miniature and sovereign_depth_ready()
+	var yaw := sovereign_yaw(t,wind) if depth else 0.0
+	var stump := _sovereign_layers[0] if depth else sheet
+	if depth:
+		_sovereign_body(ci,xf,t,yaw,wind,tint)
+	else:
+		_draw_atlas_organ(ci, sheet, SOVEREIGN_BODY, xf, 0.0, Vector2.ONE, tint)
 	# 部位 5：深渊核（胸腔空洞）
-	var core_j := xf.translated_local(SOVEREIGN_JOINTS[1])
+	var core_j := xf.translated_local(_sovereign_project(SOVEREIGN_JOINTS[1],yaw,48.0))
 	if broken_core:
 		if not miniature:
-			_draw_atlas_organ(ci, sheet, SOVEREIGN_STUMP, core_j, 0.1, Vector2.ONE * 0.72, tint)
+			_draw_atlas_organ(ci, stump, SOVEREIGN_STUMP, core_j, 0.1, Vector2.ONE * 0.54, tint)
 	else:
-		var c_pulse := 1.0 + 0.05 * sin(t * 4.5) + 0.14 * wind
+		var c_pulse := 1.0 + 0.018 * sin(t * 4.5) + 0.035 * wind
 		var c_tint := tint * (Color(1.16, 1.12, 1.24) if side == 5 else Color(0.95, 0.95, 1.0))
-		_draw_atlas_organ(ci, sheet, SOVEREIGN_CORE, core_j, 0.06 * wave, Vector2.ONE * c_pulse, c_tint)
+		if depth:
+			var beat := heartbeat(t * 1.25)
+			c_pulse += 0.025 * beat
+			PartVfx._draw_glow(ci,core_j,Vector2.ZERO,76.0,Color(echo_col,0.36+0.22*beat+0.24*wind))
+		_draw_atlas_organ(ci, _sovereign_layers[1] if depth else sheet, SOVEREIGN_CORE, core_j, 0.06 * wave, Vector2(cos(yaw),1.0) * c_pulse, c_tint)
 		if not miniature and side == 5:
 			ci.draw_set_transform_matrix(core_j)
 			for a in [0.0, PI]:
-				ci.draw_arc(Vector2.ZERO, 88, a - 0.36, a + 0.36, 14, Color("ffe5a4"), 3.2, true)
+				ci.draw_arc(Vector2.ZERO, 48, a - 0.36, a + 0.36, 14, Color("ffe5a4"), 3.2, true)
 	# 部位 4：拟态巨臂（左肩空槽）
-	var arm_j := xf.translated_local(SOVEREIGN_JOINTS[0])
+	var arm_j := xf * sovereign_arm_pose(t,wind,yaw)
 	if broken_arm:
 		if not miniature:
-			_draw_atlas_organ(ci, sheet, SOVEREIGN_STUMP, arm_j, -0.18, Vector2.ONE * 0.85, tint)
+			_draw_atlas_organ(ci, stump, SOVEREIGN_STUMP, arm_j, -0.18, Vector2.ONE * 0.60, tint)
 	else:
-		var a_rot := -0.06 + 0.07 * wave - 0.34 * wind
 		var a_tint := tint * (Color(1.18, 1.12, 1.22) if side == 4 else Color(0.94, 0.94, 1.0))
-		_draw_atlas_organ(ci, sheet, SOVEREIGN_ARM, arm_j, a_rot, Vector2.ONE * (1.0 + 0.06 * wind), a_tint)
+		if depth:
+			_sovereign_mesh(ci,2,arm_j,t,yaw,wind,a_tint)
+		else:
+			_draw_atlas_organ(ci, sheet, SOVEREIGN_ARM, arm_j, 0.0, Vector2.ONE, a_tint)
 		if not miniature and side == 4:
 			ci.draw_set_transform_matrix(arm_j)
 			for a in [0.0, PI]:
-				ci.draw_arc(Vector2(-150, 0), 96, a - 0.32, a + 0.32, 14, Color("ffe5a4"), 3.2, true)
+				ci.draw_arc(_bend_arm(ARM_AIM) if depth else ARM_AIM, 82, a - 0.32, a + 0.32, 14, Color("ffe5a4"), 3.2, true)
 	if not miniature:
 		if broken_core:
-			PartVfx.draw_broken_stump_fx(ci, xf, SOVEREIGN_JOINTS[1], t, 0.3, true, 1.55)
+			PartVfx.draw_broken_stump_fx(ci, core_j, Vector2.ZERO, t, 0.3, true, 1.55)
 		else:
-			PartVfx.draw_electric_arcs(ci, xf, SOVEREIGN_JOINTS[1] + Vector2(-65, -24), SOVEREIGN_JOINTS[1] + Vector2(68, 28), t, 0.22, echo_col, 1.05 + wind * 0.7, 1.4)
+			PartVfx.draw_electric_arcs(ci, core_j, Vector2(-23, -15), Vector2(24, 13), t, 0.22, echo_col, 0.65 + wind * 0.7, 0.72)
 		if broken_arm:
-			PartVfx.draw_broken_stump_fx(ci, xf, SOVEREIGN_JOINTS[0], t, 0.65, true, 1.55)
+			PartVfx.draw_broken_stump_fx(ci, arm_j, Vector2.ZERO, t, 0.65, true, 1.55)
 		else:
-			PartVfx.draw_electric_arcs(ci, xf, SOVEREIGN_JOINTS[0] + Vector2(-180, -32), SOVEREIGN_JOINTS[0] + Vector2(-42, 46), t, 0.68, Color("ffd27d"), 0.95 + wind * 0.8, 1.35)
+			PartVfx.draw_electric_arcs(ci, arm_j, _bend_arm(Vector2(-180,-19)) if depth else Vector2(-180,-19), Vector2(-42, 15), t, 0.68, Color("ffd27d"), 0.65 + wind * 0.8, 0.75)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 # 全层区/嫁接件统一飞肢解析与渲染
@@ -2142,6 +2462,8 @@ func draw_flying_limb(ci: CanvasItem, fl: Dictionary) -> bool:
 	var lp := str(fl.get("limb_part", ""))
 	var fspec := flying_limb_spec(z, sp, lp)
 	var t := tex(str(fspec.path))
+	if lp in ["endless:4","endless:5"] and sovereign_depth_ready():
+		t = _sovereign_layers[2 if lp == "endless:4" else 1]
 	if t == null:
 		return false
 	var alpha := clampf(float(fl.get("life", 1.0)) * 1.4, 0.0, 1.0)

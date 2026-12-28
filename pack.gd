@@ -9,12 +9,29 @@ func _init():
 	paths.append_array(["menu.tscn","menu.gd","preferences.gd","art/menu/bg.png"])
 	paths.append_array(["canal.gd","art/gate/canal.png","art/gate/parts.png"])
 	paths.append_array(["diver.gd","art/rig/workbench.png","art/rig/base.png","art/rig/organs.png","art/rig/batch1a_organs.png","art/rig/crawler_body.png","art/rig/crawler_parts.png","art/rig/mutant_frames.png","art/rig/batch1b_organs_a.png","art/rig/batch1b_organs_b.png","art/rig/batch1b_blueprints.png","art/rig/batch2_organs_a.png","art/rig/batch2_organs_b.png","art/rig/batch2_blueprints.png","art/rig/batch3_organs_a.png","art/rig/batch3_organs_b.png","art/rig/batch3_blueprints_hover.png","art/rig/batch4_organs_a.png","art/rig/batch4_organs_b.png","art/rig/batch4_organs_c.png","art/lab/specimens.png","art/reef/enemies.png","art/bell/workshop_bg.png","art/bell/split.png","art/bell/overseer.png","art/culture/jaw_parts.png","art/culture/micro_organs.png","art/culture/forbidden_parts.png","art/culture/aberration_parts.png","art/culture/ribbon_flesh.png","art/culture/ribbon_insect.png","art/culture/ribbon_sacred.png","art/culture/ribbon_demon.png","art/culture/ribbon_biomech.png","art/culture/ribbon_spine.png"])
+	paths.append_array([
+		"art/rig/diver_layers/arm/hand.png",
+		"art/rig/diver_layers/arm/upper_arm.png",
+		"art/rig/diver_layers/arm/forearm.png",
+		"art/rig/diver_layers/arm/shoulder_cap.png",
+		"art/rig/diver_layers/leg/thigh.png",
+		"art/rig/diver_layers/leg/shin.png",
+		"art/rig/diver_layers/leg/boot.png",
+		"art/rig/diver_layers/head/shell.png",
+		"art/rig/diver_layers/head/side_cap.png",
+		"art/rig/diver_layers/head/visor.png",
+		"art/rig/diver_layers/torso/suit_clean.png",
+	])
 	paths.append_array(["art/lab/conservatory.png","art/lab/vessel.png","art/lab/grafts.png","art/lab/stations.png","art/lab/hearts_and_seeds.png"])
 	paths.append_array(["art/spire/cathedral.png","art/spire/choir.png","art/spire/body.png","art/spire/crown.png","art/spire/lung.png","art/spire/bud.png"])
 	paths.append_array(["art/furnace/foundry.png","art/furnace/pumps.png"])
 	paths.append_array(["art/chamber/ventricle.png","art/chamber/angel.png","art/chamber/court.png"])
 	paths.append_array(["art/chamber/creator.png","art/chamber/regalia.png"])
 	var renderer=preload("res://enemy_draw.gd")
+	var stage=preload("res://depth_stage.gd")
+	paths.append("depth_stage.gd")
+	for path in stage.MENU+stage.CANAL+stage.BELL+stage.FURNACE+stage.SPIRE+renderer.SOVEREIGN_LAYERS+renderer.WARDEN_LAYERS+renderer.OVERSEER_LAYERS+renderer.MATRON_LAYERS+renderer.PRIEST_LAYERS:
+		paths.append(path.trim_prefix("res://"))
 	for layer in renderer.CREATOR_LAYERS+renderer.CHAMBER_LAYERS:
 		paths.append(renderer.DEPTH_DIR.trim_prefix("res://")+layer+".png")
 	paths.append_array(["art/endless/abyss_bg.png","art/endless/sovereign.png"])

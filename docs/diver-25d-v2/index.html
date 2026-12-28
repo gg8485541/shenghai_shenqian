@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 潜骸动作试装</title>
+<style>
+*{box-sizing:border-box}
+body{background:radial-gradient(ellipse at top,#183335,#071215 70%);color:#e9d6b6;font:15px/1.5 "Microsoft YaHei",sans-serif;margin:0;min-height:100vh;display:grid;place-items:center}
+main{width:min(96vw,1320px,calc((100vh - 181px)*16/9));min-width:min(96vw,760px);padding:12px 0}
+header,nav,footer,.transport,.buttons{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:12px}
+h1{font:600 clamp(18px,2vw,26px) SimSun,serif;letter-spacing:.09em;margin:0;color:#ffe1ad}
+small{letter-spacing:.13em;color:#86beb7;font-size:11px}
+a,button{color:#b9d0cc;font:inherit;cursor:pointer;text-decoration:none}
+button{background:#102327;border:1px solid #355157;padding:8px 16px;border-radius:3px;white-space:nowrap}
+button:hover,a:hover{color:#ffeac3;border-color:#bfa879}
+button[aria-pressed=true]{background:#dcc197;color:#191b18;border-color:#f6d99d;font-weight:bold}
+figure{margin:0;position:relative;border:1px solid #87704e;box-shadow:0 10px 36px #0006}
+canvas{display:block;width:100%;cursor:pointer}
+.tag{position:absolute;left:2.2%;top:4%;pointer-events:none;display:grid;gap:3px;text-shadow:0 1px 5px #000}
+b{font:600 clamp(16px,2vw,23px) SimSun,serif;letter-spacing:.09em}
+nav{margin-top:15px;justify-content:space-between;flex-wrap:wrap}
+.transport{flex:1;min-width:255px}
+input{min-width:80px;flex:1;accent-color:#ecc786;cursor:pointer}
+footer{justify-content:space-between;font-size:13px;color:#96aca9;margin-top:12px}
+output{font-variant-numeric:tabular-nums;font-size:13px}
+@media(max-width:780px){button{padding:7px 10px;font-size:13px}.buttons{gap:5px}.tag small,footer span{display:none}header a{font-size:13px}footer{justify-content:center}}
+</style>
+<main>
+<header><div><small>圣骸深潜　/　骨钟工坊</small><h1>潜骸 · 动作试装</h1></div><a href="../diver-25d-v1/index.html" target="_blank" rel="noopener">打开 V1 原版 ↗</a></header>
+<figure><canvas id="stage" width="1600" height="900" aria-label="潜骸角色动作预览，点击暂停或播放"></canvas>
+<div class="tag"><small>V2　/　分层动作预览</small><b id="phase">装载中…</b></div></figure>
+<nav><div class="buttons" id="modes">
+<button data-mode="all" aria-pressed="true">连播</button>
+<button data-mode="idle">待机</button>
+<button data-mode="thrust" id="act-thrust">突刺</button>
+<button data-mode="guard" id="act-guard">格挡</button>
+<button data-mode="hit" id="act-hit">受击</button>
+</div>
+<div class="transport"><button id="pause">暂停</button><input id="seek" type="range" min="0" max="1000" value="0" aria-label="动作进度"><output id="clock">0.00 s</output><button id="slow" aria-pressed="false">半速</button></div></nav>
+<footer><div><a href="compare.mp4" target="_blank">半速对比视频 ↗</a>　<a href="compare.jpg" target="_blank">关键帧对比 ↗</a></div><span>移动鼠标看视差　·　拖动进度条定格　·　空格播放</span></footer>
+</main>
+<script src="../diver-25d-v1/assets_data.js"></script>
+<script src="pose.js"></script>
+</html>

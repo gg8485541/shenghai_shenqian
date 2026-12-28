@@ -12,6 +12,8 @@ const ZONE_RESUME={"reef":"继续泄压肉渠","bell":"继续骨钟工坊","furn
 var path=Lab.SAVE
 var prefs
 var bg
+const DepthStage = preload("res://depth_stage.gd")
+var landscape := DepthStage.new()
 var glow
 var serif=SystemFont.new()
 var font=SystemFont.new()
@@ -42,6 +44,7 @@ func _ready():
 	var bg_path="res://art/menu/bg.png" if FileAccess.file_exists("res://art/menu/bg.png") else "res://docs/art-v1/0.png"
 	if FileAccess.file_exists(bg_path) and img.load_png_from_buffer(FileAccess.get_file_as_bytes(bg_path))==OK:
 		bg=ImageTexture.create_from_image(img)
+	landscape.mount(self,DepthStage.MENU,bg)
 	var gradient=Gradient.new()
 	gradient.offsets=PackedFloat32Array([0,.18,.55,1])
 	gradient.colors=PackedColorArray([Color.WHITE,Color(1,1,1,.55),Color(1,1,1,.12),Color.TRANSPARENT])
@@ -266,6 +269,9 @@ func _input(event):
 
 func _process(delta):
 	clock+=delta
+	if landscape.sprite:
+		landscape.follow(get_local_mouse_position(),delta)
+		landscape.animate(landscape.sprite.material,clock,false)
 	queue_redraw()
 
 func label(s,x,y,size,color,face):
@@ -276,7 +282,7 @@ func diamond(x,y,r,c):
 	draw_colored_polygon(PackedVector2Array([Vector2(x-r,y),Vector2(x,y-r),Vector2(x+r,y),Vector2(x,y+r)]),c)
 
 func _draw():
-	if bg:draw_texture_rect(bg,Rect2(0,0,1600,900),false)
+	if bg and not landscape.sprite:draw_texture_rect(bg,Rect2(0,0,1600,900),false)
 	var shade=Color("031f24")
 	draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(610,0),Vector2(610,900),Vector2(0,900)]),PackedColorArray([Color(shade,.82),Color(shade,0),Color(shade,0),Color(shade,.82)]))
 	draw_texture_rect(glow,Rect2(695,-480,1200,1050),false,Color(1,.92,.62,.16+.09*sin(clock*.65)))

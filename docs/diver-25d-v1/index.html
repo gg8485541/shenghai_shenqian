@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圣骸深潜 · 潜骸主角 2.5D 纯代码立体试点演示</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  color-scheme:dark;
+  --amber:#ffd28b;
+  --gold:#d9a252;
+  --cyan:#7fdfd6;
+  --low:#adc4c4;
+  --line:#2b4046;
+  --panel:#08151a;
+}
+body{
+  margin:0;
+  background:radial-gradient(ellipse at 35% 0,#133339,transparent 60%),#050d12;
+  color:#f3eedf;
+  font:14px/1.6 "Microsoft YaHei","PingFang SC",sans-serif;
+  min-height:100vh;
+}
+main{width:min(96%,1760px);margin:auto;padding:18px 0 36px}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+header small{display:block;color:var(--amber);letter-spacing:.14em;font-size:12px}
+h1{margin:2px 0 0;font:700 26px/1.3 "SimSun","STKaiti",serif;letter-spacing:.1em;color:#fff2d6}
+.badge{padding:4px 10px;border:1px solid var(--line);background:#0c1f25;color:var(--cyan);font-size:12px;letter-spacing:.06em}
+section{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 320px;
+  border:1px solid var(--line);
+  background:var(--panel);
+  box-shadow:0 18px 48px rgba(0,0,0,.55);
+}
+figure{position:relative;margin:0;line-height:0;background:#03080c;overflow:hidden;align-self:start}
+canvas{width:100%;display:block;aspect-ratio:16/9;cursor:grab}
+canvas:active{cursor:grabbing}
+#hud{
+  position:absolute;top:14px;left:15px;
+  padding:6px 13px;
+  background:rgba(4,14,20,.82);
+  color:var(--amber);
+  border-left:2px solid var(--amber);
+  font-size:13px;line-height:1.5;
+  pointer-events:none;
+}
+#hint{
+  position:absolute;bottom:12px;left:15px;
+  padding:4px 10px;
+  background:rgba(4,14,20,.72);
+  color:var(--low);
+  font-size:12px;
+  pointer-events:none;
+}
+aside{
+  display:flex;flex-direction:column;gap:12px;
+  border-left:1px solid var(--line);
+  padding:16px 18px;
+  background:linear-gradient(180deg,#0a1a20,#071217);
+}
+.group{border-top:1px solid var(--line);padding-top:10px}
+.group:first-child{border-top:0;padding-top:0}
+.group-title{color:var(--amber);font-size:12px;letter-spacing:.12em;margin-bottom:7px;display:flex;justify-content:space-between}
+.btn-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.btn-grid .wide{grid-column:span 2}
+button{
+  font:inherit;font-size:13px;
+  background:#0e242a;color:#e7ece8;
+  border:1px solid var(--line);
+  padding:7px 8px;cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s;
+}
+button:hover{border-color:var(--gold);color:var(--amber)}
+button[aria-pressed="true"]{
+  border-color:var(--amber);color:var(--amber);
+  background:#2d2418;font-weight:700;
+}
+button.action{background:#19343a;border-color:#3a6a72;color:var(--cyan)}
+button.action:hover{background:#234952;border-color:var(--cyan)}
+.slider-row{display:flex;flex-direction:column;gap:3px;margin-top:6px}
+.slider-row label{display:flex;justify-content:space-between;font-size:12px;color:var(--low)}
+.slider-row output{color:var(--amber);font-variant-numeric:tabular-nums}
+input[type="range"]{width:100%;margin:0;accent-color:var(--amber);cursor:ew-resize}
+.note{font-size:12px;color:var(--low);line-height:1.55;margin:0}
+details{margin-top:16px;border:1px solid var(--line);background:var(--panel);padding:0 16px 14px}
+summary{padding:12px 0;cursor:pointer;color:var(--amber);letter-spacing:.1em;font-weight:700}
+#gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:10px;margin-top:6px}
+.card{
+  background:#0c1c22;border:1px solid #21343a;padding:8px;text-align:center;
+}
+.card .thumb{
+  height:130px;display:flex;align-items:center;justify-content:center;
+  background:repeating-conic-gradient(#1b2e35 0 25%,#122228 0 50%) 50%/18px 18px;
+  margin-bottom:6px;overflow:hidden;
+}
+.card img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.card .name{font-size:13px;color:#f3eedf;font-weight:700}
+.card .meta{font-size:11px;color:var(--cyan)}
+@media(max-width:1080px){
+  section{grid-template-columns:1fr}
+  aside{border-left:0;border-top:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <small>圣骸深潜 · 经典六槽主角 · 纯代码 Z 深度视差 + 柔性围巾网格 + 动态黄铜扫光</small>
+      <h1>潜骸主角 · 2.5D 立体效果实时交互演示</h1>
+    </div>
+    <span class="badge">零额外拆图 · 100% 复用原模块化部件 · 兼容换装</span>
+  </header>
+
+  <section>
+    <figure>
+      <canvas id="stage" width="1600" height="900"></canvas>
+      <div id="hud">正在载入主角模块化部件…</div>
+      <div id="hint">移动鼠标控制 3D 视角与眼罩追踪 · 点击画布触发肉钻突刺 · 滚轮微调景深</div>
+    </figure>
+
+    <aside>
+      <div class="group">
+        <div class="group-title"><span>视图模式</span><span>实时对照</span></div>
+        <div class="btn-grid">
+          <button id="mode-25d" aria-pressed="true" class="wide">2.5D 立体分层模式</button>
+          <button id="mode-flat" aria-pressed="false">原版平面 2D</button>
+          <button id="mode-explode" aria-pressed="false">3D 部件爆炸图</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title"><span>背景舞台</span><span>联调测试</span></div>
+        <div class="btn-grid">
+          <button id="bg-bell" aria-pressed="true">骨钟工坊 2.5D</button>
+          <button id="bg-dark" aria-pressed="false">纯暗检视台</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title"><span>动态演出</span><span>经典六槽交互</span></div>
+        <div class="btn-grid">
+          <button id="act-thrust" class="action">肉钻突刺</button>
+          <button id="act-guard" class="action">锯盾格挡</button>
+          <button id="tog-walk" aria-pressed="false">行走步态</button>
+          <button id="act-hit" class="action">受击后仰</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title"><span>检视与参数</span><span>纯代码三项升级</span></div>
+        <div class="btn-grid">
+          <button id="tog-orbit" aria-pressed="true">自动 3D 环视</button>
+          <button id="tog-wire" aria-pressed="false">变形网格线</button>
+        </div>
+        <div class="slider-row">
+          <label><span>立体景深强度</span><output id="out-depth">100%</output></label>
+          <input id="sl-depth" type="range" min="0" max="180" value="100">
+        </div>
+        <div class="slider-row">
+          <label><span>围巾 / 呼吸摆幅</span><output id="out-sway">100%</output></label>
+          <input id="sl-sway" type="range" min="0" max="180" value="100">
+        </div>
+        <div class="slider-row">
+          <label><span>黄铜扫光强度</span><output id="out-sheen">100%</output></label>
+          <input id="sl-sheen" type="range" min="0" max="180" value="100">
+        </div>
+      </div>
+
+      <div class="group">
+        <p class="note">
+          完全复用原游戏 <code>art/rig/base.png</code> / <code>organs.png</code> / <code>gate/parts.png</code> 切片：无需 Nano Banana 拆图，直接按骨骼 Z 深度分层做伪 3D 偏转与微透视、红围巾 16×6 柔性网格风动，以及统一黄铜扫光与动态轮廓光。
+        </p>
+      </div>
+    </aside>
+  </section>
+
+  <details>
+    <summary>展开查看主角模块化部件与 Z 深度分层表（共 10 层）</summary>
+    <div id="gallery"></div>
+  </details>
+</main>
+
+<script src="assets_data.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

@@ -8,6 +8,9 @@ uniform float shadow_lift : hint_range(0.0, 1.0) = 0.04;
 uniform float exposure : hint_range(0.5, 2.0) = 1.0;
 uniform float rim_light : hint_range(0.0, 1.5) = 0.28;
 uniform vec3 rim_color = vec3(1.0, 0.84, 0.58);
+uniform float motion_time = 0.0;
+uniform float yaw = 0.0;
+uniform float sheen_strength : hint_range(0.0, 1.0) = 0.24;
 
 varying vec4 v_modulate;
 
@@ -22,10 +25,17 @@ void fragment() {
 	if (col.a > 0.01) {
 		vec3 c = clamp(col.rgb, 0.0, 1.0);
 		c = mix(c, sqrt(c), shadow_lift) * exposure;
+		float luma = dot(c, vec3(0.299, 0.587, 0.114));
+		if (sheen_strength > 0.005) {
+			float band = UV.x + UV.y * 0.42 - 0.54 - 0.36 * sin(motion_time * 1.35) - yaw * 0.55;
+			float sheen = sheen_strength * exp(-band * band * 42.0) * smoothstep(0.16, 0.72, luma);
+			c += vec3(1.0, 0.84, 0.54) * sheen;
+		}
 		if (rim_light > 0.005) {
-			float a_ul = texture(TEXTURE, clamp(UV + vec2(-px.x, -px.y) * 5.0, vec2(0.0), vec2(1.0))).a;
+			vec2 rim_dir = vec2(-1.0 + yaw * 0.55, -1.0);
+			float a_ul = texture(TEXTURE, clamp(UV + rim_dir * px * 5.0, vec2(0.0), vec2(1.0))).a;
 			float edge = clamp(col.a - a_ul, 0.0, 1.0);
-			c += rim_color * edge * rim_light * 0.5;
+			c += rim_color * edge * rim_light * (0.5 + 0.11 * yaw);
 		}
 		col.rgb = c;
 	}

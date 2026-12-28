@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>圣骸深潜 · 潜骸动作试装 V3</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 45% 0%,#1b3536,#071215 73%);color:#f2ddb8;font:15px/1.5 "Microsoft YaHei",sans-serif}
+main{width:min(95vw,1400px,max(760px,(100svh - 239px)*16/9));padding:16px 0}
+header,nav,footer,.bar,.row{display:flex;align-items:center;gap:9px}
+header,footer{justify-content:space-between;flex-wrap:wrap}
+header{margin-bottom:13px}
+h1{font:600 clamp(19px,2vw,27px) SimSun,serif;letter-spacing:.1em;margin:2px 0;color:#ffe4b0}
+small{color:#91c7bf;letter-spacing:.16em;font-size:12px}
+button,a{color:#bdd0cb;text-decoration:none;cursor:pointer;font:inherit}
+button{padding:7px 14px;background:#102629;border:1px solid #3a5859;border-radius:3px;white-space:nowrap}
+button:hover,a:hover{color:#fff0c8;border-color:#d2ab69}
+button[aria-pressed=true]{background:#e9c996;border-color:#ffdc9e;color:#1c1e1d}
+figure{margin:0;position:relative;aspect-ratio:16/9;background:#061012;border:1px solid #806a48;box-shadow:0 14px 44px #0006}
+video{width:100%;height:100%;display:block;object-fit:contain;cursor:pointer}
+figcaption{position:absolute;left:2.2%;top:4%;display:grid;gap:4px;pointer-events:none;text-shadow:0 1px 6px #000}
+b{font:600 22px SimSun,serif;letter-spacing:.12em}
+[hidden]{display:none!important}
+nav{margin:14px 0 12px;flex-wrap:wrap}
+nav button{padding:6px 10px;flex:1}
+input{flex:1;min-width:45px;accent-color:#ecc88e}
+output{font-variant-numeric:tabular-nums;color:#cebe9f;font-size:14px}
+footer{margin-top:11px;font-size:13px;color:#89aaa4}
+@media(max-width:780px){button,nav button{font-size:13px;padding:5px 8px}nav,.bar,.row{gap:5px}figcaption small,footer span{display:none}nav button{flex-basis:28%}b{font-size:17px}output{font-size:12px}header{gap:6px}}
+</style>
+<main>
+<header><div><small>圣骸深潜　/　骨钟工坊</small><h1>潜骸 · 动作试装</h1></div>
+<div class="row"><button id="solo" aria-pressed="true">V3 全景</button><button id="ab" aria-pressed="false">V2 / V3 半速对比</button></div></header>
+<figure>
+<video id="film" src="diver-v3.mp4" muted autoplay playsinline loop preload="auto" aria-label="Godot 角色样板录屏"></video>
+<video id="pair" src="compare.mp4" muted playsinline loop preload="auto" hidden aria-label="V2 与 V3 半速对比"></video>
+<figcaption id="tag"><small>V3　/　GODOT 4.4　·　11 张独立图层</small><b id="phase">待机观察</b></figcaption></figure>
+<nav id="chapters" aria-label="跳转动作"></nav>
+<div class="bar"><button id="play">暂停</button><input id="seek" type="range" min="0" max="359" step="1" value="0" aria-label="帧位置"><output id="clock">0.00 s</output>
+<button id="prev" aria-label="上一帧">−1 帧</button><button id="next" aria-label="下一帧">+1 帧</button><button id="slow" aria-pressed="false">半速</button></div>
+<footer><span>点击画面暂停　·　左右键逐帧查看　·　数字键跳转动作</span><div><a href="diver-v3.mp4">查看原片 ↗</a>　<a href="compare.jpg">突刺定格 ↗</a></div></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const shots=['待机观察','肉钻突刺','锯盾格挡','受击回稳','机械腿行走','卸装屈肘']
+const starts=[0,2,3.4,5,6.2,9.6]
+let v=$('film'),rate=1
+function go(t){v.currentTime=Math.min(+$('seek').max/30,Math.max(0,t));update()}
+function run(){v.play().catch(()=>update())}
+function select(i){if(i>=4 && rate===2)swap(false);go(starts[i]*rate);run()}
+shots.forEach((name,i)=>{
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>select(i);$('chapters').append(b)
+})
+function update(){
+ const t=v.currentTime, n=starts.findLastIndex(s=>s<=t/rate+.0001)
+ $('phase').textContent=shots[n]
+ $('clock').textContent=t.toFixed(2)+' s'
+ $('seek').value=Math.round(t*30)
+ $('play').textContent=v.paused?'播放':'暂停'
+ Array.from($('chapters').children).forEach((b,i)=>b.setAttribute('aria-pressed',n===i))
+}
+function swap(pair){
+ const t=v.currentTime/rate, playing=!v.paused
+ v.pause();v.hidden=true
+ rate=pair?2:1;v=pair?$('pair'):$('film');v.hidden=false
+ $('seek').max=Number.isFinite(v.duration)?Math.round(v.duration*30)-1:pair?369:359
+ $('ab').setAttribute('aria-pressed',pair)
+ $('solo').setAttribute('aria-pressed',!pair)
+ $('slow').hidden=$('tag').hidden=pair
+ Array.from($('chapters').children).forEach((b,i)=>b.hidden=pair&&i>=4)
+ go(pair&&t>=6.2?0:t*rate)
+ if(playing)run()
+}
+function step(n){v.pause();go((Math.round(v.currentTime*30)+n)/30)}
+function toggle(){if(v.paused)run();else v.pause()}
+$('ab').onclick=()=>swap(true);$('solo').onclick=()=>swap(false)
+$('play').onclick=$('film').onclick=$('pair').onclick=toggle
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
+$('seek').oninput=e=>{v.pause();go(+e.target.value/30)}
+$('slow').onclick=()=>{v.playbackRate=v.playbackRate===1 ? .5 : 1;$('slow').setAttribute('aria-pressed',v.playbackRate===.5)}
+document.onkeydown=e=>{
+ if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+ if(/^[1-6]$/.test(e.key))select(+e.key-1)
+}
+function refresh(){update();requestAnimationFrame(refresh)}
+refresh()
+</script>
+</html>

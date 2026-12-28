@@ -1,6 +1,10 @@
 extends "res://arena.gd"
 # The four regions share one atlas. Each origin is a physical joint or ground contact.
 var canal:Texture2D
+const DepthStage = preload("res://depth_stage.gd")
+const EnemyDraw = preload("res://enemy_draw.gd")
+var landscape := DepthStage.new()
+var enemy_draw := EnemyDraw.new()
 var atlas:Texture2D
 var offset=Vector2.ZERO
 
@@ -12,15 +16,22 @@ func texture_from_file(file):
 
 func setup_stage(_with_vault=true):
 	canal=texture_from_file("canal.png")
+	landscape.mount(self,DepthStage.CANAL,canal)
 	atlas=texture_from_file("parts.png")
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	super.setup_stage(canal==null)
 	serif.font_names=PackedStringArray(["KaiTi","STKaiti","SimSun"])
 
+func _process(delta):
+	super._process(delta)
+	if landscape.sprite and not paused:
+		landscape.follow(mouse,delta)
+		landscape.animate(landscape.sprite.material,time,true)
+
 func _draw():
 	offset=Vector2(sin(time*194),cos(time*237))*shake*.65 if shake_on else U
 	if canal:
-		draw_texture_rect(canal,Rect2(-10,-6,1620,912),false)
+		if not landscape.sprite:draw_texture_rect(canal,Rect2(-10,-6,1620,912),false)
 		glow(Vector2(830,60),630,Color(1,.94,.7,.14+.08*sin(time*.71)))
 		for i in 42:
 			var a=fposmod(i*.419+time*.41,1.)
@@ -47,13 +58,21 @@ func hunter(p,t,hurt,attack):
 		var hand=p+Vector2(108,-193).rotated(lean)
 		claw_tip(hand,.35+.3*sin(t*4))
 
+func gate_port(part,foe,hit,cc):
+	if not atlas:return super.gate_port(part,foe,hit,cc)
+	var angle=.06*hit+.012*sin(time*2.8)+.042*cc
+	return foe+enemy_draw.warden_port(4+part,time,cc).rotated(angle)*.81
+
 func warden(p,t,hit,windup,opened):
 	if not atlas:
 		super.warden(p,t,hit,windup,opened)
 		return
 	glow(p,343,Color(0,.08,.07,.95),.105)
 	var angle=.06*hit+.012*sin(t*2.8)+.042*windup
-	piece(Rect2(784,0,752,511),Vector2(1130,500),p,angle,Vector2.ONE*.81,Color(1+.62*hit,1-.27*hit,1-.39*hit))
+	var wtint=Color(1+.62*hit,1-.27*hit,1-.39*hit)
+	if not enemy_draw.draw_warden_body_depth(self,Transform2D(angle,Vector2.ONE*.81,0.0,p+offset),t,wtint,windup):
+		piece(Rect2(784,0,752,511),Vector2(1130,500),p,angle,Vector2.ONE*.81,wtint)
+	draw_set_transform(offset)
 	glow(p+Vector2(-76,-192).rotated(angle),89,Color(1,.21,.035,.18+windup*.49+hit*.36))
 
 func shield(p,scale_factor,angle,nails,shine):

@@ -113,8 +113,111 @@ var root:Transform2D
 var t=0.0
 var state={}
 var look=Vector2.ZERO
+var yaw:float=0.0
+const SCARF_GX:=10
+const SCARF_GY:=4
+const DEFORM_GX:=8
+const DEFORM_GY:=4
+const LEG_MESH_GX:=2
+const LEG_MESH_GY:=6
+const V3_DIR:="res://art/rig/diver_layers/"
+const V3_GROUPS:={
+	"arm":[Vector2i(177,497),"hand","upper_arm","forearm","shoulder_cap"],
+	"leg":[Vector2i(288,559),"thigh","shin","boot"],
+	"head":[Vector2i(320,459),"shell","side_cap","visor"],
+	"torso":[Vector2i(350,445),"suit_clean"],
+}
+const V3_SHOULDER:=Vector2(102,65)
+const V3_ELBOW:=Vector2(71,230)
+const V3_WRIST:=Vector2(94,348)
+const V3_HIP:=Vector2(66,55)
+const V3_KNEE:=Vector2(63,300)
+const V3_ANKLE:=Vector2(66,437)
+const V3_SOLE:=Vector2(90,538)
+const V3_NECK:=Vector2(160,371)
+const V3_WAIST:=Vector2(171,405)
+static var cached_v3_layers:={}
+static var _v3_loaded:=false
+var v3_layers:={}
+var v3_disabled_groups:={}
+var v3_max_seam:=0.0
+var _scarf_uv:=PackedVector2Array()
+var _scarf_indices:=PackedInt32Array()
+var _deform_uv:=PackedVector2Array()
+var _deform_indices:=PackedInt32Array()
+var _leg_uv:=PackedVector2Array()
+var _leg_indices:=PackedInt32Array()
+
+static func _attack_curve_static(age: float, dur := 0.46) -> Vector3:
+	# 三段式攻击动力学曲线：x=蓄力反拉(anticipation), y=爆发过冲(strike), z=惯性回弹(recoil)
+	if age < 0.0 or age >= dur:
+		return Vector3.ZERO
+	var u := clampf(age / dur, 0.0, 1.0)
+	var ant := sin(clampf(u / 0.18, 0.0, 1.0) * PI) if u < 0.18 else 0.0
+	var stk := sin(clampf((u - 0.12) / 0.36, 0.0, 1.0) * PI) if (u >= 0.12 and u < 0.48) else 0.0
+	var rec := sin(clampf((u - 0.44) / 0.56, 0.0, 1.0) * PI) * 0.45 if u >= 0.44 else 0.0
+	return Vector3(ant, stk, rec)
+
+static func compute_yaw(t_sec: float, look_local: Vector2, pose: Dictionary) -> float:
+	if not bool(pose.get("depth_25d", true)):
+		return 0.0
+	var skel := str(pose.get("skeleton", "humanoid"))
+	if skel != "humanoid" or str(pose.get("body", "diver")) == "embryo":
+		return 0.0
+	var atk := _attack_curve_static(float(pose.get("slot0_age", -1.0)), 0.48)
+	var guard := float(pose.get("block", 0.0))
+	var hurt := float(pose.get("hurt", 0.0))
+	var idle := 0.20 * sin(t_sec * 1.45)
+	var gaze := clampf((look_local.x - 160.0) / 520.0, -0.35, 0.35) * 0.42
+	var action := 0.24 * atk.y - 0.16 * atk.x - 0.26 * guard - 0.20 * hurt
+	return clampf(idle + gaze + action, -0.46, 0.46)
+
+static func z_off_for(yaw_val: float, z: float) -> Vector2:
+	return Vector2(sin(yaw_val) * z, -absf(sin(yaw_val)) * z * 0.08)
+
+func _z_off(z: float) -> Vector2:
+	return z_off_for(yaw, z)
+
+func _load_v3_layers():
+	if not _v3_loaded:
+		_v3_loaded=true
+		for group in V3_GROUPS:
+			var spec:Array=V3_GROUPS[group]
+			var expected_size:Vector2i=spec[0]
+			var ok:=true
+			var group_tex:={}
+			for key in spec.slice(1):
+				var path:=V3_DIR+str(group)+"/"+str(key)+".png"
+				if not FileAccess.file_exists(path):
+					ok=false
+					break
+				var img:=Image.new()
+				if img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))!=OK:
+					ok=false
+					break
+				if img.get_size()!=expected_size or img.detect_alpha()==Image.ALPHA_NONE:
+					ok=false
+					break
+				img.fix_alpha_edges()
+				img.generate_mipmaps()
+				group_tex[key]=ImageTexture.create_from_image(img)
+			if ok:
+				for k in group_tex:
+					cached_v3_layers[k]=group_tex[k]
+	v3_layers=cached_v3_layers
+
+func has_v3_group(group_name:String)->bool:
+	if v3_disabled_groups.get(group_name,false):
+		return false
+	if not V3_GROUPS.has(group_name):
+		return false
+	for key in V3_GROUPS[group_name].slice(1):
+		if not v3_layers.has(key) or v3_layers[key]==null:
+			return false
+	return true
 
 func _init():
+	_load_v3_layers()
 	if not cached_sheets.is_empty():
 		sheets=cached_sheets
 		extra_sheets=cached_extra_sheets
@@ -201,13 +304,266 @@ func at(pos=Vector2.ZERO,angle=0.0,factor=Vector2.ONE):
 	canvas.draw_set_transform_matrix(root*Transform2D(angle,factor,0,pos))
 
 func piece(id,pos,scale,angle=0.0,tint=Color.WHITE):
+	piece_xy(id,pos,Vector2.ONE*scale,angle,tint)
+
+func piece_xy(id,pos,scale_xy:Vector2,angle=0.0,tint=Color.WHITE):
 	if not PIECES.has(id):return
 	var data=PIECES[id]
 	var tex:=_sheet_of(data[0])
 	if tex==null:return
 	var r=data[1]
-	at(pos,angle,Vector2.ONE*scale)
+	at(pos,angle,scale_xy)
 	canvas.draw_texture_rect_region(tex,Rect2(r.position-data[2],r.size),r,tint)
+	at()
+
+func _v3_paint(key:String,origin:Vector2,p:Vector2,r:float,scale_xy:Vector2,tint:=Color.WHITE):
+	var tex:Texture2D=v3_layers.get(key,null)
+	if tex==null:return
+	at(p,r,scale_xy)
+	canvas.draw_texture(tex,-origin,tint)
+	at()
+
+func _v3_segment(key:String,a:Vector2,b:Vector2,u:Vector2,v:Vector2,width:float,tint:=Color.WHITE):
+	var tex:Texture2D=v3_layers.get(key,null)
+	if tex==null:return
+	var axis:=v-u
+	var axis_len:=maxf(0.001,axis.length())
+	var seg_len:=maxf(0.001,a.distance_to(b))
+	var xf:=Transform2D((b-a).angle(),Vector2(seg_len/axis_len,width),0.0,a)*Transform2D(-axis.angle(),Vector2.ZERO)
+	v3_max_seam=maxf(v3_max_seam,(xf*axis).distance_to(b))
+	canvas.draw_set_transform_matrix(root*xf)
+	canvas.draw_texture(tex,-u,tint)
+	at()
+
+func _v3_arm(p:Vector2,upper:float,lower:float,show_hand:bool,near:bool,hand_flex:float=0.0,scale_mul:float=1.0,skip_forearm:bool=false)->Vector2:
+	var tint:=Color.WHITE if near else Color("ccbeb3")
+	var elbow:=p+Vector2.DOWN.rotated(upper)*(65.0*scale_mul)
+	var wrist:=elbow+Vector2.DOWN.rotated(lower)*(49.0*scale_mul)
+	if has_v3_group("arm"):
+		var upper_r:=(V3_ELBOW-V3_SHOULDER).angle_to(elbow-p)
+		var lower_r:=(V3_WRIST-V3_ELBOW).angle_to(wrist-elbow)
+		if show_hand and not skip_forearm:
+			_v3_paint("hand",V3_WRIST,wrist,lower_r+0.09+0.16*hand_flex,Vector2.ONE*(0.398*scale_mul),tint)
+		_v3_segment("upper_arm",p,elbow,V3_SHOULDER,V3_ELBOW,0.391*scale_mul,tint)
+		if not skip_forearm:
+			_v3_segment("forearm",elbow,wrist,V3_ELBOW,V3_WRIST,0.40*scale_mul,tint)
+		_v3_paint("shoulder_cap",V3_SHOULDER,p,upper_r*0.64,Vector2.ONE*(0.399*scale_mul),tint)
+		return elbow if skip_forearm else wrist
+	var fallback_angle:=(wrist-p).angle()-PI*0.5
+	piece("sleeve",p,0.38*scale_mul,fallback_angle,tint)
+	return elbow if skip_forearm else wrist
+
+static func _v3_step_at(phase:float,w:float,near:bool,bulk_sc:float=1.0)->Vector3:
+	var f:=fposmod(phase+(0.5 if near else 0.0),1.0)
+	var travel:=1.0-2.0*f/0.56
+	var lift:=0.0
+	var angle:=0.0
+	if f>0.56:
+		var u:=(f-0.56)/0.44
+		travel=-1.0+2.0*smoothstep(0.0,1.0,u)
+		lift=sin(PI*u)*sin(PI*u)
+		angle=0.27*sin(TAU*u)*lift
+	var base:=(-52.0 if near else 50.0)*bulk_sc
+	var stride_x:=travel*54.0*bulk_sc+(-7.0 if near else 7.0)*bulk_sc
+	var base_y:=6.0 if near else -2.0
+	return Vector3(lerpf(base,stride_x,w),base_y-28.0*lift*w,angle*w)
+
+func _v3_leg(hip:Vector2,foot:Vector2,pitch:float,near:bool,bulk_sc:float=1.0,len_sc:float=1.0):
+	var tint:=Color.WHITE if near else Color("aba7a0")
+	var w_sc:=sqrt(bulk_sc)
+	var ankle:=foot+((V3_ANKLE-V3_SOLE)*0.394*Vector2(w_sc,len_sc)).rotated(pitch)
+	var delta:=ankle-hip
+	var d:=maxf(0.01,delta.length())
+	var shin:=54.0*len_sc
+	var min_d:=maxf(8.0,absf(97.0*len_sc-shin)+4.0)
+	if d<min_d:
+		delta=delta.normalized()*min_d
+		d=min_d
+	var thigh:=maxf(97.0*len_sc,d-shin+0.6)
+	var along:=(thigh*thigh-shin*shin+d*d)/(2.0*d)
+	var bend:=sqrt(maxf(0.0,thigh*thigh-along*along))
+	var knee:=hip+(delta*along+Vector2(delta.y,-delta.x)*bend)/d
+	_v3_segment("thigh",hip,knee,V3_HIP,V3_KNEE,0.396*w_sc,tint)
+	_v3_segment("shin",knee,ankle,V3_KNEE,V3_ANKLE,0.394*w_sc,tint)
+	_v3_paint("boot",V3_SOLE,foot,pitch,Vector2(0.394*w_sc,0.394*len_sc),tint)
+
+func _v3_head(neck:Vector2,angle:float,gaze:float,pitch:float,has_eyes:bool,bulk_sc:float=1.0):
+	var old_root:=root
+	var old_look:Vector2=look
+	var sx:=(1.0-0.035*absf(gaze))*bulk_sc
+	var xf:=Transform2D(angle,Vector2(sx,bulk_sc),0.0,neck)
+	root=root*xf
+	look=xf.affine_inverse()*look
+	var shift:=Vector2(3.55*gaze,2.4*pitch)
+	_v3_paint("shell",V3_NECK,Vector2.ZERO,0.0,Vector2.ONE*0.445)
+	_v3_paint("side_cap",V3_NECK,Vector2(2.85*gaze,1.5*pitch),0.0,Vector2.ONE*0.445)
+	_v3_paint("visor",V3_NECK,shift,0.0,Vector2.ONE*0.445)
+	if has_eyes:
+		var eye_p:=Vector2(36.0,-50.0)+shift
+		eye(eye_p,14.0,0.0)
+		eye(Vector2(-9.0,-62.0)+shift*0.46,7.0,0.23)
+		eye(Vector2(-3.0,-81.0)+shift*0.36,5.0,0.15)
+		canvas.glow(eye_p,25.0,Color(0.18,0.98,0.91,0.16))
+		PartVfx.draw_sniper_glint(canvas,root,eye_p,(look-eye_p).angle(),float(t),0.28,_live_boost())
+	root=old_root
+	look=old_look
+	at()
+
+func _v3_telescopic_shaft(a:Vector2,b:Vector2,width:float=23.0):
+	var distance:=a.distance_to(b)
+	if distance<1.0:return
+	if not has_v3_group("arm"):
+		_drill_shaft(a,b,width)
+		return
+	var forearm_tex:Texture2D=v3_layers["forearm"]
+	at(a,(b-a).angle()-PI*0.5)
+	var w_ratio:=clampf(width/23.0,0.95,1.55)
+	canvas.ln(Vector2.ZERO,Vector2.DOWN*distance,Color("281b1b"),23.0*w_ratio)
+	for band in [[19.0,"514341"],[16.0,"a17a53"],[10.0,"dcb782"],[3.0,"ffe9c1"]]:
+		var x:float=(float(band[0])-19.0)*0.27*w_ratio
+		canvas.ln(Vector2(x,0.0),Vector2(x,distance),Color(band[1]),float(band[0])*w_ratio)
+	var barrel:=minf(44.0*w_ratio,distance*0.46)
+	var half_b:=13.0*w_ratio
+	var half_s:=10.0*w_ratio
+	canvas.draw_texture_rect_region(forearm_tex,Rect2(-half_b,0.0,half_b*2.0,barrel),Rect2(57,287,56,39))
+	canvas.draw_texture_rect_region(forearm_tex,Rect2(-half_s,distance-barrel*0.65,half_s*2.0,barrel*0.65),Rect2(57,287,56,39))
+	var rings:Array=[barrel,distance-barrel*0.65]
+	if distance>140.0:
+		rings.append(distance*0.5)
+	for y in rings:
+		for ring in [[6.0,"2e1d17"],[4.0,"a66b37"],[1.3,"f5ce81"]]:
+			canvas.ln(Vector2(-half_b,float(y)),Vector2(half_b,float(y)),Color(ring[1]),float(ring[0]))
+	at()
+
+func _ensure_scarf_grid():
+	if not _scarf_uv.is_empty():return
+	for gy in SCARF_GY+1:
+		for gx in SCARF_GX+1:
+			var idx:=_scarf_uv.size()
+			_scarf_uv.append(Vector2(float(gx)/SCARF_GX,float(gy)/SCARF_GY))
+			if gx<SCARF_GX and gy<SCARF_GY:
+				var j:=idx+SCARF_GX+1
+				_scarf_indices.append_array(PackedInt32Array([idx,idx+1,j,j,idx+1,j+1]))
+
+func _ensure_deform_grid():
+	if not _deform_uv.is_empty():return
+	for gy in DEFORM_GY+1:
+		for gx in DEFORM_GX+1:
+			var idx:=_deform_uv.size()
+			_deform_uv.append(Vector2(float(gx)/DEFORM_GX,float(gy)/DEFORM_GY))
+			if gx<DEFORM_GX and gy<DEFORM_GY:
+				var j:=idx+DEFORM_GX+1
+				_deform_indices.append_array(PackedInt32Array([idx,idx+1,j,j,idx+1,j+1]))
+
+func _ensure_leg_grid():
+	if not _leg_uv.is_empty():return
+	for gy in LEG_MESH_GY+1:
+		for gx in LEG_MESH_GX+1:
+			var idx:=_leg_uv.size()
+			_leg_uv.append(Vector2(float(gx)/LEG_MESH_GX,float(gy)/LEG_MESH_GY))
+			if gx<LEG_MESH_GX and gy<LEG_MESH_GY:
+				var j:=idx+LEG_MESH_GX+1
+				_leg_indices.append_array(PackedInt32Array([idx,idx+1,j,j,idx+1,j+1]))
+
+# 通用单图网格变形器：锁死根部顶点，远端按二次权重做柔韧波浪与甩动惯性（触手/鞭/翼/浮伞复用）
+func _draw_mesh_deform_piece(id,pos:Vector2,scale_xy:Vector2,angle:float,bend_amp:float,wave_freq:float,wave_len:float,root_side:int=0,whip_bias:float=0.0,tint:Color=Color.WHITE):
+	if not PIECES.has(id):return
+	var data=PIECES[id]
+	var tex:=_sheet_of(data[0])
+	if tex==null:return
+	_ensure_deform_grid()
+	var r:Rect2=data[1]
+	var piv:Vector2=data[2]
+	var tsz:Vector2=tex.get_size()
+	at(pos,angle,scale_xy)
+	var pts:=PackedVector2Array()
+	var uvs:=PackedVector2Array()
+	var cols:=PackedColorArray()
+	pts.resize(_deform_uv.size())
+	uvs.resize(_deform_uv.size())
+	cols.resize(_deform_uv.size())
+	for i in _deform_uv.size():
+		var guv:Vector2=_deform_uv[i]
+		var px:Vector2=r.position+guv*r.size
+		var p:Vector2=px-piv
+		var dist:float
+		if root_side==1:
+			dist=clampf(1.0-guv.x,0.0,1.0)
+		elif root_side==2:
+			dist=clampf(guv.y*0.85+(1.0-guv.x)*0.25,0.0,1.0)
+		else:
+			dist=clampf(guv.x,0.0,1.0)
+		var w:float=pow(dist,1.45)
+		var ph:float=float(t)*wave_freq-dist*wave_len+guv.y*1.6
+		if root_side==2:
+			p.x+=w*(bend_amp*sin(ph)+whip_bias)
+			p.y+=w*(bend_amp*0.24*cos(ph))
+		else:
+			p.y+=w*(bend_amp*sin(ph)+whip_bias)
+			p.x+=w*(bend_amp*0.18*cos(ph))
+		pts[i]=p
+		uvs[i]=px/tsz
+		var shade:float=1.0+w*0.09*cos(ph)
+		cols[i]=Color(tint.r*shade,tint.g*shade,tint.b*shade,tint.a)
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),_deform_indices,pts,cols,uvs,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
+	at()
+
+# 非 V3 单图腿部 2x6 柔韧屈膝网格：上端锁髋、下端锁脚底，中段沿膝盖方向平滑拱出
+func _draw_leg_mesh_bend(tex:Texture2D,src:Rect2,piv:Vector2,pivot:Vector2,angle:float,scale_xy:Vector2,knee_bulge:float,tint:Color):
+	_ensure_leg_grid()
+	var tsz:Vector2=tex.get_size()
+	at(pivot,angle,scale_xy)
+	var pts:=PackedVector2Array()
+	var uvs:=PackedVector2Array()
+	var cols:=PackedColorArray()
+	pts.resize(_leg_uv.size())
+	uvs.resize(_leg_uv.size())
+	cols.resize(_leg_uv.size())
+	for i in _leg_uv.size():
+		var guv:Vector2=_leg_uv[i]
+		var px:Vector2=src.position+guv*src.size
+		var p:Vector2=px-piv
+		# v=0(髋) 与 v=1(脚底) 偏移为 0；中段(v≈0.48) 沿解剖膝前方向平滑拱弯
+		var arch:float=sin(PI*guv.y)
+		p.x+=arch*knee_bulge
+		pts[i]=p
+		uvs[i]=px/tsz
+		cols[i]=tint
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),_leg_indices,pts,cols,uvs,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
+	at()
+
+func _draw_scarf_mesh(neck:Vector2,torso_tilt:float=0.0):
+	var data=PIECES["scarf"]
+	var tex:=_sheet_of(data[0])
+	if tex==null:return
+	_ensure_scarf_grid()
+	var r:Rect2=data[1]
+	var piv:Vector2=data[2]
+	var tsz:Vector2=tex.get_size()
+	var move:float=clampf(maxf(float(state.get("walk",0.0)),maxf(float(state.get("thrust",0.0)),float(state.get("block",0.0))*0.6)),0.0,1.0)
+	var base_rot:float=0.26+torso_tilt*0.45+0.045*sin(float(t)*2.0)-yaw*0.12
+	at(neck+_z_off(-26.0),base_rot,Vector2.ONE*0.417)
+	var pts:=PackedVector2Array()
+	var uvs:=PackedVector2Array()
+	var cols:=PackedColorArray()
+	pts.resize(_scarf_uv.size())
+	uvs.resize(_scarf_uv.size())
+	cols.resize(_scarf_uv.size())
+	for i in _scarf_uv.size():
+		var guv:Vector2=_scarf_uv[i]
+		var px:Vector2=r.position+guv*r.size
+		var p:Vector2=px-piv
+		var tail:float=clampf(1.0-guv.x,0.0,1.0)
+		var amp:float=pow(tail,1.35)*(1.0+move*0.85)
+		# 保持恒定基频避免速度变化时跳相，仅调幅与惯性后曳
+		var phase:float=float(t)*4.4-tail*6.5+guv.y*2.2
+		p.y+=amp*(34.0*sin(phase)+10.0*sin(phase*1.85+guv.y*3.0))
+		p.x+=amp*(12.0*cos(phase)-28.0*move+18.0*sin(yaw))
+		pts[i]=p
+		uvs[i]=px/tsz
+		var shade:float=1.0+amp*0.12*cos(phase)
+		cols[i]=Color(shade,shade*0.98,shade*0.96,1.0)
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),_scarf_indices,pts,cols,uvs,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 	at()
 
 func socket(p,r):
@@ -277,7 +633,218 @@ func _shoulder_plates(waist,bulk_sc,len_sc,side,is_hover:bool=false):
 	if seeds.get("dermal")=="seed_black_carapace":
 		_graft("seed_black_carapace",joint+Vector2(side*6,3),86*bulk_sc,side*.12,side<0)
 
-func legs(id, len_sc=1.0, bulk_sc=1.0, is_hover:bool=false, hip_shift:Vector2=Vector2.ZERO, fx5:Dictionary={}):
+func _compute_main_arm_pose(id:int,shoulder:Vector2,fx:Dictionary,pose_state:Dictionary,t_sec:float,walk_swing:float=0.0)->Dictionary:
+	var reach:=float(pose_state.get("thrust",0.0))
+	var slash:=float(pose_state.get("slash",0.0))
+	var guard:=float(pose_state.get("block",0.0))
+	var hurt:=float(pose_state.get("hurt",0.0))
+	var combat:=bool(pose_state.get("combat",false))
+	var c0:=_attack_curve_static(float(pose_state.get("slot0_age",-1.0)),0.48)
+	var speed:=4.5 if str(fx.get("instinct",""))=="irritable" else 2.1
+	var breath:=sin(t_sec*speed)
+	var is_thrust:bool=id in [0,11,15]
+	var is_slash:bool=id in [1,10,17,39]
+	var is_whip:bool=id==14
+	var is_cannon:bool=id in [12,13,16]
+	var is_stitch:bool=id==38
+	var wind:=c0.x
+	var drive:=maxf(reach,c0.y if is_thrust else 0.0)
+	var eff_slash:=maxf(slash,c0.y if is_slash else 0.0)
+	var upper:float
+	var lower:float
+	if combat:
+		upper=-0.46-0.95*drive+0.36*wind+0.26*guard+0.18*hurt+0.26*walk_swing+0.03*breath
+		lower=-1.24-0.30*drive+0.64*guard+0.16*hurt+0.045*breath+0.18*walk_swing-0.44*wind
+		if is_slash:
+			upper+=0.42*wind-0.76*eff_slash+0.14*c0.z
+			lower+=0.34*wind-0.68*eff_slash+0.18*c0.z
+		elif is_whip:
+			upper+=0.52*wind-0.88*c0.y+0.22*c0.z
+			lower+=0.48*wind-0.95*c0.y+0.26*c0.z
+		elif is_cannon:
+			upper+=-0.32*c0.y+0.16*c0.z
+			lower+=-0.28*c0.y+0.14*c0.z
+		elif is_stitch:
+			upper+=sin(t_sec*24.0)*0.22*c0.y
+			lower+=cos(t_sec*24.0)*0.26*c0.y
+		elif not is_thrust:
+			upper+=0.26*wind-0.58*c0.y+0.12*c0.z
+			lower+=0.22*wind-0.52*c0.y+0.14*c0.z
+	else:
+		var flex:=float(pose_state.get("arm_flex",0.0))
+		upper=-0.22+0.24*walk_swing+0.03*breath-0.46*flex
+		lower=-0.48+0.18*walk_swing+0.04*breath-0.88*flex
+	var sh_shift:=Vector2(-12.0*wind+18.0*maxf(drive,c0.y)-5.0*c0.z,-5.0*maxf(drive,c0.y)) if combat else Vector2.ZERO
+	if is_cannon and combat:
+		sh_shift=Vector2(-16.0*c0.y+5.0*c0.z,-6.0*c0.y)
+	var sh:=shoulder+sh_shift
+	var elbow:=sh+Vector2.DOWN.rotated(upper)*65.0
+	var wrist:=elbow+Vector2.DOWN.rotated(lower)*49.0
+	var weapon_angle:=lerpf(0.96 if not combat else -0.24,-0.065,maxf(reach,c0.y if is_thrust else 0.0))+0.027*breath+0.22*drive+0.28*guard-0.14*wind-0.28*hurt+0.05*walk_swing
+	return {
+		"shoulder":sh,"elbow":elbow,"wrist":wrist,"upper":upper,"lower":lower,
+		"weapon_angle":weapon_angle,"c0":c0,"reach":reach,"slash":slash,"drive":drive,"wind":wind,
+		"is_thrust":is_thrust,"is_slash":is_slash,"is_whip":is_whip,"is_cannon":is_cannon,"is_stitch":is_stitch,
+	}
+
+func _compute_off_arm_pose(id:int,off_shoulder:Vector2,pose_state:Dictionary,t_sec:float,walk_swing:float=0.0)->Dictionary:
+	var guard:=float(pose_state.get("block",0.0))
+	var hurt:=float(pose_state.get("hurt",0.0))
+	var drive:=maxf(float(pose_state.get("thrust",0.0)),_attack_curve_static(float(pose_state.get("slot0_age",-1.0)),0.48).y*0.6)
+	var wind:=_attack_curve_static(float(pose_state.get("slot0_age",-1.0)),0.48).x
+	var c1:=_attack_curve_static(float(pose_state.get("slot1_age",-1.0)),0.44)
+	var flex:=float(pose_state.get("arm_flex",0.0))
+	var breath:=sin(t_sec*2.3)
+	var upper:float
+	var lower:float
+	if id==2:
+		upper=0.42+0.48*drive-0.42*wind-1.12*guard-0.20*hurt+0.026*breath-0.30*walk_swing+0.12*c1.x-0.16*c1.y+0.06*c1.z-0.34*flex
+		lower=-0.24+0.46*drive-0.36*wind-1.08*guard-0.42*hurt-0.30*walk_swing+0.10*c1.x-0.18*c1.y+0.06*c1.z-1.14*flex
+	elif id==21:
+		# 圣瓷圆盾：举盾前顶与受击承力
+		var shield_raise:=maxf(guard,c1.y*0.85)
+		upper=0.38+0.42*drive-0.38*wind-1.02*shield_raise-0.20*hurt+0.024*breath-0.28*walk_swing+0.18*c1.x+0.08*c1.z-0.34*flex
+		lower=-0.28+0.40*drive-0.32*wind-0.96*shield_raise-0.40*hurt-0.28*walk_swing+0.14*c1.x+0.08*c1.z-1.14*flex
+	elif id==44:
+		# 双管血铳：架枪瞄准 + 射击后坐抬肘
+		upper=0.18+0.36*drive-0.30*wind-0.95*guard-0.20*hurt+0.024*breath-0.24*walk_swing+0.12*c1.x+0.26*c1.y-0.08*c1.z-0.34*flex
+		lower=-0.76+0.32*drive-0.28*wind-0.82*guard-0.38*hurt-0.24*walk_swing+0.10*c1.x+0.34*c1.y-0.10*c1.z-1.14*flex
+	elif id in [19,40]:
+		# 神经鞭 / 棘轮绞索：胸腹高度蓄力后拉 + 甩腕前抽（不遮头盔）
+		upper=0.40+0.42*drive-0.36*wind-1.02*guard-0.20*hurt+0.028*breath-0.28*walk_swing+0.34*c1.x-0.32*c1.y+0.12*c1.z-0.34*flex
+		lower=-0.22+0.40*drive-0.32*wind-0.96*guard-0.40*hurt-0.28*walk_swing+0.26*c1.x-0.66*c1.y+0.16*c1.z-1.14*flex
+	else:
+		# 通用副臂触发：保持在胸腹高度前伸发力，避免遮挡头盔面罩
+		upper=0.42+0.44*drive-0.38*wind-1.08*guard-0.20*hurt+0.026*breath-0.30*walk_swing+0.26*c1.x-0.22*c1.y+0.10*c1.z-0.34*flex
+		lower=-0.20+0.42*drive-0.34*wind-1.02*guard-0.42*hurt-0.30*walk_swing+0.20*c1.x-0.58*c1.y+0.14*c1.z-1.14*flex
+	var wrist_lunge:=Vector2.ZERO if id==2 else (Vector2(-14.0*c1.y,-4.0*c1.y) if id==44 else Vector2(22.0*c1.y,12.0*c1.y))
+	var elbow:=off_shoulder+Vector2.DOWN.rotated(upper)*65.0
+	var wrist:=elbow+Vector2.DOWN.rotated(lower)*49.0+wrist_lunge
+	var center:=wrist
+	if id==2:
+		var impact:=float(pose_state.get("counter",0.0))*0.45
+		center=wrist+Vector2(3.0+80.0*guard-14.0*impact,12.0*guard)
+	return {
+		"shoulder":off_shoulder,"elbow":elbow,"wrist":wrist,"center":center,
+		"upper":upper,"lower":lower,"guard":guard,"c1":c1,"flex":flex,
+	}
+
+func compute_pose(parts:Array,feet:Vector2,zoom:float,seconds:float,target:Vector2,pose:Dictionary={},effects:Dictionary={})->Dictionary:
+	var seeds:Dictionary=pose.get("gene_seeds",{})
+	var frame_seed:=str(seeds.get("frame",""))
+	var len_sc:=1.22 if frame_seed=="seed_ossmodula" else (1.15 if frame_seed=="seed_chitin_limb" else (0.86 if frame_seed=="seed_fetal_coil" else 1.0))
+	var bulk_sc:=1.18 if frame_seed=="seed_ossmodula" else (0.86 if frame_seed=="seed_chitin_limb" else (1.06 if frame_seed=="seed_fetal_coil" else 1.0))
+	var base_root:=Transform2D(0.0,Vector2(-zoom if bool(pose.get("mirror",false)) else zoom,zoom),0.0,feet)
+	var look_local:=base_root.affine_inverse()*target
+	var depth_on:=bool(pose.get("depth_25d",true))
+	var yaw_val:=compute_yaw(seconds,look_local,pose)
+	var skel:=str(pose.get("skeleton","humanoid"))
+	var drider:=skel=="crawler"
+	var is_hover:=skel=="hover"
+	var body_kind:=str(pose.get("body","diver"))
+	var cur_root:=base_root
+	if is_hover:
+		var hover_lift:=76.0*len_sc+sin(seconds*2.4)*10.0
+		var hover_move:=clampf(maxf(float(pose.get("walk",0.0)),maxf(float(pose.get("stride",0.0)),float(pose.get("thrust",0.0))*0.7)),0.0,1.0)
+		var hover_lean:=0.025*sin(seconds*1.9)+hover_move*0.11-float(pose.get("hurt",0.0))*0.12
+		var pivot_local:=Vector2(0.0,-190.0*len_sc)
+		cur_root=cur_root*Transform2D(0.0,Vector2(0.0,-hover_lift))*Transform2D(0.0,pivot_local)*Transform2D(hover_lean,Vector2.ZERO)*Transform2D(0.0,-pivot_local)
+		look_local=cur_root.affine_inverse()*target
+	var combat:=bool(pose.get("combat",false))
+	var walk:=float(pose.get("walk",0.0))
+	var wp:=float(pose.get("walk_phase",0.0))
+	var hurt:=float(pose.get("hurt",0.0))
+	var guard:=float(pose.get("block",0.0))
+	var thrust:=float(pose.get("thrust",0.0))
+	var stomp:=float(pose.get("stomp",0.0))
+	var body_atk:=_attack_curve_static(float(pose.get("slot0_age",-1.0)),0.48)
+	var wind:=body_atk.x
+	var drive:=maxf(body_atk.y,thrust*0.85)
+	var recoil:=body_atk.z
+	var walk_swing:=cos(wp)*walk
+	var breath:=sin(seconds*2.3)
+	var leg_id:int=int(parts[5]) if parts.size()>5 else -1
+	var has_custom_leg:bool=leg_id in [8,9,64,65,37,36,66,71,67,68,69,70] and has_piece(leg_id)
+	var waist_y:float=-186.0*len_sc if is_hover else (-146.0*len_sc if (frame_seed=="seed_fetal_coil" and not has_custom_leg) else (-212.0*len_sc if (frame_seed=="seed_chitin_limb" and not has_custom_leg) else -184.0*len_sc))
+	var atk_shift:=Vector2(-15.0*wind+28.0*drive-6.0*recoil,10.0*wind+7.0*drive-3.0*recoil) if combat else Vector2.ZERO
+	var hip:Vector2
+	var tilt:=0.0
+	var j5:Vector2
+	var drider_waist:=Vector2.ZERO
+	if is_hover:
+		hip=Vector2(-hurt*18.0,waist_y)+atk_shift
+		var hip_shift:=Vector2(hip.x,hip.y-waist_y)
+		if not has_custom_leg and AberrationDraw.has_assets() and frame_seed=="seed_fetal_coil":
+			j5=Vector2(26.0*bulk_sc,-44.0*len_sc)
+		elif not has_custom_leg and AberrationDraw.has_assets() and frame_seed=="seed_chitin_limb":
+			j5=Vector2(44.0*bulk_sc,-62.0*len_sc)
+		else:
+			j5=Vector2(24.0*bulk_sc,-68.0*len_sc)+hip_shift*0.7
+	elif drider:
+		var bob:=sin(seconds*2.4)*2.5-absf(sin(wp*2.0))*5.0*walk
+		drider_waist=Vector2(-hurt*16.0+14.0*bulk_sc,-178.0*len_sc+bob)
+		j5=drider_waist+Vector2(-6.0*bulk_sc,40.0*len_sc)
+		hip=drider_waist+atk_shift*0.6
+	else:
+		var walk_bob:=absf(sin(wp))*6.0*walk
+		var guard_drop:=14.0*guard+8.0*stomp
+		var guard_back:=-8.0*guard
+		hip=Vector2(-hurt*16.0+guard_back+3.0*walk_swing,waist_y+2.4*breath-walk_bob+guard_drop)+atk_shift
+		if depth_on and body_kind!="embryo":
+			tilt=0.032-0.12*wind+0.17*drive+0.068*guard-0.20*hurt-0.038*recoil+0.042*walk
+		if not has_custom_leg and AberrationDraw.has_assets() and frame_seed=="seed_fetal_coil":
+			j5=Vector2(26.0*bulk_sc,-44.0*len_sc)
+		elif not has_custom_leg and AberrationDraw.has_assets() and frame_seed=="seed_chitin_limb":
+			j5=Vector2(44.0*bulk_sc,-62.0*len_sc)
+		else:
+			j5=Vector2(38.0*bulk_sc,-57.0*len_sc)
+	var body:=Transform2D(tilt,hip)
+	var gaze:=clampf(yaw_val/0.46,-1.0,1.0) if depth_on else 0.0
+	var head_pitch:=clampf(wind+guard-hurt,-1.0,1.0) if depth_on else 0.0
+	var neck_local:=Vector2(8.0*bulk_sc,-198.0*len_sc) if is_hover else (Vector2(42.0*bulk_sc,-142.0*len_sc) if frame_seed=="seed_fetal_coil" else (Vector2(44.0*bulk_sc,-166.0*len_sc) if frame_seed=="seed_chitin_limb" else Vector2(3.0,-159.0*len_sc+4.0*hurt)+(z_off_for(yaw_val,6.0) if depth_on else Vector2.ZERO)))
+	var neck:=body*neck_local
+	var back_local:=Vector2(-78.0*bulk_sc,-106.0*len_sc) if is_hover else Vector2(-84.0*bulk_sc,-92.0*len_sc)+(z_off_for(yaw_val,-22.0) if depth_on else Vector2.ZERO)
+	var back:=body*back_local
+	var c2:=_attack_curve_static(float(pose.get("slot2_age",-1.0)),0.42)
+	var chest_local:=Vector2((14.0 if is_hover else 20.0)*bulk_sc+c2.y*8.0,(-98.0 if is_hover else -83.0)*len_sc)+(z_off_for(yaw_val,14.0) if (not is_hover and depth_on) else Vector2.ZERO)
+	var chest_mid:=body*chest_local
+	var sh_local:=Vector2(54.0*bulk_sc,-134.0*len_sc) if is_hover else Vector2(49.0*bulk_sc,-122.0*len_sc)+(z_off_for(yaw_val,-14.0) if depth_on else Vector2.ZERO)
+	var off_sh_local:=Vector2(-46.0*bulk_sc,-130.0*len_sc) if is_hover else Vector2(-44.0*bulk_sc,-120.0*len_sc)+(z_off_for(yaw_val,22.0) if depth_on else Vector2.ZERO)
+	var shoulder:=body*sh_local
+	var off_shoulder:=body*off_sh_local
+	var head_tilt:=(0.025*breath+0.11*gaze+0.10*wind+0.055*drive-0.14*hurt+0.08*guard) if depth_on else (0.02*sin(seconds*1.6))
+	var back_lag_rot:=tilt-0.13-0.08*drive+0.10*wind+0.09*hurt+0.03*sin(seconds*2.1-0.65)
+	var id0:int=int(parts[0]) if parts.size()>0 else -1
+	var id1:int=int(parts[1]) if parts.size()>1 else -1
+	var main_arm:=_compute_main_arm_pose(id0,shoulder,effects.get(0,{}),pose,seconds,walk_swing)
+	var off_arm:=_compute_off_arm_pose(id1,off_shoulder,pose,seconds,walk_swing)
+	var j0:Vector2=shoulder if bool(pose.get("arm_detached",false)) else (main_arm.elbow if id0==38 else main_arm.wrist)
+	var j1:Vector2=off_arm.center
+	var j2:Vector2=chest_mid
+	var head_xf:=Transform2D(head_tilt,Vector2((1.0-0.035*absf(gaze))*bulk_sc,bulk_sc),0.0,neck)
+	var j3:Vector2=head_xf*(Vector2(36.0,-50.0)+Vector2(3.55*gaze,2.4*head_pitch))
+	var j4:Vector2=back
+	var local_joints:Array[Vector2]=[j0,j1,j2,j3,j4,j5]
+	var world_joints:Array[Vector2]=[]
+	for jp in local_joints:
+		world_joints.append(cur_root*jp)
+	return {
+		"base_root":base_root,"root":cur_root,"look":look_local,"yaw":yaw_val,"gaze":gaze,"head_pitch":head_pitch,
+		"depth_on":depth_on,"skel":skel,"drider":drider,"is_hover":is_hover,"body_kind":body_kind,
+		"frame_seed":frame_seed,"len_sc":len_sc,"bulk_sc":bulk_sc,"hip":hip,"waist_y":waist_y,"tilt":tilt,"body":body,
+		"drider_waist":drider_waist,"neck":neck,"back":back,"chest_mid":chest_mid,"shoulder":shoulder,"off_shoulder":off_shoulder,
+		"head_tilt":head_tilt,"back_lag_rot":back_lag_rot,"breath":breath,"walk":walk,"wp":wp,"walk_swing":walk_swing,
+		"wind":wind,"drive":drive,"recoil":recoil,"guard":guard,"hurt":hurt,"stomp":stomp,"c2":c2,
+		"main_arm":main_arm,"off_arm":off_arm,"local_joints":local_joints,"world_joints":world_joints,
+	}
+
+func predict_joints(parts:Array,feet:Vector2,zoom:float,seconds:float,target:Vector2,pose:Dictionary={},effects:Dictionary={})->Array[Vector2]:
+	if sheets.size()<3:
+		return []
+	var solved:=compute_pose(parts,feet,zoom,seconds,target,pose,effects)
+	return solved.world_joints
+
+func legs(id, len_sc=1.0, bulk_sc=1.0, is_hover:bool=false, hip_shift:Vector2=Vector2.ZERO, fx5:Dictionary={}, solved:Dictionary={}):
 	var frame_seed=str(state.get("gene_seeds",{}).get("frame",""))
 	var has_custom_leg=(id in [8,9,64,65,37,36,66,71,67,68,69,70] and has_piece(id))
 	if not has_custom_leg and AberrationDraw.has_assets():
@@ -289,6 +856,42 @@ func legs(id, len_sc=1.0, bulk_sc=1.0, is_hover:bool=false, hip_shift:Vector2=Ve
 			joints[5]=AberrationDraw.draw_chitin_legs(canvas,root,len_sc,bulk_sc,t,state)
 			at()
 			return
+	var walk:=float(state.get("walk",0.0))
+	var wp:=float(state.get("walk_phase",0.0))
+	var hover_move:=clampf(maxf(walk,maxf(float(state.get("stride",0.0)),float(state.get("thrust",0.0))*0.7)),0.0,1.0)
+	var trail_x:=hover_move*34.0
+	var body_xf:Transform2D=solved.get("body",Transform2D(0.0,Vector2(0.0,-184.0*len_sc)))
+	var gaze:=float(solved.get("gaze",0.0))
+	if id==8 and has_v3_group("leg"):
+		var spread:=float(state.get("stride",0.0))*22.0+float(state.get("thrust",0.0))*28.0
+		var phase:=wp/TAU
+		if is_hover:
+			var f_hip:=Vector2(24.0*bulk_sc,-184.0*len_sc)+hip_shift
+			var b_hip:=Vector2(-24.0*bulk_sc,-184.0*len_sc)+hip_shift
+			var f_foot:=Vector2(26.0*bulk_sc-trail_x+sin(t*2.4+0.6)*6.0,-18.0*len_sc+sin(t*2.4+1.0)*5.0)+hip_shift*0.6
+			var b_foot:=Vector2(-30.0*bulk_sc-trail_x*1.25+sin(t*2.4-0.6)*7.0,10.0*len_sc+cos(t*2.4)*5.0)+hip_shift*0.6
+			_v3_leg(f_hip,f_foot,0.18+0.12*hover_move,false,bulk_sc,len_sc)
+			_v3_leg(b_hip,b_foot,0.22+0.14*hover_move,true,bulk_sc,len_sc)
+		else:
+			var front:=_v3_step_at(phase,walk,false,bulk_sc)
+			var back:=_v3_step_at(phase,walk,true,bulk_sc)
+			front.x+=spread
+			back.x-=spread
+			for ft in [front,back]:
+				var ground_y:=6.0 if ft==back else -2.0
+				var lift_h:=maxf(0.0,ground_y-ft.y)
+				var shadow_a:=clampf(0.88-lift_h*0.022,0.18,0.88)
+				canvas.glow(Vector2(ft.x+16.0*bulk_sc,ground_y),72.0*bulk_sc,Color(0.0,0.0,0.0,shadow_a),0.128)
+			var f_hip:=body_xf*Vector2((27.0-5.0*gaze)*bulk_sc,-4.0)
+			var b_hip:=body_xf*Vector2((-27.0+5.0*gaze)*bulk_sc,-4.0)
+			_v3_leg(f_hip,Vector2(front.x,front.y),front.z,false,bulk_sc,len_sc)
+			_v3_leg(b_hip,Vector2(back.x,back.y),back.z,true,bulk_sc,len_sc)
+			if float(state.get("stomp",0.0))>0.1:
+				canvas.glow(Vector2(front.x,front.y-56.0),63.0,Color(1.0,0.61,0.1,0.58))
+		PartVfx.draw_player_organ_ambient(canvas,root,5,id,Vector2(36.0*bulk_sc,-64.0*len_sc)+hip_shift*0.6,-PI*0.75,t,0.92,bool(state.get("mild_gore",false)))
+		at()
+		joints[5]=Vector2(24.0*bulk_sc,-68.0*len_sc)+hip_shift*0.7 if is_hover else Vector2(38.0*bulk_sc,-57.0*len_sc)
+		return
 	var limb=id if has_custom_leg else "boot"
 	var data=PIECES[limb]
 	var tex:=_sheet_of(data[0])
@@ -297,33 +900,50 @@ func legs(id, len_sc=1.0, bulk_sc=1.0, is_hover:bool=false, hip_shift:Vector2=Ve
 	# 素材脚底到髋关节的实际向量，倾角随步幅变化，髋部始终接在腰带下。
 	var axis=Vector2(-33,-476) if id==9 else (Vector2(9,-485) if id==8 else (Vector2(0,-src.size.y*0.88) if id in [64,65,37,36,66,71,67,68,69,70] else Vector2(18,-445)))
 	var width_scale=(.376 if id==9 else (.39 if id==8 else (155.0/maxf(1.0,src.size.x) if id in [64,65,37,36,66,71,67,68,69,70] else .432)))*sqrt(bulk_sc)
-	var walk=float(state.get("walk",0.0))
-	var wp=float(state.get("walk_phase",0.0))
-	var hover_move:=clampf(maxf(walk,maxf(float(state.get("stride",0.0)),float(state.get("thrust",0.0))*0.7)),0.0,1.0)
-	var trail_x:=hover_move*34.0
+	var spread:=float(state.get("stride",0.0))*22.0+float(state.get("thrust",0.0))*28.0
+	var leg_phase:=wp/TAU
 	for side in [1,-1]:
 		var pivot:Vector2
 		var hip:Vector2
+		var lift_h:=0.0
+		var near_leg:bool=(side==-1)
 		if is_hover:
 			hip=Vector2((side*24.0+4.0)*bulk_sc,-184.0*len_sc)+hip_shift
 			if side==1:
 				pivot=Vector2(26.0*bulk_sc-trail_x+sin(t*2.4+0.6)*6.0,-24.0*len_sc+sin(t*2.4+1.0)*5.0+(6.0 if id==8 else 0.0))+hip_shift*0.6
 			else:
 				pivot=Vector2(-30.0*bulk_sc-trail_x*1.25+sin(t*2.4-0.6)*7.0,6.0*len_sc+cos(t*2.4)*5.0+(6.0 if id==8 else 0.0))+hip_shift*0.6
+			lift_h=16.0
 		else:
-			var stride_x=sin(wp)*42.0*walk*side
-			var lift_y=maxf(0.0,cos(wp)*side)*18.0*walk
-			var foot=Vector2(side*38*bulk_sc+stride_x,(-6 if side==1 else 0)+(10 if id==8 else 0)-lift_y)
-			var spread=state.get("stride",0.)*23+state.get("thrust",0.)*30
-			pivot=foot+Vector2(side*spread,0)
-			hip=Vector2((side*26+4)*bulk_sc,-190*len_sc-absf(sin(wp))*7*walk)
+			var step_v:=_v3_step_at(leg_phase,walk,near_leg,bulk_sc)
+			var base_y:=6.0 if near_leg else -2.0
+			lift_h=maxf(0.0,base_y-step_v.y)
+			var shadow_a:=clampf(0.84-lift_h*0.022,0.16,0.84)
+			canvas.glow(Vector2(step_v.x+side*spread+12.0*bulk_sc,base_y),64.0*bulk_sc,Color(0.0,0.0,0.0,shadow_a),0.128)
+			pivot=Vector2(step_v.x+side*spread,step_v.y+(8.0 if id==8 else 0.0))
+			var hip_z:=_z_off(-16.0 if side==1 else 8.0) if (id in [-1,8]) else Vector2.ZERO
+			hip=body_xf*Vector2((side*26+4)*bulk_sc,-6.0)+hip_z
 		var stretch=(hip-pivot).length()/axis.length()
 		var scale_xy=Vector2(width_scale,stretch)
-		# 行走时顺着髋部到脚底的向量转动。
+		# 行走时顺着髋部到脚底的向量转动，并叠加 2x6 柔韧屈膝拱弯
 		var angle=(axis*scale_xy).angle_to(hip-pivot)
-		at(pivot,angle,scale_xy)
-		canvas.draw_texture_rect_region(tex,Rect2(src.position-data[2],src.size),src,Color("bea999") if side==1 else Color.WHITE)
-		at()
+		var leg_tint:=Color("bea999") if side==1 else Color.WHITE
+		var lift_ratio:=clampf(lift_h/28.0,0.0,1.0)
+		var knee_bulge:float
+		if id==65:
+			# 履带机械腿为硬表面刚体，不做软体折弯
+			knee_bulge=0.0
+		elif id in [9,36,37,64,66,68,70]:
+			# 原画已带反关节/弯曲造型，仅施加轻度柔韧微弯避免二次 Z 字死折
+			knee_bulge=(3.5+6.5*lift_ratio+4.0*walk)*(1.0 if not is_hover else 0.65)
+		else:
+			knee_bulge=(9.0+13.0*lift_ratio+8.0*walk)*(1.0 if not is_hover else 0.7)
+		if bool(state.get("depth_25d",true)) and knee_bulge>0.5:
+			_draw_leg_mesh_bend(tex,src,data[2],pivot,angle,scale_xy,knee_bulge,leg_tint)
+		else:
+			at(pivot,angle,scale_xy)
+			canvas.draw_texture_rect_region(tex,Rect2(src.position-data[2],src.size),src,leg_tint)
+			at()
 		if state.get("gene_seeds",{}).get("frame")=="seed_chitin_limb":
 			_graft("seed_chitin_limb",hip.lerp(pivot,.25),108,angle-.33)
 		if id==8 and state.get("stomp",0.)>.1:canvas.glow(pivot-Vector2(0,56),63,Color(1,.61,.1,.58))
@@ -339,23 +959,17 @@ func legs(id, len_sc=1.0, bulk_sc=1.0, is_hover:bool=false, hip_shift:Vector2=Ve
 			at()
 
 func _attack_curve(age: float, dur := 0.46) -> Vector3:
-	# 三段式攻击动力学曲线：x=蓄力反拉(anticipation), y=爆发过冲(strike), z=惯性回弹(recoil)
-	if age < 0.0 or age >= dur:
-		return Vector3.ZERO
-	var u := clampf(age / dur, 0.0, 1.0)
-	var ant := sin(clampf(u / 0.18, 0.0, 1.0) * PI) if u < 0.18 else 0.0
-	var stk := sin(clampf((u - 0.12) / 0.36, 0.0, 1.0) * PI) if (u >= 0.12 and u < 0.48) else 0.0
-	var rec := sin(clampf((u - 0.44) / 0.56, 0.0, 1.0) * PI) * 0.45 if u >= 0.44 else 0.0
-	return Vector3(ant, stk, rec)
+	return _attack_curve_static(age, dur)
 
 func _live_boost() -> float:
 	var p_n: float = clampf(float(state.get("pressure", 0.0)) / 100.0, 0.0, 1.0)
 	return 1.0 + p_n * 0.55 + (0.28 if bool(state.get("combat", false)) else 0.0)
 
-func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false):
-	var c2 := _attack_curve(float(state.get("slot2_age", -1.0)), 0.42)
-	var swell := 1.0 + c2.y * 0.12 - c2.x * 0.05
-	var mid=waist+Vector2((14.0 if is_hover else 22.0)*bulk_sc + c2.y * 8.0,(-98.0 if is_hover else -84.0)*len_sc)
+func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false,solved:Dictionary={}):
+	var c2:Vector3=solved.get("c2",_attack_curve(float(state.get("slot2_age",-1.0)),0.42))
+	var swell:=1.0+c2.y*0.12-c2.x*0.05
+	var tilt:=float(solved.get("tilt",0.0))
+	var mid:Vector2=solved.get("chest_mid",waist+Vector2((14.0 if is_hover else 22.0)*bulk_sc+c2.y*8.0,(-98.0 if is_hover else -84.0)*len_sc)+(_z_off(14.0) if (not is_hover and id==4) else Vector2.ZERO))
 	var frame_seed=str(state.get("gene_seeds",{}).get("frame",""))
 	if is_hover and has_piece("hover_chassis"):
 		piece("hover_chassis",waist+Vector2(2.0*bulk_sc,-94.0*len_sc),0.205*maxf(bulk_sc,lerpf(1.0,len_sc,.55)))
@@ -373,58 +987,87 @@ func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false):
 		AberrationDraw.draw_chitin_torso(canvas,root,waist,len_sc,bulk_sc,t)
 		at()
 	else:
-		piece("suit",waist,.427*maxf(bulk_sc,lerpf(1.0,len_sc,.55)))
+		var suit_sc:float=.427*maxf(bulk_sc,lerpf(1.0,len_sc,.55))
+		var suit_scale:=Vector2(suit_sc*(0.96+0.04*cos(yaw*1.3)),suit_sc*(1.0+0.012*sin(t*2.3)))
+		if has_v3_group("torso") and has_v3_group("arm"):
+			_v3_paint("suit_clean",V3_WAIST,waist,tilt+yaw*0.03,suit_scale)
+		else:
+			piece_xy("suit",waist,suit_scale,tilt+yaw*0.04)
 	_shoulder_plates(waist,bulk_sc,len_sc,1,is_hover)
-	var organ_sc:=0.88 if is_hover else 1.0
+	var organ_sc:float=0.88 if is_hover else 1.0
+	if id>=0:
+		# 胸腔器官与躯干之间的接触阴影
+		canvas.glow(mid+Vector2(-4.0,10.0),54.0*bulk_sc*organ_sc,Color(0.0,0.0,0.0,0.42),1.1)
 	if id==4:
-		piece(4,mid,.271*bulk_sc*organ_sc)
+		var c4_sc:float=.262*bulk_sc*organ_sc
+		piece_xy(4,mid,Vector2(c4_sc*(0.93+0.07*cos(yaw*1.5)),c4_sc*(1.0+0.015*sin(t*3.0))),tilt+yaw*0.05)
 		var heat=state.get("heat",0.)
 		canvas.glow(mid+Vector2(0,13),52*organ_sc,Color(1,.56,.06,.36+.14*sin(t*6)+.45*heat))
 		for j in [-1,1]:
-			var pin=mid+Vector2(j*22*organ_sc,5+sin(t*5+j)*7)
-			canvas.ln(pin,pin+Vector2(0,11),LIGHT,4)
-		PartVfx.draw_steam_vent(canvas,root,mid+Vector2(-34*organ_sc,-36*organ_sc),-PI*0.62,float(t),0.12,(1.05+float(heat)*0.55)*_live_boost(),organ_sc*0.92)
-		PartVfx.draw_steam_vent(canvas,root,mid+Vector2(34*organ_sc,-36*organ_sc),-PI*0.38,float(t),0.62,(1.05+float(heat)*0.55)*_live_boost(),organ_sc*0.92)
-		PartVfx.draw_embers(canvas,root,mid+Vector2(0,12*organ_sc),float(t),0.28,(0.9+float(heat)*0.6)*_live_boost(),organ_sc*0.85)
+			var pin=mid+Vector2(j*22*organ_sc,5+sin(t*5+j)*7).rotated(tilt)
+			canvas.ln(pin,pin+Vector2(0,11).rotated(tilt),LIGHT,4)
+		PartVfx.draw_steam_vent(canvas,root,mid+Vector2(-34*organ_sc,-36*organ_sc).rotated(tilt),-PI*0.62+tilt,float(t),0.12,(1.05+float(heat)*0.55)*_live_boost(),organ_sc*0.92)
+		PartVfx.draw_steam_vent(canvas,root,mid+Vector2(34*organ_sc,-36*organ_sc).rotated(tilt),-PI*0.38+tilt,float(t),0.62,(1.05+float(heat)*0.55)*_live_boost(),organ_sc*0.92)
+		PartVfx.draw_embers(canvas,root,mid+Vector2(0,12*organ_sc).rotated(tilt),float(t),0.28,(0.9+float(heat)*0.6)*_live_boost(),organ_sc*0.85)
 		at()
 	elif id==5:
+		var pulse5:float=1.0+0.032*sin(t*3.2)+0.05*c2.y
+		var sc5:float=.31*float(bulk_sc)*organ_sc
 		for j in 3:
-			var base=mid+Vector2((26-j*16)*organ_sc,18)
+			var base=mid+Vector2((26-j*16)*organ_sc,18).rotated(tilt)
 			tendril(base,base+Vector2(43+sin(t+j)*25,50+j*9),j,7.)
-		piece(5,mid,.31*bulk_sc*organ_sc)
+		piece_xy(5,mid,Vector2(sc5*(0.93+0.07*cos(yaw*1.4))*pulse5,sc5*(2.0-pulse5)),tilt+yaw*0.04)
 		for j in 6:
-			var p=mid+Vector2((1 if j%2 else -1)*(24-3*(j/2))*organ_sc,((j/2)*21-15)*organ_sc)
+			var p=mid+Vector2((1 if j%2 else -1)*(24-3*(j/2))*organ_sc,((j/2)*21-15)*organ_sc).rotated(tilt)
 			var amount=.38+.26*sin(4*t+j)
 			canvas.glow(p,22,Color(1,.18,.27,amount))
 			if j<state.get("eggs",0):eye(p,6,j*.23)
-		PartVfx.draw_player_organ_ambient(canvas,root,2,id,mid+Vector2(0,-14*organ_sc),-PI*0.5,t,0.95+c2.y*0.5,bool(state.get("mild_gore",false)))
+		PartVfx.draw_player_organ_ambient(canvas,root,2,id,mid+Vector2(0,-14*organ_sc).rotated(tilt),-PI*0.5+tilt,t,0.95+c2.y*0.5,bool(state.get("mild_gore",false)))
 		at()
 	elif id in [46,45,47,29,50,30,48,31,32,49] and has_piece(id):
 		var t_sc:=.36 if id==46 else (.12 if id==49 else .20)
-		piece(id,mid,t_sc*bulk_sc*swell*organ_sc)
+		var is_organic_chest:bool=id in [29,45,48,49,50,32]
+		var beat:=0.035*sin(t*(4.2 if is_organic_chest else 2.6))+0.02*sin(t*8.4 if is_organic_chest else t*5.2)
+		var base_sc:float=t_sc*float(bulk_sc)*swell*organ_sc
+		var chest_sx:=base_sc*(0.93+0.07*cos(yaw*1.5))*(1.0+beat)
+		var chest_sy:=base_sc*(1.0-beat*0.65+0.025*c2.y)
+		var chest_rot:=tilt+yaw*0.045+(0.022*sin(t*2.4) if is_organic_chest else 0.0)
+		piece_xy(id,mid,Vector2(chest_sx,chest_sy),chest_rot)
+		var press_glow:=clampf(float(state.get("pressure",0.0))*0.01,0.0,1.0)
+		var glow_col:=Color(0.45,0.92,1.0,0.22+0.20*press_glow) if id==30 else (Color(1.0,0.82,0.36,0.24+0.20*press_glow) if id in [31,47] else (Color(0.58,0.95,0.52,0.22+0.18*press_glow) if id in [48,50] else Color(1.0,0.42,0.28,0.20+0.22*press_glow)))
+		canvas.glow(mid,42.0*bulk_sc*organ_sc*(1.0+0.12*sin(t*3.6)),glow_col)
 		if c2.y>0.1:canvas.glow(mid,64*bulk_sc,Color(1,.58,.24,c2.y*.45))
-		PartVfx.draw_player_organ_ambient(canvas,root,2,id,mid+Vector2(0,-10*organ_sc),-PI*0.5,t,1.0+c2.y*0.5,bool(state.get("mild_gore",false)))
+		PartVfx.draw_player_organ_ambient(canvas,root,2,id,mid+Vector2(0,-10*organ_sc).rotated(tilt),-PI*0.5+tilt,t,1.0+c2.y*0.5,bool(state.get("mild_gore",false)))
 		at()
 	joints[2]=mid
 
-func side_arm(id,shoulder,fx):
-	var guard=state.get("block",0.)
-	var c1 := _attack_curve(float(state.get("slot1_age", -1.0)), 0.44)
-	var angle=.24+.035*sin(t*2.3)-guard*1.56 + c1.x*0.35 - c1.y*0.88 + c1.z*0.18
-	piece("sleeve",shoulder,.38,angle)
-	var wrist=shoulder+Vector2(-2,132).rotated(angle) + Vector2(c1.y*22.0, -c1.y*10.0)
+func side_arm(id,shoulder,fx,arm_pose:Dictionary={}):
+	var ap:Dictionary=arm_pose if not arm_pose.is_empty() else _compute_off_arm_pose(id,shoulder,state,t)
+	var guard:float=ap.guard
+	var c1:Vector3=ap.c1
+	var show_hand:bool=(id<0)
+	var wrist_lunge:=Vector2.ZERO if id==2 else (Vector2(-14.0*c1.y,-4.0*c1.y) if id==44 else Vector2(22.0*c1.y,12.0*c1.y))
+	var wrist:Vector2=_v3_arm(ap.shoulder,ap.upper,ap.lower,show_hand,true,float(ap.flex),1.0)+wrist_lunge
+	var angle:float=ap.lower
+	if id>=0 and id!=2:
+		canvas.glow(wrist+Vector2(-4.0,4.0),24.0,Color(0.0,0.0,0.0,0.34),1.0)
 	if id==2:
-		var center=wrist.lerp(Vector2(168,-240),guard)
-		if guard>.01:canvas.piston(wrist,center,21)
-		var saw_rev := PartVfx.rev_pulse(t, 3.1, 0.42)
-		var spin_ang: float = t * .095 + state.get("counter", 0.) * 2.2 + float(saw_rev.rev) * 1.15
+		var center:Vector2=ap.center
+		if guard>.035:canvas.piston(wrist,center,21)
+		var saw_rev:=PartVfx.rev_pulse(t,3.1,0.42)
+		var spin_ang:float=t*0.18+float(state.get("counter",0.0))*2.2+float(saw_rev.rev)*1.15
 		var app=fx.get("appearance",{})
 		if app is Dictionary and not app.is_empty():
 			var s_xf=root*Transform2D(spin_ang,Vector2.ONE*(1.25+guard*.35),0,center)
 			OrganDraw.draw_shield_hybrid(canvas,app,t,guard,s_xf)
 			at()
 		else:
-			piece(2,center+saw_rev.jitter*2.2,.33+guard*.13,spin_ang)
+			var sh_sc:float=.33+guard*.07
+			var saved_root:=root
+			root=root*Transform2D(0.0,Vector2(0.955-0.14*guard+0.035*clampf(yaw/0.46,-1.0,1.0),1.0),0.0,center+saw_rev.jitter*2.2)
+			piece(2,Vector2.ZERO,sh_sc,spin_ang)
+			root=saved_root
+			at()
 		var branch=fx.get("branch","")
 		if branch!="":
 			var color=Color("69f5ea") if branch=="guard_push" else LIGHT
@@ -440,8 +1083,8 @@ func side_arm(id,shoulder,fx):
 					at()
 				else:canvas.glow(edge,19,color)
 		if guard>.01:canvas.ring(center,87+guard*32,Color(.4,1,.96,guard*.6),4)
-		if float(saw_rev.rev) > 0.08 or guard > 0.15:
-			var spark_a: float = float(t) * 8.0
+		if float(saw_rev.rev)>0.08 or guard>0.15:
+			var spark_a:float=float(t)*8.0
 			PartVfx.draw_clank_spark(canvas,root,center+Vector2.from_angle(spark_a)*(66.0+guard*20.0),maxf(float(saw_rev.rev)*0.88,guard*0.65),spark_a+PI*0.5,0.74)
 			at()
 		wrist=center
@@ -457,23 +1100,41 @@ func side_arm(id,shoulder,fx):
 			var t_xf=root*Transform2D(angle-.18,Vector2.ONE*0.78,0.0,wrist)
 			OrganDraw.draw_tentacle_hybrid(canvas,app3,t,clampf(grab,0.0,1.0),t_xf)
 			at()
-		var t_col := Color("76f5a4") if style in ["fungi","insect"] else Color("ff6c82")
+		var t_col:=Color("76f5a4") if style in ["fungi","insect"] else Color("ff6c82")
 		PartVfx.draw_spores(canvas,root,wrist+Vector2(6.0,42.0),float(t),0.31,t_col,0.85*_live_boost(),0.86,bool(state.get("mild_gore",false)))
 		at()
 	elif id==22:
-		if not PartVfx.draw_animated_pincer(canvas,root,wrist,.26*(1.0+c1.y*0.18),angle-.35-c1.y*0.42,float(t),0.55,c1.y):
-			if has_piece(22):piece(22,wrist,.22*(1.0+c1.y*0.18),angle-.35-c1.y*0.42)
+		var p22:=wrist+Vector2(10.0,12.0)
+		if not PartVfx.draw_animated_pincer(canvas,root,p22,.23*(1.0+c1.y*0.14),angle-.22-c1.y*0.24,float(t),0.55,c1.y):
+			if has_piece(22):piece(22,p22,.20*(1.0+c1.y*0.14),angle-.22-c1.y*0.24)
 		at()
 	elif id==18:
-		if not PartVfx.draw_animated_maw(canvas,root,wrist,.24*(1.0+c1.y*0.18),angle-.32-c1.y*0.42,float(t),0.48,c1.y,bool(state.get("mild_gore",false))):
-			if has_piece(18):piece(18,wrist,.22*(1.0+c1.y*0.18),angle-.35-c1.y*0.42)
+		var p18:=wrist+Vector2(14.0,16.0)
+		if not PartVfx.draw_animated_maw(canvas,root,p18,.185*(1.0+c1.y*0.12),angle-.18-c1.y*0.22,float(t),0.48,c1.y,bool(state.get("mild_gore",false))):
+			if has_piece(18):piece(18,p18,.17*(1.0+c1.y*0.12),angle-.18-c1.y*0.22)
 		at()
 	elif id==43:
-		if not PartVfx.draw_animated_pliers(canvas,root,wrist,.23*(1.0+c1.y*0.18),angle-.32-c1.y*0.42,float(t),0.36,c1.y,_live_boost()):
-			if has_piece(43):piece(43,wrist,.22*(1.0+c1.y*0.18),angle-.35-c1.y*0.42)
+		var p43:=wrist+Vector2(10.0,14.0)
+		if not PartVfx.draw_animated_pliers(canvas,root,p43,.21*(1.0+c1.y*0.14),angle-.20-c1.y*0.24,float(t),0.36,c1.y,_live_boost()):
+			if has_piece(43):piece(43,p43,.20*(1.0+c1.y*0.14),angle-.20-c1.y*0.24)
 		at()
 	elif id in [40,20,44,19,41,21,42] and has_piece(id):
-		piece(id,wrist,.22*(1.0+c1.y*0.18),angle-.35-c1.y*0.42)
+		var off_sc:=.21*(1.0+c1.y*0.14-c1.x*0.05)
+		var off_rot:=angle-.22+0.20*c1.x-c1.y*0.26+0.08*c1.z+0.03*sin(t*2.6)
+		var off_pos:=wrist+Vector2(8.0,10.0 if id in [19,40,41] else 4.0)
+		if id==21:
+			var sh_guard:=maxf(guard,c1.y*0.85)
+			off_sc=.23*(1.0+sh_guard*0.14)
+			off_rot=angle-.20+0.12*sin(t*2.1)
+			piece_xy(id,wrist+Vector2(18.0*sh_guard,0.0),Vector2(off_sc*(0.92-0.10*sh_guard+0.06*cos(yaw*1.4)),off_sc),off_rot)
+		elif id==44:
+			piece_xy(id,wrist+Vector2(-10.0*c1.y,-4.0*c1.y),Vector2(off_sc*(0.94+0.06*cos(yaw)),off_sc),angle-.30-0.28*c1.y+0.08*c1.z)
+		elif id==19 and bool(state.get("depth_25d",true)):
+			var sc19:=0.25*(1.0+c1.y*0.14-c1.x*0.05)
+			var p19:=wrist+Vector2(18.0,6.0)
+			_draw_mesh_deform_piece(19,p19,Vector2(sc19*(0.94+0.06*cos(yaw)),sc19),angle-0.05+0.18*c1.x-0.28*c1.y,20.0+c1.y*26.0,5.2,5.2,0,20.0*c1.x-32.0*c1.y)
+		else:
+			piece_xy(id,off_pos,Vector2(off_sc*(0.94+0.06*cos(yaw)),off_sc),off_rot)
 		if id==44:
 			PartVfx.draw_muzzle_smoke(canvas,root,wrist+Vector2.from_angle(angle-.35)*96.0,angle-.35,float(t),0.62,c1.y,0.92*_live_boost())
 		else:
@@ -499,45 +1160,32 @@ func _drill_shaft(arm,tip,width):
 		if length>45:canvas.rivet(point,6)
 	at()
 
-func weapon(id,shoulder,fx):
-	var reach=state.get("thrust",0.)
-	var slash=state.get("slash",0.)
-	var c0 := _attack_curve(float(state.get("slot0_age", -1.0)), 0.48)
-	var speed=4.5 if fx.get("instinct","")=="irritable" else 2.1
-	# 6 类主臂通用三段攻击动作：蓄力反拉(c0.x) → 爆发过冲(c0.y) → 惯性回弹(c0.z)
-	var is_thrust: bool = id in [0, 11, 15]
-	var is_slash: bool = id in [1, 10, 17, 39]
-	var is_whip: bool = id == 14
-	var is_cannon: bool = id in [12, 13, 16]
-	var is_stitch: bool = id == 38
-	var arm_delta: float = -0.62 * maxf(reach, slash)
-	if is_slash:
-		arm_delta = minf(arm_delta, -0.78 * c0.y) + 0.42 * c0.x + 0.14 * c0.z
-	elif is_thrust:
-		arm_delta = minf(arm_delta, -0.54 * c0.y) + 0.34 * c0.x
-	elif is_whip:
-		arm_delta = 0.55 * c0.x - 0.95 * c0.y + 0.25 * c0.z
-	elif is_cannon:
-		arm_delta = -0.35 * c0.y + 0.18 * c0.z
-	elif is_stitch:
-		arm_delta = sin(t * 24.0) * 0.28 * c0.y
-	else:
-		arm_delta += 0.28 * c0.x - 0.65 * c0.y
-	var arm_angle=(-.77 if state.get("combat",false) else -.28) + arm_delta + sin(t*speed)*.035
-	var sh_shift := Vector2(-14.0 * c0.x + 22.0 * c0.y - 6.0 * c0.z, -6.0 * c0.y) if state.get("combat", false) else Vector2.ZERO
-	if is_cannon:
-		sh_shift = Vector2(-18.0 * c0.y + 6.0 * c0.z, -8.0 * c0.y)
-	piece("sleeve",shoulder + sh_shift,.36,arm_angle,Color("e7d4bd"))
-	var hand=shoulder + sh_shift + Vector2(-5,116).rotated(arm_angle)
-	var angle=lerpf(1.13 if not state.get("combat",false) else .28,-.065,maxf(reach, c0.y if is_thrust else 0.0))+.027*sin(t*speed)
+func weapon(id,shoulder,fx,arm_pose:Dictionary={}):
+	var ap:Dictionary=arm_pose if not arm_pose.is_empty() else _compute_main_arm_pose(id,shoulder,fx,state,t)
+	var reach:float=ap.reach
+	var slash:float=ap.slash
+	var c0:Vector3=ap.c0
+	var is_thrust:bool=ap.is_thrust
+	var is_slash:bool=ap.is_slash
+	var is_whip:bool=ap.is_whip
+	var is_cannon:bool=ap.is_cannon
+	var is_stitch:bool=ap.is_stitch
+	var bare_hand:bool=bool(state.get("unarmed",false))
+	var skip_fore:bool=(id==38)
+	var hand:Vector2=_v3_arm(ap.shoulder,ap.upper,ap.lower,bare_hand,false,float(state.get("arm_flex",0.0)),1.0,skip_fore)
+	var angle:float=ap.weapon_angle
+	if bare_hand:
+		joints[0]=hand
+		return
 	if id==0:
-		var eff_reach := maxf(reach, c0.y * 0.72)
-		var lb: float = _live_boost()
-		var rev_info := PartVfx.rev_pulse(float(t), clampf(2.8 / sqrt(lb), 1.6, 2.9), 0.3)
-		var eff_rev := clampf(maxf(0.20 * lb, maxf(float(rev_info.rev), maxf(eff_reach, c0.y))), 0.0, 1.0)
-		var base=hand+Vector2.from_angle(angle)*(eff_reach*state.get("extension",0.) - 26.0*c0.x)
-		if eff_reach>.001:_drill_shaft(hand,base,36+eff_reach*14)
-		var size=(.32 if state.get("combat",false) else .296)+eff_reach*.62
+		var eff_reach:=maxf(reach,c0.y*0.72)
+		var lb:float=_live_boost()
+		var rev_info:=PartVfx.rev_pulse(float(t),clampf(2.8/sqrt(lb),1.6,2.9),0.3)
+		var eff_rev:=clampf(maxf(0.20*lb,maxf(float(rev_info.rev),maxf(eff_reach,c0.y))),0.0,1.0)
+		var ext:float=eff_reach*float(state.get("extension",0.0))-26.0*c0.x
+		var base:=hand+Vector2.from_angle(angle)*maxf(8.0,ext)
+		if eff_reach>0.001 or ext>8.5:_v3_telescopic_shaft(hand,base,24.0+eff_reach*14.0)
+		var size:=(.33 if state.get("combat",false) else .305)+eff_reach*.54
 		var app=fx.get("appearance",{})
 		if app is Dictionary and not app.is_empty():
 			var tip_anchor=base+Vector2.from_angle(angle)*size*225.
@@ -545,9 +1193,9 @@ func weapon(id,shoulder,fx):
 			OrganDraw.draw_drill_hybrid(canvas,app,t,clampf(.22+eff_reach*.75,0.,1.),true,d_xf)
 			at()
 		else:
-			var rev_off: Vector2 = rev_info.jitter * (3.5 * eff_rev) + Vector2.from_angle(angle) * (float(rev_info.surge) * 7.5 * eff_rev)
-			piece(0,base + rev_off,size,angle-PI)
-			PartVfx.draw_drill_rev(canvas,root,base + rev_off,angle,size*680.0,eff_rev,float(t),0.3,size*2.4,fx.get("branch","")=="pierce_burn_3")
+			var rev_off:Vector2=rev_info.jitter*(3.5*eff_rev)+Vector2.from_angle(angle)*(float(rev_info.surge)*7.5*eff_rev)
+			piece_xy(0,base+rev_off,Vector2(size*(0.96+0.06*cos(yaw)),size),angle-PI)
+			PartVfx.draw_drill_rev(canvas,root,base+rev_off,angle,size*680.0,eff_rev,float(t),0.3,size*2.4,fx.get("branch","")=="pierce_burn_3")
 			at()
 		var branch=fx.get("branch","")
 		for j in 3:
@@ -566,52 +1214,65 @@ func weapon(id,shoulder,fx):
 	elif id==1:
 		var rest=-.12 if state.get("combat",false) else .87
 		var blade_size=.37 if state.get("combat",false) else .315
-		var eff_slash := maxf(slash, c0.y)
-		piece(1,hand,blade_size+.18*eff_slash,rest + 0.52*c0.x - eff_slash*1.42 + 0.16*c0.z + .04*sin(t*2))
+		var eff_slash:=maxf(slash,c0.y)
+		var b_sc:float=blade_size+.18*eff_slash
+		piece_xy(1,hand,Vector2(b_sc*(0.95+0.05*cos(yaw)),b_sc),rest+0.52*c0.x-eff_slash*1.42+0.16*c0.z+.04*sin(t*2))
 		PartVfx.draw_player_organ_ambient(canvas,root,0,1,hand+Vector2.from_angle(angle)*56.0,angle,t,0.95+eff_slash*0.5,bool(state.get("mild_gore",false)))
 		at()
 	elif id==11 and has_piece(11):
-		var ram_base=hand+Vector2.from_angle(angle)*(maxf(reach, c0.y)*96.0 - 22.0*c0.x)
-		piece(11,ram_base,.46+maxf(reach,c0.y)*.20,angle-.26-c0.y*0.18)
+		var ram_base=hand+Vector2.from_angle(angle)*maxf(4.0,maxf(reach,c0.y)*86.0-18.0*c0.x)
+		if hand.distance_to(ram_base)>4.5:
+			_v3_telescopic_shaft(hand,ram_base,20.0)
+		var r_sc:float=.46+maxf(reach,c0.y)*.20
+		piece_xy(11,ram_base,Vector2(r_sc*(0.95+0.05*cos(yaw)),r_sc),angle-.26-c0.y*0.18)
 		PartVfx.draw_player_organ_ambient(canvas,root,0,11,ram_base+Vector2.from_angle(angle)*52.0,angle,t,1.0+c0.y*0.6,bool(state.get("mild_gore",false)))
 		at()
 	elif id==39 and has_piece(39):
-		var lb39: float = _live_boost()
-		var saw_ang: float = angle - .22 + 0.42 * c0.x - c0.y * 1.15 + .06 * sin(float(t) * 4.0)
-		piece(39,hand,.40+c0.y*.10,saw_ang)
+		var lb39:float=_live_boost()
+		var saw_ang:float=angle-.22+0.42*c0.x-c0.y*1.15+.06*sin(float(t)*4.0)
+		var s39_sc:=.40+c0.y*.10
+		piece_xy(39,hand,Vector2(s39_sc*(0.94+0.06*cos(yaw)),s39_sc),saw_ang)
 		PartVfx.draw_animated_gear_saw(canvas,root,hand,.42+c0.y*.12,saw_ang,float(t),0.45,c0.y,lb39)
 		at()
 	elif id in [14,16,10,38,13,15,12,17] and has_piece(id):
-		var extra_off := Vector2.ZERO
-		var extra_rot := 0.0
-		var extra_sc := 1.0
-		var cs_rev := 0.0
-		var lbw: float = _live_boost()
-		if id == 10:
-			var cr := PartVfx.rev_pulse(float(t), clampf(2.7 / sqrt(lbw), 1.5, 2.8), 0.18)
-			cs_rev = clampf(maxf(0.26 * lbw, maxf(float(cr.rev), c0.y)), 0.0, 1.0)
-			extra_off += cr.jitter * (3.2 * cs_rev)
+		var extra_off:=Vector2.ZERO
+		var extra_rot:=0.0
+		var extra_sc:=1.0
+		var cs_rev:=0.0
+		var lbw:float=_live_boost()
+		if id==10:
+			var cr:=PartVfx.rev_pulse(float(t),clampf(2.7/sqrt(lbw),1.5,2.8),0.18)
+			cs_rev=clampf(maxf(0.26*lbw,maxf(float(cr.rev),c0.y)),0.0,1.0)
+			extra_off+=cr.jitter*(3.2*cs_rev)
 		if is_slash:
-			extra_rot = 0.48 * c0.x - 1.12 * c0.y + 0.15 * c0.z + (sin(t * 48.0) * 0.08 * maxf(c0.y, cs_rev * 0.6) if id == 10 else 0.0)
-			extra_sc = 1.0 + 0.24 * c0.y
+			extra_rot=0.48*c0.x-1.12*c0.y+0.15*c0.z+(sin(t*48.0)*0.08*maxf(c0.y,cs_rev*0.6) if id==10 else 0.0)
+			extra_sc=1.0+0.24*c0.y
 		elif is_thrust:
-			extra_off += Vector2.from_angle(angle) * (68.0 * c0.y - 18.0 * c0.x)
-			extra_sc = 1.0 + 0.20 * c0.y
+			extra_off+=Vector2.from_angle(angle)*maxf(4.0,58.0*c0.y-14.0*c0.x)
+			if extra_off.length()>4.5:
+				_v3_telescopic_shaft(hand,hand+extra_off,18.0)
+			extra_sc=1.0+0.20*c0.y
 		elif is_whip:
-			extra_off += Vector2.from_angle(angle) * (54.0 * c0.y - 24.0 * c0.x)
-			extra_rot = 0.65 * c0.x - 0.85 * c0.y
-			extra_sc = 1.0 + 0.28 * c0.y
+			# 腐肉鞭触底座牢锁腕口，不脱腕悬空
+			extra_off+=Vector2.from_angle(angle)*(6.0*c0.y-4.0*c0.x)
+			extra_rot=0.58*c0.x-0.78*c0.y
+			extra_sc=1.0+0.18*c0.y
 		elif is_cannon:
-			extra_off += -Vector2.from_angle(angle) * (24.0 * c0.y)
-			extra_rot = -0.32 * c0.y + 0.10 * c0.z
-			extra_sc = 1.0 + 0.16 * c0.y
-			if c0.y > 0.15:
-				canvas.glow(hand + Vector2.from_angle(angle) * 65.0, 58.0 * c0.y, Color(0.55, 0.92, 1.0, c0.y * 0.72) if id == 13 else Color(1.0, 0.74, 0.34, c0.y * 0.72))
+			extra_off+=-Vector2.from_angle(angle)*(18.0*c0.y)
+			extra_rot=-0.30*c0.y+0.10*c0.z
+			extra_sc=1.0+0.16*c0.y
+			if c0.y>0.15:
+				canvas.glow(hand+Vector2.from_angle(angle)*65.0,58.0*c0.y,Color(0.55,0.92,1.0,c0.y*0.72) if id==13 else Color(1.0,0.74,0.34,c0.y*0.72))
 		elif is_stitch:
-			extra_off += Vector2(sin(t * 28.0) * 14.0 * c0.y, -10.0 * c0.y)
-			if c0.y > 0.1:
-				canvas.glow(hand, 48.0 * c0.y, Color(0.55, 0.95, 0.78, c0.y * 0.55))
-		piece(id, hand + extra_off, (.24 + reach * .08) * extra_sc, angle - .28 + extra_rot)
+			extra_off+=Vector2(sin(t*28.0)*10.0*c0.y,-6.0*c0.y)
+			extra_rot+=0.18
+			if c0.y>0.1:
+				canvas.glow(hand,48.0*c0.y,Color(0.55,0.95,0.78,c0.y*0.55))
+		var w_sc:=(.24+reach*.08)*extra_sc
+		if id==14 and bool(state.get("depth_25d",true)):
+			_draw_mesh_deform_piece(14,hand+extra_off,Vector2(w_sc*(0.94+0.06*cos(yaw)),w_sc),angle-.28+extra_rot,42.0+c0.y*52.0,4.6,5.8,0,42.0*c0.x-58.0*c0.y)
+		else:
+			piece_xy(id,hand+extra_off,Vector2(w_sc*(0.94+0.06*cos(yaw)),w_sc),angle-.28+extra_rot)
 		if id == 10:
 			var cs_ang: float = angle - 0.28 + extra_rot + 0.42
 			PartVfx.draw_chainsaw_blur(canvas,root,hand+extra_off+Vector2.from_angle(cs_ang)*12.0,cs_ang,156.0,cs_rev,float(t),0.18,0.92*lbw)
@@ -732,19 +1393,23 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 	canvas=host
 	state=pose
 	t=seconds
+	v3_max_seam=0.0
 	PartVfx.mild_gore=bool(pose.get("mild_gore",false))
+	var solved:=compute_pose(parts,feet,zoom,seconds,target,pose,effects)
 	var seeds=pose.get("gene_seeds",{})
-	var frame_seed=str(seeds.get("frame",""))
+	var frame_seed:String=solved.frame_seed
 	var dermal_seed=str(seeds.get("dermal",""))
 	var gland_seed=str(seeds.get("gland",""))
-	var len_sc=1.22 if frame_seed=="seed_ossmodula" else (1.15 if frame_seed=="seed_chitin_limb" else (0.86 if frame_seed=="seed_fetal_coil" else 1.0))
-	var bulk_sc=1.18 if frame_seed=="seed_ossmodula" else (0.86 if frame_seed=="seed_chitin_limb" else (1.06 if frame_seed=="seed_fetal_coil" else 1.0))
-	root=Transform2D(0,Vector2(-zoom if pose.get("mirror",false) else zoom,zoom),0,feet)
-	look=root.affine_inverse()*target
+	var len_sc:float=solved.len_sc
+	var bulk_sc:float=solved.bulk_sc
+	var skel:String=solved.skel
+	var drider:bool=solved.drider
+	var is_hover:bool=solved.is_hover
+	var depth_on:bool=solved.depth_on
+	root=solved.base_root
+	look=solved.look
+	yaw=solved.yaw
 	at()
-	var skel=str(pose.get("skeleton","humanoid"))
-	var drider:bool=skel=="crawler"
-	var is_hover:bool=skel=="hover"
 	if is_hover:
 		canvas.glow(Vector2.ZERO,(132.0-sin(t*2.4)*10.0)*bulk_sc,Color(0,.055,.05,.65),.11)
 		at(Vector2(0,-4),0.0,Vector2(1.0,0.22))
@@ -754,31 +1419,20 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		at()
 		PartVfx.draw_hover_aura(canvas,root,Vector2(0.0,-10.0),bulk_sc,float(t))
 		at()
-		var hover_lift:float=76.0*float(len_sc)+sin(t*2.4)*10.0
-		var hover_move:float=clampf(maxf(float(pose.get("walk",0.0)),maxf(float(pose.get("stride",0.0)),float(pose.get("thrust",0.0))*0.7)),0.0,1.0)
-		var hover_lean:float=0.025*sin(t*1.9)+hover_move*0.11-float(pose.get("hurt",0.0))*0.12
-		var pivot_local:Vector2=Vector2(0.0,-190.0*float(len_sc))
-		root=root*Transform2D(0.0,Vector2(0.0,-hover_lift))*Transform2D(0.0,pivot_local)*Transform2D(hover_lean,Vector2.ZERO)*Transform2D(0.0,-pivot_local)
-		look=root.affine_inverse()*target
+		root=solved.root
+		look=solved.look
 		at()
 	else:
-		canvas.glow(Vector2.ZERO,154*bulk_sc,Color(0,.055,.05,.86),.115)
-	var body_atk := _attack_curve(float(pose.get("slot0_age", -1.0)), 0.48)
-	var atk_shift := Vector2(-14.0 * body_atk.x + 26.0 * body_atk.y - 7.0 * body_atk.z, 6.0 * body_atk.x - 5.0 * body_atk.y) if bool(pose.get("combat", false)) else Vector2.ZERO
-	var drider_waist:=Vector2.ZERO
-	var waist_y: float = -186.0 * len_sc if is_hover else (-146.0 * len_sc if (frame_seed=="seed_fetal_coil" and not (parts[5] in [8,9,64,65,37,36,66,71,67,68,69,70] and has_piece(parts[5]))) else (-212.0 * len_sc if (frame_seed=="seed_chitin_limb" and not (parts[5] in [8,9,64,65,37,36,66,71,67,68,69,70] and has_piece(parts[5]))) else -186.0 * len_sc))
-	var waist:Vector2
+		canvas.glow(Vector2(12.0,4.0),168.0*bulk_sc,Color(0.0,0.03,0.03,0.88),0.12)
+	var waist:Vector2=solved.hip
+	var tilt:float=solved.tilt
 	if is_hover:
-		waist=Vector2(-pose.get("hurt",0.)*18,waist_y)+atk_shift
-		legs(parts[5],len_sc,bulk_sc,true,Vector2(waist.x,waist.y-waist_y),effects.get(5,{}))
+		legs(parts[5],len_sc,bulk_sc,true,Vector2(waist.x,waist.y-float(solved.waist_y)),effects.get(5,{}),solved)
 	elif drider:
-		drider_waist=_draw_drider_lower(parts,len_sc,bulk_sc,pose)
-		waist=drider_waist+atk_shift*0.6
+		_draw_drider_lower(parts,len_sc,bulk_sc,pose)
 	else:
-		legs(parts[5],len_sc,bulk_sc,false,Vector2.ZERO,effects.get(5,{}))
-		var walk_bob=absf(sin(float(pose.get("walk_phase",0.0))))*7.0*float(pose.get("walk",0.0))
-		waist=Vector2(-pose.get("hurt",0.)*18,waist_y+sin(t*2.3)*3-walk_bob)+atk_shift
-	var neck=waist+(Vector2(8.0*bulk_sc,-198.0*len_sc) if is_hover else (Vector2(42*bulk_sc,-142*len_sc) if frame_seed=="seed_fetal_coil" else (Vector2(44*bulk_sc,-166*len_sc) if frame_seed=="seed_chitin_limb" else Vector2(3,-163*len_sc))))
+		legs(parts[5],len_sc,bulk_sc,false,Vector2.ZERO,effects.get(5,{}),solved)
+	var neck:Vector2=solved.neck
 	if str(pose.get("lineage",""))=="sacred":
 		RibbonDraw.draw_sacred_halo(canvas,root,neck+Vector2(0,-48),t)
 		at()
@@ -796,55 +1450,113 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		var p_cnt=int(pose.get("pustules",4))
 		_draw_pustules(dorsal_anchors,p_cnt,bool(pose.get("mild_gore",false)))
 	if not is_hover and str(pose.get("body","diver"))!="embryo":
-		piece("scarf",neck,.417,.31+.072*sin(t*2))
-	var back=waist+(Vector2(-78.0*bulk_sc,-106.0*len_sc) if is_hover else Vector2(-87*bulk_sc,-94*len_sc))
-	var c4 := _attack_curve(float(pose.get("slot4_age", -1.0)), 0.42)
+		if depth_on and skel=="humanoid":
+			_draw_scarf_mesh(neck,tilt)
+		else:
+			piece("scarf",neck,.417,.31+.072*sin(t*2))
+	var back:Vector2=solved.back
+	var c4:=_attack_curve(float(pose.get("slot4_age",-1.0)),0.42)
+	var back_rot:float=solved.back_lag_rot
+	if parts[4]>=0:
+		canvas.glow(back+Vector2(14.0,6.0),52.0*bulk_sc,Color(0.0,0.0,0.0,0.38),1.05)
 	if parts[4]==7:
-		var recoil=maxf(float(pose.get("rocket",0.)), c4.y)
-		piece(7,back-Vector2(10*recoil,0),.365*(1.0+recoil*.09),-.15+recoil*.22)
+		var recoil:float=maxf(float(pose.get("rocket",0.)),c4.y)
+		var b7_sc:float=.365*(1.0+recoil*.09)
+		piece_xy(7,back-Vector2(10*recoil,0),Vector2(b7_sc*(0.94+0.06*cos(yaw*1.4)),b7_sc),back_rot+recoil*.22)
 		if recoil>0:canvas.glow(back-Vector2(31,55),61,Color(1,.68,.13,recoil))
 		PartVfx.draw_steam_vent(canvas,root,back+Vector2(-24,-46),-PI*0.64,float(t),0.41,(0.72+recoil*0.7)*_live_boost(),0.78)
 		at()
 	elif parts[4] in [24,59,23,60,61,63,25,26,62,27,28] and has_piece(parts[4]):
-		var b_sc:=.48 if parts[4] in [24,59] else (.14 if parts[4]==26 else .22)
-		piece(parts[4],back+Vector2(18-10*c4.y,-18-6*c4.y),b_sc*bulk_sc*(1.0+c4.y*0.14),-.06+.04*sin(t*3.0)-c4.y*0.24)
+		var b_id:int=int(parts[4])
+		var b_sc:=.48 if b_id in [24,59] else (.14 if b_id==26 else .22)
+		var yaw_sq:=0.93+0.07*cos(yaw*1.4)
+		var b_pos:=back+Vector2(18.0-10.0*c4.y,-18.0-6.0*c4.y).rotated(tilt)
+		var b_rot:=back_rot+0.07-c4.y*0.24
+		var b_sx:=b_sc*bulk_sc*(1.0+c4.y*0.14)*yaw_sq
+		var b_sy:=b_sc*bulk_sc*(1.0+c4.y*0.14)
+		if b_id in [24,26,62,63]:
+			# 翼 / 鳍 / 浮伞：周期扇动摆幅与柔韧伸展
+			var flap:=sin(t*3.6-0.55)
+			if b_id==62:
+				b_pos+=Vector2(4.0,10.0)
+				# 浮伞背脊连接软管，消除悬空贴片感
+				canvas.ln(back+Vector2(10.0,0.0),b_pos,DARK,8.0)
+				canvas.ln(back+Vector2(10.0,0.0),b_pos,Color("4ea8b0"),4.0)
+			b_rot+=0.08*flap-0.14*c4.y
+			b_sx*=1.0+0.025*flap
+			b_sy*=1.0-0.02*flap
+		elif b_id in [23,60,61]:
+			# 飞弹荚 / 虹吸管 / 余烬烟囱：重物惯性滞后与齐射后坐
+			b_pos+=Vector2(-8.0*c4.y,4.0*c4.x)
+			b_rot+=0.03*sin(t*2.4-0.6)+0.16*c4.y
+		elif b_id==27:
+			# 圣光眼轮阵列：连续慢旋 + 呼吸脉动
+			b_rot=t*0.35+c4.y*0.65
+			var halo_p:=1.0+0.04*sin(t*3.0)
+			b_sx*=halo_p
+			b_sy*=halo_p
+		else:
+			# 囊 / 壳 / 育婴背囊（25,28,59）：呼吸搏动与惯性微摆
+			var sac_p:=1.0+0.035*sin(t*3.2-0.4)
+			b_rot+=0.04*sin(t*2.6-0.5)
+			b_sx*=sac_p
+			b_sy*=2.0-sac_p
+		if b_id in [24,62,63] and depth_on:
+			var r_side:=2 if b_id==62 else 1
+			var b_amp:=(18.0+c4.y*16.0) if b_id==62 else (16.0+c4.y*16.0)
+			var b_freq:=3.2 if b_id==62 else (3.6 if b_id==24 else 4.0)
+			var b_bias:=(10.0*sin(t*2.1)) if b_id==62 else (-14.0*c4.y)
+			_draw_mesh_deform_piece(b_id,b_pos,Vector2(b_sx,b_sy),b_rot,b_amp,b_freq,4.6,r_side,b_bias)
+		else:
+			piece_xy(b_id,b_pos,Vector2(b_sx,b_sy),b_rot)
 	if parts[4]>=0:
 		PartVfx.draw_player_organ_ambient(canvas,root,4,parts[4],back+Vector2(-10,-32),-PI*0.65,t,1.0+c4.y*0.6,bool(pose.get("mild_gore",false)))
 		at()
 	joints[4]=back
-	var shoulder=waist+(Vector2(54.0*bulk_sc,-134.0*len_sc) if is_hover else Vector2(49*bulk_sc,-123*len_sc))
-	var off_shoulder=waist+(Vector2(-46.0*bulk_sc,-130.0*len_sc) if is_hover else Vector2(-45*bulk_sc,-121*len_sc))
+	var shoulder:Vector2=solved.shoulder
+	var off_shoulder:Vector2=solved.off_shoulder
 	if pose.get("arm_detached",false):
 		joints[0]=shoulder
 		socket(shoulder,31)
 	else:
-		weapon(parts[0],shoulder,effects.get(0,{}))
-	chest(parts[2],waist,len_sc,bulk_sc,is_hover)
+		weapon(parts[0],shoulder,effects.get(0,{}),solved.main_arm)
+	chest(parts[2],waist,len_sc,bulk_sc,is_hover,solved)
 	# The collar and notched fastener stay attached across torso swaps (hidden for relic heads with own brass collar).
 	var head_kind=str(pose.get("head","helmet"))
 	var has_mutant_collar=(frame_seed in ["seed_fetal_coil","seed_chitin_limb"] and AberrationDraw.has_assets())
 	if not is_hover and head_kind not in ["servo","twin"] and str(pose.get("body","diver"))!="embryo" and not has_mutant_collar:
-		canvas.ln(neck-Vector2(50,-5),neck+Vector2(44,6),DARK,32)
-		canvas.ln(neck-Vector2(50,-5),neck+Vector2(44,6),Color("a43323"),25)
+		var collar_rot:=lerpf(tilt,float(solved.head_tilt),0.35)
+		for band in [[34,"301919",6],[27,"8d261b",6],[5,"c64729",2]]:
+			canvas.ln(neck+Vector2(-42,band[2]).rotated(collar_rot),neck+Vector2(38,band[2]+1).rotated(collar_rot),Color(band[1]),band[0])
 	if head_kind in ["servo","twin"]:
-		RibbonDraw.draw_forbidden_head(canvas,root,head_kind,neck,t)
+		var saved_hroot:=root
+		root=root*Transform2D(float(solved.head_tilt)*0.65,Vector2.ONE,0.0,neck)
+		RibbonDraw.draw_forbidden_head(canvas,root,head_kind,Vector2.ZERO,t)
+		root=saved_hroot
 		at()
 	elif parts[3] in [51,33,52,57,53,54,34,55,58,35,56] and has_piece(parts[3]):
 		var h_sc:=.46 if parts[3]==51 else (.14 if parts[3]==58 else .22)
-		piece(parts[3],neck+Vector2(4,-8),h_sc*bulk_sc,.02*sin(t*1.6))
-		PartVfx.draw_player_organ_ambient(canvas,root,3,parts[3],neck+Vector2(12,-54),-PI*0.45,t,0.9,bool(pose.get("mild_gore",false)))
+		var h_gaze:=float(solved.gaze)
+		var h_pos:=neck+Vector2(4.0+3.0*h_gaze,-8.0).rotated(tilt)
+		canvas.glow(neck+Vector2(0.0,6.0),36.0*bulk_sc,Color(0.0,0.0,0.0,0.34),0.5)
+		piece_xy(parts[3],h_pos,Vector2(h_sc*bulk_sc*(0.94+0.06*cos(yaw*1.3)),h_sc*bulk_sc*(1.0+0.015*sin(t*2.4))),float(solved.head_tilt))
+		PartVfx.draw_player_organ_ambient(canvas,root,3,parts[3],h_pos+Vector2(8.0,-46.0).rotated(float(solved.head_tilt)),-PI*0.45+float(solved.head_tilt),t,0.9,bool(state.get("mild_gore",false)))
 		at()
+	elif has_v3_group("head"):
+		_v3_head(neck,float(solved.head_tilt),float(solved.gaze),float(solved.head_pitch),parts[3]==6,bulk_sc)
 	else:
-		piece("helmet",neck,.445,.02*sin(t*1.6))
+		var head_pos=neck+_z_off(16.0)
+		piece_xy("helmet",head_pos,Vector2(0.445*(0.95+0.05*cos(yaw*1.3)),0.445),float(solved.head_tilt))
 		if parts[3]==6:
-			eye(neck+Vector2(36,-50),14,0.)
-			eye(neck+Vector2(-9,-62),7,.23)
-			eye(neck+Vector2(-3,-81),5,.15)
-			var eye_p: Vector2 = neck + Vector2(36,-50)
+			var visor_base=neck+_z_off(22.0)
+			eye(visor_base+Vector2(36,-50),14,0.)
+			eye(visor_base+Vector2(-9,-62),7,.23)
+			eye(visor_base+Vector2(-3,-81),5,.15)
+			var eye_p:Vector2=visor_base+Vector2(36,-50)
 			PartVfx.draw_sniper_glint(canvas,root,eye_p,(look-eye_p).angle(),float(t),0.28,_live_boost())
 			at()
-	joints[3]=neck+Vector2(38,-52)
-	side_arm(parts[1],off_shoulder,effects.get(1,{}))
+	joints[3]=solved.local_joints[3]
+	side_arm(parts[1],off_shoulder,effects.get(1,{}),solved.off_arm)
 	_shoulder_plates(waist,bulk_sc,len_sc,-1,is_hover)
 	# Phase C2 & C3 基因种子活体演出（12/12 全面升级为原生透明手绘厚涂切片）
 	if dermal_seed=="seed_magma_hide":
@@ -890,9 +1602,12 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 			canvas.disk(gp,17*g_pulse,DARK)
 			canvas.disk(gp,13*g_pulse,Color("c83e1d"))
 	elif gland_seed=="seed_shoulder_maw":
-		var mp=neck+Vector2(28*bulk_sc,28*len_sc)
+		var mp=off_shoulder+Vector2(6.0*bulk_sc,-18.0*len_sc)
+		var maw_press:=float(pose.get("pressure",0.0))
+		if maw_press>1.5:maw_press*=0.01
+		maw_press=clampf(maw_press,0.0,1.0)
 		if AberrationDraw.has_assets():
-			AberrationDraw.draw_shoulder_maw(canvas,root,mp,0.29*bulk_sc,t,float(pose.get("pressure",0.0)),bool(pose.get("mild_gore",false)),0.08)
+			AberrationDraw.draw_shoulder_maw(canvas,root,mp,0.24*bulk_sc,t,maw_press,bool(pose.get("mild_gore",false)),-0.12)
 			at()
 		else:
 			var bite=absf(sin(t*4.4))*8.0
@@ -928,6 +1643,8 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		var seam_style:="sacred" if is_hover else ("chitin" if frame_seed=="seed_chitin_limb" else "flesh")
 		var mild=bool(pose.get("mild_gore",false))
 		var press=float(pose.get("pressure",0.0))
+		if press>1.5:press*=0.01
+		press=clampf(press,0.0,1.0)
 		if ab_tier>0:
 			var h_anchors={
 				"waist":waist,

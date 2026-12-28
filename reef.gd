@@ -7,7 +7,8 @@ const PartVfx=preload("res://part_vfx.gd")
 const LootUi=preload("res://loot_ui.gd")
 const WARD_EDGE_SHADER=preload("res://shaders/ward_edge.gdshader")
 var ward_edge: ColorRect
-const BG_GRADE_SHADER=preload("res://shaders/bg_grade.gdshader")
+const DepthStage=preload("res://depth_stage.gd")
+var landscape:=DepthStage.new()
 const ZONE_BG_GRADES={
 	"reef":{"exposure":0.62,"shadow_lift":0.02,"contrast":1.04,"saturation":0.78,"haze_color":Vector3(0.09,0.19,0.20),"haze_strength":0.20,"vignette":0.30,"top_hud_dim":0.28},
 	"bell":{"exposure":1.18,"shadow_lift":0.16,"contrast":1.02,"saturation":1.12,"haze_color":Vector3(0.13,0.16,0.17),"haze_strength":0.14,"vignette":0.24,"top_hud_dim":0.22},
@@ -360,9 +361,12 @@ func receive(kind,src,dst,value,label):
 			if lp=="" and not limbs.is_empty():
 				lp=str(limbs[0].get("limb_part",""))
 		var origin:Vector2=point(dst)
-		if d.zone=="spire" and d.room=="H" and dst==0 and value in [4,5]:
+		if d.zone in ["reef","bell"] and d.room=="H" and dst==0 and value in [4,5]:
+			var pose:=machine_pose(d.zone=="bell")
+			origin=pose.aim if value==4 else pose.plate
+		elif d.zone=="spire" and d.room=="H" and dst==0 and value in [4,5]:
 			lp="spire:%d"%value
-			origin=SPIRE_FEET+EnemyDraw.PRIEST_JOINTS[value-4]
+			origin=spire_joint(value)
 		elif d.zone=="furnace" and d.room=="H" and dst==0 and value in [4,5]:
 			lp="furnace:%d"%value
 			origin=matron_joint(value)
@@ -371,7 +375,8 @@ func receive(kind,src,dst,value,label):
 			origin=creator_joint(value)
 		elif d.zone=="endless" and d.room=="H" and dst==0 and value in [4,5]:
 			lp="endless:%d"%value
-			origin=EnemyDraw.sovereign_joint_world(value,SOVEREIGN_FEET,SOVEREIGN_SCALE,time)
+			# 飞出贴图绕自身中心旋转，与巨臂选中框共用中心点。
+			origin=sovereign_joint(value,true)
 		if d.room!="H" or dst!=0:
 			var sc:float=0.78 if d.room=="H" else (0.72 if _row_slot(dst)[0]==1 else 0.90)*(0.88 if d.targets.size()>=4 else 1.0)
 			var spec:Dictionary=EnemyDraw.CHASSIS_SPECS[EnemyDraw.chassis_id_for(d.zone,sp)]
@@ -465,6 +470,7 @@ func _process(delta):
 		queue_redraw()
 		return
 	elapsed+=delta
+	if not paused:landscape.follow(mouse,delta)
 	if bag_pulse>0.0:
 		bag_pulse=maxf(0.0,bag_pulse-delta*3.6)
 	if page=="fight":
@@ -768,16 +774,23 @@ func _input(event):
 				var part=creator_part_at(pos-camera)
 				if part>0:d.select_boss_side(part)
 			elif d.zone=="endless":
-				var j4:Vector2=EnemyDraw.sovereign_joint_world(4,SOVEREIGN_FEET,SOVEREIGN_SCALE,time)+Vector2(-110,0)
-				var j5:Vector2=EnemyDraw.sovereign_joint_world(5,SOVEREIGN_FEET,SOVEREIGN_SCALE,time)
-				var d4:float=(pos-camera).distance_to(j4)
+				var j4:=sovereign_joint(4,true)
+				var j5:=sovereign_joint(5)
+				var shoulder:=sovereign_joint(4)
+				var d4:float=(pos-camera).distance_to(Geometry2D.get_closest_point_to_segment(pos-camera,shoulder,j4))
 				var d5:float=(pos-camera).distance_to(j5)
 				if minf(d4,d5)<150.0:
 					d.select_boss_side(4 if d4<=d5 else 5)
 			elif d.zone in ["spire","furnace"]:
 				var picked_part=spire_part_at(pos-camera) if d.zone=="spire" else matron_part_at(pos-camera)
 				if picked_part>0:d.select_boss_side(picked_part)
-			elif pos.distance_to(point(0))<230:d.select_boss_side(4 if pos.x<1030 else 5)
+			elif d.zone in ["bell","reef"]:
+				var pose:=machine_pose(d.zone=="bell")
+				var aim:Vector2=pos-camera
+				var grip:=Geometry2D.get_closest_point_to_segment(aim,pose.root,pose.aim)
+				var d4:=aim.distance_to(grip)
+				var d5:=aim.distance_to(pose.plate)
+				if minf(d4,d5)<115:d.select_boss_side(4 if d4<d5 else 5)
 		if page=="fight" and not paused and ended<0 and d.room!="H":
 			var nearest=135.0
 			var picked=-1
@@ -874,16 +887,36 @@ func creature(sp,p,scale_by,damaged=false,hit_f=0.0,wind=0.0):
 		disk(Vector2.ZERO,10,BLOOD)
 	draw_set_transform(Vector2.ZERO)
 
+# 司闸官和督工的武装坐标同时用于贴图、命中、断口与飞出动画。
+func machine_pose(bell:bool)->Dictionary:
+	var wind:=clampf(1.0-(d.next_hit-d.clock)/115.0,0.0,1.0)
+	var lunge:float=flash("wound",.41)+flash("guard",.41)
+	var feet:Vector2=(Vector2(1135,668) if bell else Vector2(1140,655))+Vector2(80,380)*moments.fall()
+	feet.x+=wind*24.0-lunge*118.0
+	var hit:float=enemy_flash[0]
+	if bell:
+		var angle:=hit*.08+.014*sin(time*2.5)-wind*.045
+		var xf:=Transform2D(angle,Vector2.ONE*.66,0,feet-Vector2(0,218))
+		var hand:=xf*(EnemyDraw.CLOCK_HAND-EnemyDraw.CLOCK_PIVOT+EnemyDraw.clock_offset(EnemyDraw.CLOCK_HAND/OVERSEER_BODY.size,time,wind))
+		var chest:=xf*(EnemyDraw.CLOCK_CHEST-EnemyDraw.CLOCK_PIVOT)
+		var swing:=angle+.05+sin(time*2.6)*.12+wind*.46-lunge*.35
+		var scale_h:=.52+wind*.04
+		return {"feet":feet,"wind":wind,"lunge":lunge,"angle":angle,"root":hand,"plate":chest,
+			"swing":swing,"scale":scale_h,"aim":hand+Vector2(-337*scale_h,0).rotated(swing)}
+	var angle:=hit*.09+.015*sin(time*2.6)-wind*.05
+	var xf:=Transform2D(angle,Vector2.ONE*.74,0,feet)
+	var drill:=xf*EnemyDraw.warden_port(4,time,wind)
+	return {"feet":feet,"wind":wind,"lunge":lunge,"angle":angle,"root":drill,"plate":xf*EnemyDraw.warden_port(5,time,wind),
+		"aim":drill+Vector2(-145,0).rotated(angle+.04*sin(time*4))}
+
 func draw_warden_boss():
 	var high=d.targets[0]
-	var loss=moments.fall()
-	var bosspos=Vector2(1140,655)+Vector2(80,380)*loss+camera
-	var hit_f=enemy_flash[0]
-	var rem=d.next_hit-d.clock
-	var wind=clampf(1.0-rem/115.0,0.0,1.0)
-	var lunge=flash("wound",.41)+flash("guard",.41)
-	bosspos.x+=wind*24.0-lunge*118.0
-	var angle=hit_f*.09+.015*sin(time*2.6)-wind*.05
+	var pose:=machine_pose(false)
+	var bosspos:Vector2=pose.feet+camera
+	var wind:float=pose.wind
+	var lunge:float=pose.lunge
+	var angle:float=pose.angle
+	var hit_f:float=enemy_flash[0]
 	var tint=Color(1.0+hit_f*1.3,1.0+hit_f*.75-wind*.1,1.0+hit_f*.55-wind*.15,1.0)
 	glow(bosspos+Vector2(0,-12),280,Color(0,.05,.05,.88),.13)
 	if wind>0.05:
@@ -892,15 +925,17 @@ func draw_warden_boss():
 	else:
 		PartVfx.draw_boss_seal(self,Transform2D.IDENTITY,"boss_aura_fire",bosspos+Vector2(0,-14),175.0,time*0.35,Color(1.0,0.52,0.18,0.28),0.22)
 	if boss_tex:
-		draw_set_transform(bosspos,angle,Vector2.ONE*.74)
-		draw_texture_rect_region(boss_tex,Rect2(WARDEN_BODY.position-Vector2(1130,500),WARDEN_BODY.size),WARDEN_BODY,tint)
+		if not enemy_draw.draw_warden_body_depth(self,Transform2D(angle,Vector2.ONE*.74,0.0,bosspos),time,tint,wind):
+			draw_set_transform(bosspos,angle,Vector2.ONE*.74)
+			draw_texture_rect_region(boss_tex,Rect2(WARDEN_BODY.position-Vector2(1130,500),WARDEN_BODY.size),WARDEN_BODY,tint)
+			draw_set_transform(Vector2.ZERO)
 		# 锅炉双阀持续喷出高压蒸汽与余烬
 		PartVfx.draw_steam_vent(self,Transform2D.IDENTITY,bosspos+Vector2(68,-228).rotated(angle),-PI*0.36,time,0.14,1.15+wind*0.75,1.22)
 		PartVfx.draw_steam_vent(self,Transform2D.IDENTITY,bosspos+Vector2(-42,-242).rotated(angle),-PI*0.64,time,0.62,1.15+wind*0.75,1.18)
 		PartVfx.draw_embers(self,Transform2D.IDENTITY,bosspos+Vector2(16,-190).rotated(angle),time,0.33,0.95+wind*0.8,1.1)
 		# 左手：铆骨肉钻（未拆钻时绘制手绘巨钻 + 怠速/周期暴转螺旋风纹与火星）
 		var drill_broken=4 in d.torn
-		var drill_p=bosspos+Vector2(-155,-165).rotated(angle)
+		var drill_p:Vector2=pose.root+camera
 		if not drill_broken:
 			var d_rev:=PartVfx.rev_pulse(time,clampf(2.6-wind*1.1,1.3,2.6),0.25)
 			var eff_drev:float=clampf(maxf(0.24,maxf(float(d_rev.rev),wind)),0.0,1.0)
@@ -911,14 +946,14 @@ func draw_warden_boss():
 			PartVfx.draw_drill_rev(self,Transform2D.IDENTITY,drill_p+dj,angle+PI,265.0+wind*65.0,eff_drev,time,0.25,1.28,wind>0.30)
 			if d.side==4:
 				draw_set_transform(Vector2.ZERO)
-				arc(drill_p+Vector2(-90,0),92,2.1,4.2,H,3.5)
+				arc(pose.aim+camera,92,2.1,4.2,H,3.5)
 		else:
 			draw_set_transform(Vector2.ZERO)
 			glow(drill_p,52,Color(R,.7))
 			PartVfx.draw_broken_stump_fx(self,Transform2D.IDENTITY,drill_p,time,0.22,true,1.25)
 		# 右手：折跃锯齿盾（未拆盾时绘制手绘锯盾 + 周期加速自转 + 3 颗亮钉跳电火星）
 		var shield_broken=5 in d.torn
-		var shield_p=bosspos+Vector2(-115,-120).rotated(angle)
+		var shield_p:Vector2=pose.plate+camera
 		if not shield_broken:
 			var s_sc=.40
 			var s_rev:=PartVfx.rev_pulse(time,2.9,0.58)
@@ -1068,14 +1103,12 @@ func draw_bell_pendulum():
 
 func draw_bell_overseer():
 	var high=d.targets[0]
-	var loss=moments.fall()
-	var bosspos=Vector2(1135,668)+Vector2(80,380)*loss+camera
-	var hit_f=enemy_flash[0]
-	var rem=d.next_hit-d.clock
-	var wind=clampf(1.0-rem/115.0,0.0,1.0)
-	var lunge=flash("wound",.41)+flash("guard",.41)
-	bosspos.x+=wind*24.0-lunge*118.0
-	var angle=hit_f*.08+.014*sin(time*2.5)-wind*.045
+	var pose:=machine_pose(true)
+	var bosspos:Vector2=pose.feet+camera
+	var wind:float=pose.wind
+	var lunge:float=pose.lunge
+	var angle:float=pose.angle
+	var hit_f:float=enemy_flash[0]
 	var tint=Color(1.0+hit_f*1.3,1.0+hit_f*.78-wind*.10,1.0+hit_f*.58-wind*.15,1.0)
 	glow(bosspos+Vector2(0,-10),295,Color(0,.04,.06,.88),.13)
 	if wind>0:glow(bosspos+Vector2(-40,-180),210,Color(R,.46*wind))
@@ -1085,24 +1118,26 @@ func draw_bell_overseer():
 		# 背后黄铜钟鸣声波震荡环 + 脚底古铜刻度阵
 		PartVfx.draw_boss_seal(self,Transform2D.IDENTITY,"boss_bell_wave",bosspos+Vector2(0,-10),182.0,time*0.28,Color(1.0,0.86,0.52,0.34+wind*0.24),0.22)
 		PartVfx.draw_boss_pulse_wave(self,Transform2D.IDENTITY,"boss_bell_wave",body_pivot+Vector2(0,-18),185.0+wind*58.0,time,0.18,clampf(2.6-wind*0.95,1.25,2.6),Color(1.0,0.88,0.58,0.62+wind*0.32))
-		draw_set_transform(body_pivot,angle,Vector2.ONE*body_sc)
-		draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_BODY.size*.5,OVERSEER_BODY.size),OVERSEER_BODY,tint)
+		if not enemy_draw.draw_overseer_body_depth(self,Transform2D(angle,Vector2.ONE*body_sc,0.0,body_pivot),time,tint,wind):
+			draw_set_transform(body_pivot,angle,Vector2.ONE*body_sc)
+			draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_BODY.size*.5,OVERSEER_BODY.size),OVERSEER_BODY,tint)
+			draw_set_transform(Vector2.ZERO)
 		# 肩部双发条排气阀喷射高压蒸汽
 		PartVfx.draw_steam_vent(self,Transform2D.IDENTITY,body_pivot+Vector2(74,-112).rotated(angle),-PI*0.35,time,0.12,1.1+wind*0.7,1.2)
 		PartVfx.draw_steam_vent(self,Transform2D.IDENTITY,body_pivot+Vector2(-60,-118).rotated(angle),-PI*0.65,time,0.60,1.1+wind*0.7,1.18)
 		# 部位 5：发条胸甲（贴合胸腔，拆碎后露出赤红核心剧烈喷火漏汽）
 		var plate_broken=5 in d.torn
-		var plate_p=body_pivot+Vector2(-24,-34).rotated(angle)
+		var plate_p:Vector2=pose.plate+camera
 		if not plate_broken:
 			var p_rev:=PartVfx.rev_pulse(time,2.8,0.38)
 			var p_tint=tint*(1.16 if d.side==5 else 0.94)
-			draw_set_transform(plate_p+p_rev.jitter*2.4,angle,Vector2.ONE*.50)
-			draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_PLATE.size*.5,OVERSEER_PLATE.size),OVERSEER_PLATE,p_tint)
+			draw_set_transform(plate_p,angle,Vector2.ONE*.40)
+			draw_texture_rect_region(overseer_tex,Rect2(Vector2(-141,-151),OVERSEER_PLATE.size),OVERSEER_PLATE,p_tint)
 			if float(p_rev.rev)>0.15 or wind>0.15:
 				PartVfx.draw_clank_spark(self,Transform2D.IDENTITY,plate_p+Vector2(-18,12),maxf(float(p_rev.rev)*0.75,wind*0.75),PI,0.92)
 			if d.side==5:
 				draw_set_transform(Vector2.ZERO)
-				arc(plate_p,84,-.7,2.1,H,3.6)
+				arc(plate_p,66,-.7,2.1,H,3.6)
 		else:
 			draw_set_transform(Vector2.ZERO)
 			glow(plate_p,66,Color(EMBER,.76))
@@ -1111,19 +1146,19 @@ func draw_bell_overseer():
 			PartVfx.draw_broken_stump_fx(self,Transform2D.IDENTITY,plate_p,time,0.45,true,1.25)
 		# 部位 4：肋骨黄铜钟槌（左前手持握，随钟摆节拍挥动 + 锤头余烬/金电弧）
 		var hammer_broken=4 in d.torn
-		var hammer_p=body_pivot+Vector2(-148,18).rotated(angle)
+		var hammer_p:Vector2=pose.root+camera
 		if not hammer_broken:
-			var h_rot=angle-.12+sin(time*2.6)*.14-wind*.36
+			var h_rot:float=pose.swing
 			var h_tint=tint*(1.16 if d.side==4 else 0.92)
-			draw_set_transform(hammer_p,h_rot,Vector2.ONE*(.52+wind*.04))
-			draw_texture_rect_region(overseer_tex,Rect2(-OVERSEER_HAMMER.size*Vector2(.78,.52),OVERSEER_HAMMER.size),OVERSEER_HAMMER,h_tint)
-			var head_p:Vector2=hammer_p+Vector2(-152,-8).rotated(h_rot)
+			draw_set_transform(hammer_p,h_rot,Vector2.ONE*pose.scale)
+			draw_texture_rect_region(overseer_tex,Rect2(Vector2(-433,-138),OVERSEER_HAMMER.size),OVERSEER_HAMMER,h_tint)
+			var head_p:Vector2=pose.aim+camera
 			PartVfx.draw_embers(self,Transform2D.IDENTITY,head_p,time,0.28,0.95+wind*0.9,1.1)
 			if wind>0.12:
 				PartVfx.draw_electric_arcs(self,Transform2D.IDENTITY,hammer_p,head_p,time,0.19,Color("ffd875"),1.0+wind*1.1,1.15)
 			if d.side==4:
 				draw_set_transform(Vector2.ZERO)
-				arc(hammer_p+Vector2(-120,-8),88,1.9,4.3,H,3.8)
+				arc(head_p,88,1.9,4.3,H,3.8)
 		else:
 			draw_set_transform(Vector2.ZERO)
 			glow(hammer_p,54,Color(R,.74))
@@ -1171,9 +1206,15 @@ func matron_part_at(p:Vector2)->int:
 
 const SPIRE_FEET=Vector2(1140,674)
 
+func spire_joint(part:int)->Vector2:
+	var u:Dictionary=d.targets[0]
+	var wind:float=1.0-float(u.windup)/maxf(1.0,u.windup_max) if u.windup>0 else 0.0
+	var xf:=EnemyDraw.priest_transform(SPIRE_FEET+Vector2(60,510)*moments.fall(),1.0,time,enemy_flash[0],wind)
+	return xf*EnemyDraw.priest_joints(time,wind)[part-4]
+
 func spire_part_at(p:Vector2)->int:
 	for i in 2:
-		var delta=p-SPIRE_FEET-EnemyDraw.PRIEST_JOINTS[i]
+		var delta=p-spire_joint(4+i)
 		if i==0 and absf(delta.x)<103 and delta.y>=-85 and delta.y<21:return 4
 		if i==1 and absf(delta.x)<75 and absf(delta.y)<63:return 5
 	return -1
@@ -1276,17 +1317,23 @@ func draw_chamber_unit(unit:Dictionary,sp:int,p:Vector2,sc:float,hit:float,wind:
 		1,2,3:enemy_draw.draw_chamber_court(self,sp,unit,p,sc,time,hit,wind,index<0)
 		_:enemy_draw.draw_bell_chassis(self,sp,unit,p,sc,time,hit,wind)
 
-func draw_endless_sovereign_boss():
-	var high=d.targets[0]
-	var loss=moments.fall()
-	var feet=SOVEREIGN_FEET+Vector2(80,380)*loss+camera
-	var hit_f=enemy_flash[0]
-	var rem=d.next_hit-d.clock
-	var wind=clampf(1.0-rem/115.0,0.0,1.0)
+func sovereign_wind() -> float:
+	return clampf(1.0-(d.next_hit-d.clock)/115.0,0.0,1.0)
+
+func sovereign_feet(wind:float) -> Vector2:
 	var lunge=flash("wound",.41)+flash("guard",.41)
-	feet.x+=wind*22.0-lunge*112.0
+	return SOVEREIGN_FEET+Vector2(80,380)*moments.fall()+Vector2(wind*22.0-lunge*112.0,0)
+
+func sovereign_joint(part:int,aim:bool=false) -> Vector2:
+	var wind:=sovereign_wind()
+	return enemy_draw.sovereign_joint_world(part,sovereign_feet(wind),SOVEREIGN_SCALE,time,enemy_flash[0],wind,aim)
+
+func draw_endless_sovereign_boss():
+	var wind:=sovereign_wind()
+	var feet:Vector2=sovereign_feet(wind)+camera
+	var lunge=flash("wound",.41)+flash("guard",.41)
 	enemy_draw.draw_endless_sovereign(self,feet,SOVEREIGN_SCALE,time,{
-		"hit":hit_f,"wind":wind,"side":d.side,
+		"hit":enemy_flash[0],"wind":wind,"side":d.side,
 		"arm_broken":4 in d.torn,"core_broken":5 in d.torn,
 		"echo_mode":d.echo_mode,
 	})
@@ -1329,12 +1376,32 @@ func _set_bg_layer(tex:Texture2D,rect_area:Rect2,zone_key:String,for_map:bool=fa
 		bg_layer.show_behind_parent=true
 		bg_layer.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		bg_mat=ShaderMaterial.new()
-		bg_mat.shader=BG_GRADE_SHADER
+		bg_mat.shader=DepthStage.SHADER
 		bg_layer.material=bg_mat
 		add_child(bg_layer)
 		if not remains.is_empty():move_child(bg_layer,remains[0].get_index())
 	bg_layer.visible=true
 	var depth_ok:=false
+	var stage_paths:Array=[]
+	var stage_mode:=0
+	if zone_key=="reef":
+		stage_paths=DepthStage.CANAL
+		stage_mode=2
+	elif zone_key=="bell":
+		stage_paths=DepthStage.BELL
+		stage_mode=3
+	elif zone_key=="furnace":
+		stage_paths=DepthStage.FURNACE
+		stage_mode=4
+	elif zone_key=="spire":
+		stage_paths=DepthStage.SPIRE
+		stage_mode=3
+	if not stage_paths.is_empty() and landscape.load_planes(stage_paths):
+		landscape.bind_planes(bg_mat,tex,stage_mode)
+		landscape.animate(bg_mat,elapsed if for_map else time,not for_map)
+		tex=landscape.planes[0]
+	else:
+		bg_mat.set_shader_parameter("landscape",0)
 	if zone_key=="chamber":
 		var layers:=EnemyDraw.CHAMBER_LAYERS
 		var far_tex:Texture2D=enemy_draw.tex(EnemyDraw.DEPTH_DIR+layers[0]+".png")
@@ -1466,7 +1533,7 @@ func draw_targets():
 			VfxDraw.draw_enemy_statuses(self,d,0,MATRON_FEET+camera+Vector2(-20,-210),1.15,time,_vfx_opts())
 			if d.matron_fuse_state=="grabbing":
 				var grab_p=pose.grab_prog
-				var sock_w=Vector2(1140,665)+camera+Vector2(105,-360)
+				var sock_w=EnemyDraw.matron_transform(MATRON_FEET+camera,MATRON_SCALE,time,pose)*EnemyDraw.MATRON_NEAR+Vector2(212,-42)
 				cut(sock_w.x-120,sock_w.y-46,240,42,Color("1a0a06ee"),H,8)
 				meter(sock_w.x-106,sock_w.y-18,212,7,grab_p,H)
 				txt("抓取猎犬 %.1fs · 破韧/拆兽颚"%(d.matron_grab_tick*.01),sock_w.x,sock_w.y-26,14,H,1)
@@ -1481,7 +1548,7 @@ func draw_targets():
 		if not moments.fallen and (is_furnace or is_spire) and (d.boss_bud_active or d.boss_regen_tick>0 or d.boss_cauterize_end>d.clock):
 			var bud_p=Vector2(1015,435)+camera
 			if is_spire:
-				var joint=SPIRE_FEET+EnemyDraw.PRIEST_JOINTS[0 if 4 in d.torn else 1]+camera
+				var joint=spire_joint(4 if 4 in d.torn else 5)+camera
 				bud_p=joint+Vector2(181,36)
 				ln(joint+Vector2(35,0),bud_p-Vector2(54,0),Color(A,.7),1.5)
 			else:
