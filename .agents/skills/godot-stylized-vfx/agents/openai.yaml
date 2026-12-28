@@ -1,0 +1,4 @@
+interface:
+  display_name: "Godot 风格化技能特效"
+  short_description: "制作分色笔触、弹道、命中碎片和地面反馈，保持技能轮廓清晰"
+  default_prompt: "使用 $godot-stylized-vfx 优化技能的飞行、命中和消散，保留实体轮廓与预警。"

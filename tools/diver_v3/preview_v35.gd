@@ -131,12 +131,12 @@ class Controller extends Node2D:
 
 		core_light.position = fx.core_world
 		core_light.texture_scale = 1.65 * z_ratio
-		core_light.energy = maxf(0.15, 0.85 + breath * 0.24 + flicker + surge * 0.65)
+		core_light.energy = maxf(0.15, 0.76 + breath * 0.22 + flicker + surge * 0.56)
 
 		core_halo.position = fx.core_world
-		var h_sc: float = 0.58 * z_ratio * (1.0 + breath * 0.06 + surge * 0.20)
+		var h_sc: float = 0.56 * z_ratio * (1.0 + breath * 0.06 + surge * 0.18)
 		core_halo.scale = Vector2(h_sc, h_sc)
-		var h_alpha: float = clampf((0.28 + (breath + 1.0) * 0.07 + surge * 0.22) * (1.0 - 0.35 * guard), 0.0, 0.78)
+		var h_alpha: float = clampf((0.24 + (breath + 1.0) * 0.06 + surge * 0.20) * (1.0 - 0.35 * guard), 0.0, 0.72)
 		core_halo.modulate = Color(1.0, 0.48, 0.14, h_alpha)
 
 		bg.queue_redraw()

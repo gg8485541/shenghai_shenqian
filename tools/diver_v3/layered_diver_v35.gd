@@ -219,8 +219,8 @@ func _core_body_at(seconds:float, aim:float)->Dictionary:
 
 func _exhaust_mouth_local(s:float, aim:float)->Dictionary:
 	var c:=_core_body_at(s,aim)
-	# Top-left opening face of the 6 hexagonal copper tubes relative to piece(7) pivot
-	var mouth_offset:=Vector2(-38.0,-52.0).rotated(float(c.exh_rot))
+	# Centered across the 6 hexagonal copper barrel openings relative to piece(7) pivot
+	var mouth_offset:=Vector2(-44.0,-56.0).rotated(float(c.exh_rot))
 	return {
 		"pos": Vector2(c.exh_pos)+mouth_offset,
 		"rot": float(c.exh_rot),
@@ -309,21 +309,21 @@ func _draw_exhaust_particles(seconds:float, aim:float, surge:float, c:Dictionary
 		# Box spread across the 6 barrel openings (~28 x 12 local px)
 		var box_off:=Vector2(lerpf(-15.0,15.0,h1),lerpf(-7.0,7.0,h2)).rotated(em_rot-0.45)
 		var p0:Vector2=Vector2(em.pos)+box_off
-		var base_dir:=Vector2(-0.42,-0.91).normalized()
+		var base_dir:=Vector2(-0.38,-0.92).normalized()
 		var spread_ang:=deg_to_rad(lerpf(-18.0,18.0,h3))
-		var v0:=base_dir.rotated(spread_ang)*lerpf(32.0,62.0,h2)
-		var drag:=1.35
+		var v0:=base_dir.rotated(spread_ang)*lerpf(42.0,76.0,h2)
+		var drag:=1.25
 		var drag_t:=(1.0-exp(-drag*dt))/drag
-		var curl:=Vector2(sin(dt*4.5+float(i)*1.7)*5.5*age,0.0)
-		var pos:=p0+v0*drag_t+Vector2(0.0,-22.0)*0.5*dt*dt+curl
+		var curl:=Vector2(sin(dt*4.5+float(i)*1.7)*6.5*age,0.0)
+		var pos:=p0+v0*drag_t+Vector2(0.0,-26.0)*0.5*dt*dt+curl
 		var emit_surge:float=float(em.drive)
-		var rad:=lerpf(12.0,42.0,age)*(1.0+0.20*emit_surge)
+		var rad:=lerpf(13.0,46.0,age)*(1.0+0.22*emit_surge)
 		var a:float
 		if age<0.25:
-			a=smoothstep(0.0,0.25,age)*0.25
+			a=smoothstep(0.0,0.25,age)*0.30
 		else:
-			a=(1.0-smoothstep(0.25,1.0,age))*0.25
-		a=clampf(a*(1.0+0.32*emit_surge),0.0,0.34)
+			a=(1.0-smoothstep(0.25,1.0,age))*0.30
+		a=clampf(a*(1.0+0.34*emit_surge),0.0,0.38)
 		if a<=0.008:
 			continue
 		var sz:=Vector2(rad,rad)
@@ -377,9 +377,9 @@ func _draw_single_spark(em:Dictionary, dt:float, age:float, seed_v:float, power:
 	var em_rot:float=em.rot
 	var box_off:=Vector2(lerpf(-15.0,15.0,h1),lerpf(-7.0,7.0,h2)).rotated(em_rot-0.45)
 	var p0:Vector2=Vector2(em.pos)+box_off
-	var base_dir:=Vector2(-0.48,-0.88).normalized()
-	var spread:=deg_to_rad(lerpf(-28.0,28.0,h3))
-	var spd:=lerpf(82.0,152.0,h2)*power
+	var base_dir:=Vector2(-0.40,-0.92).normalized()
+	var spread:=deg_to_rad(lerpf(-30.0,30.0,h3))
+	var spd:=lerpf(95.0,175.0,h2)*power
 	var v0:=base_dir.rotated(spread)*spd
 	var damp:=2.6
 	var drag_t:=(1.0-exp(-damp*dt))/damp

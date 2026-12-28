@@ -1,0 +1,4 @@
+interface:
+  display_name: "Godot 角色动作与装备联动"
+  short_description: "校准分层角色关节、支撑脚和武器挂点，制作并验证战斗与移动动作"
+  default_prompt: "用 $godot-character-motion 检查角色动作，修正关节和装备连接，并对照关键帧验证。"

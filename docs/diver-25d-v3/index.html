@@ -2,13 +2,14 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>圣骸深潜 · 潜骸动作试装 V3</title>
+<title>圣骸深潜 · 潜骸动作试装 V3 / V3.5</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 45% 0%,#1b3536,#071215 73%);color:#f2ddb8;font:15px/1.5 "Microsoft YaHei",sans-serif}
 main{width:min(95vw,1400px,max(760px,(100svh - 239px)*16/9));padding:16px 0}
 header,nav,footer,.bar,.row{display:flex;align-items:center;gap:9px}
-header,footer{justify-content:space-between;flex-wrap:wrap}
+header,footer,.row{flex-wrap:wrap}
+header,footer{justify-content:space-between}
 header{margin-bottom:13px}
 h1{font:600 clamp(19px,2vw,27px) SimSun,serif;letter-spacing:.1em;margin:2px 0;color:#ffe4b0}
 small{color:#91c7bf;letter-spacing:.16em;font-size:12px}
@@ -25,59 +26,79 @@ nav{margin:14px 0 12px;flex-wrap:wrap}
 nav button{padding:6px 10px;flex:1}
 input{flex:1;min-width:45px;accent-color:#ecc88e}
 output{font-variant-numeric:tabular-nums;color:#cebe9f;font-size:14px}
-footer{margin-top:11px;font-size:13px;color:#89aaa4}
-@media(max-width:780px){button,nav button{font-size:13px;padding:5px 8px}nav,.bar,.row{gap:5px}figcaption small,footer span{display:none}nav button{flex-basis:28%}b{font-size:17px}output{font-size:12px}header{gap:6px}}
+footer{margin-top:11px;font-size:13px;color:#89aaa4;gap:8px}
+.links{display:flex;flex-wrap:wrap;gap:12px}
+@media(max-width:780px){main{width:95vw}button,nav button{font-size:13px;padding:5px 8px}nav,.bar,.row{gap:5px}figcaption small,footer span{display:none}nav button{flex-basis:28%}b{font-size:17px}output{font-size:12px}header{gap:6px}}
 </style>
 <main>
 <header><div><small>圣骸深潜　/　骨钟工坊</small><h1>潜骸 · 动作试装</h1></div>
-<div class="row"><button id="solo" aria-pressed="true">V3 全景</button><button id="ab" aria-pressed="false">V2 / V3 半速对比</button></div></header>
+<div class="row">
+<button id="cmp35" aria-pressed="true">V3 / V3.5 对比</button>
+<button id="v35" aria-pressed="false">V3.5 全景</button>
+<button id="solo" aria-pressed="false">V3 全景</button>
+<button id="ab" aria-pressed="false">V2 / V3 半速</button>
+</div></header>
 <figure>
-<video id="film" src="diver-v3.mp4" muted autoplay playsinline loop preload="auto" aria-label="Godot 角色样板录屏"></video>
-<video id="pair" src="compare.mp4" muted playsinline loop preload="auto" hidden aria-label="V2 与 V3 半速对比"></video>
-<figcaption id="tag"><small>V3　/　GODOT 4.4　·　11 张独立图层</small><b id="phase">待机观察</b></figcaption></figure>
+<video id="pair35" src="compare-v3-v35.mp4" muted autoplay playsinline loop preload="auto" aria-label="V3 与 V3.5 对比"></video>
+<video id="film35" src="diver-v35.mp4" muted playsinline loop preload="metadata" hidden aria-label="Godot V3.5 进阶动效录屏"></video>
+<video id="film" src="diver-v3.mp4" muted playsinline loop preload="metadata" hidden aria-label="Godot V3 角色样板录屏"></video>
+<video id="pair" src="compare.mp4" muted playsinline loop preload="metadata" hidden aria-label="V2 与 V3 半速对比"></video>
+<figcaption id="tag" hidden><small id="badge">V3.5　/　GODOT 4.4　·　延迟跟随 + 炉心补光 + 排气管粒子</small><b id="phase">待机观察</b></figcaption></figure>
 <nav id="chapters" aria-label="跳转动作"></nav>
 <div class="bar"><button id="play">暂停</button><input id="seek" type="range" min="0" max="359" step="1" value="0" aria-label="帧位置"><output id="clock">0.00 s</output>
 <button id="prev" aria-label="上一帧">−1 帧</button><button id="next" aria-label="下一帧">+1 帧</button><button id="slow" aria-pressed="false">半速</button></div>
-<footer><span>点击画面暂停　·　左右键逐帧查看　·　数字键跳转动作</span><div><a href="diver-v3.mp4">查看原片 ↗</a>　<a href="compare.jpg">突刺定格 ↗</a></div></footer>
+<footer><span>点击画面暂停　·　左右键逐帧查看　·　数字键跳转动作</span><div class="links"><a href="diver-v35.mp4">V3.5 原片 ↗</a><a href="compare-v3-v35.jpg">V3/V3.5 定格 ↗</a><a href="diver-v3.mp4">V3 原片 ↗</a><a href="compare.jpg">V2/V3 定格 ↗</a></div></footer>
 </main>
 <script>
 const $=id=>document.getElementById(id)
 const shots=['待机观察','肉钻突刺','锯盾格挡','受击回稳','机械腿行走','卸装屈肘']
 const starts=[0,2,3.4,5,6.2,9.6]
-let v=$('film'),rate=1
+const modes={
+ cmp35:{el:$('pair35'),btn:$('cmp35'),rate:1,max:359,badge:'',hideTag:true,hideSlow:false,short:false},
+ v35:{el:$('film35'),btn:$('v35'),rate:1,max:359,badge:'V3.5　/　GODOT 4.4　·　延迟跟随 + 炉心补光 + 排气管粒子',hideTag:false,hideSlow:false,short:false},
+ solo:{el:$('film'),btn:$('solo'),rate:1,max:359,badge:'V3　/　GODOT 4.4　·　11 张独立图层',hideTag:false,hideSlow:false,short:false},
+ ab:{el:$('pair'),btn:$('ab'),rate:2,max:369,badge:'',hideTag:true,hideSlow:true,short:true}
+}
+let mode='cmp35',v=modes.cmp35.el,rate=1,slowOn=false
 function go(t){v.currentTime=Math.min(+$('seek').max/30,Math.max(0,t));update()}
 function run(){v.play().catch(()=>update())}
-function select(i){if(i>=4 && rate===2)swap(false);go(starts[i]*rate);run()}
+function select(i){if(i>=4&&modes[mode].short)setMode('cmp35');go(starts[i]*rate);run()}
 shots.forEach((name,i)=>{
  const b=document.createElement('button');b.textContent=name;b.onclick=()=>select(i);$('chapters').append(b)
 })
 function update(){
- const t=v.currentTime, n=starts.findLastIndex(s=>s<=t/rate+.0001)
+ const t=v.currentTime, n=Math.max(0,starts.findLastIndex(s=>s<=t/rate+.0001))
  $('phase').textContent=shots[n]
  $('clock').textContent=t.toFixed(2)+' s'
  $('seek').value=Math.round(t*30)
  $('play').textContent=v.paused?'播放':'暂停'
  Array.from($('chapters').children).forEach((b,i)=>b.setAttribute('aria-pressed',n===i))
 }
-function swap(pair){
+function setMode(next){
+ if(next===mode)return
  const t=v.currentTime/rate, playing=!v.paused
  v.pause();v.hidden=true
- rate=pair?2:1;v=pair?$('pair'):$('film');v.hidden=false
- $('seek').max=Number.isFinite(v.duration)?Math.round(v.duration*30)-1:pair?369:359
- $('ab').setAttribute('aria-pressed',pair)
- $('solo').setAttribute('aria-pressed',!pair)
- $('slow').hidden=$('tag').hidden=pair
- Array.from($('chapters').children).forEach((b,i)=>b.hidden=pair&&i>=4)
- go(pair&&t>=6.2?0:t*rate)
+ mode=next
+ const m=modes[mode]
+ rate=m.rate;v=m.el;v.hidden=false
+ v.playbackRate=m.hideSlow?1:(slowOn?.5:1)
+ $('seek').max=Number.isFinite(v.duration)?Math.round(v.duration*30)-1:m.max
+ Object.entries(modes).forEach(([k,cfg])=>cfg.btn.setAttribute('aria-pressed',k===mode))
+ $('tag').hidden=m.hideTag
+ if(m.badge)$('badge').textContent=m.badge
+ $('slow').hidden=m.hideSlow
+ $('slow').setAttribute('aria-pressed',!m.hideSlow&&slowOn)
+ Array.from($('chapters').children).forEach((b,i)=>b.hidden=m.short&&i>=4)
+ go(m.short&&t>=6.2?0:t*rate)
  if(playing)run()
 }
 function step(n){v.pause();go((Math.round(v.currentTime*30)+n)/30)}
 function toggle(){if(v.paused)run();else v.pause()}
-$('ab').onclick=()=>swap(true);$('solo').onclick=()=>swap(false)
-$('play').onclick=$('film').onclick=$('pair').onclick=toggle
+Object.keys(modes).forEach(k=>{modes[k].btn.onclick=()=>setMode(k);modes[k].el.onclick=toggle})
+$('play').onclick=toggle
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
 $('seek').oninput=e=>{v.pause();go(+e.target.value/30)}
-$('slow').onclick=()=>{v.playbackRate=v.playbackRate===1 ? .5 : 1;$('slow').setAttribute('aria-pressed',v.playbackRate===.5)}
+$('slow').onclick=()=>{slowOn=!slowOn;v.playbackRate=slowOn?.5:1;$('slow').setAttribute('aria-pressed',slowOn)}
 document.onkeydown=e=>{
  if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
  if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}

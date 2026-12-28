@@ -1,0 +1,4 @@
+interface:
+  display_name: "Godot 战斗演出与打击感"
+  short_description: "编排破拆、夺招、反杀的镜头与音效，核对战斗事件和实机录像"
+  default_prompt: "使用 $godot-combat-juice 优化首领破拆与反击演出，保持战斗规则，给出同条件实机对比。"
