@@ -5,7 +5,7 @@ const Preferences=preload("res://preferences.gd")
 const GOLD=Color("efbf73")
 const PAPER=Color("fff1cf")
 const MAIN=["继续深潜","新的实验","实验室","训练靶场","游戏设置","退出游戏"]
-const DEV_ROWS=["载入满配档 → 3假人测试场","载入满配档 → 实验室","用当前档进 3假人测试场","返回主菜单"]
+const DEV_ROWS=["2.5D 角色试装测试台","载入满配档 → 3假人测试场","载入满配档 → 实验室","用当前档进 3假人测试场","返回主菜单"]
 const DEV_BTN=Rect2(1310,822,248,50)
 const OPTIONS=["主音量","全屏显示","战斗震屏","自动急接","低血腥模式","音乐音量","音效音量","血液强度","组织碎片","屏幕强闪","伤害跳字","返回"]
 const ZONE_RESUME={"reef":"继续泄压肉渠","bell":"继续骨钟工坊","furnace":"继续炼血熔炉","spire":"继续灵视菌塔","chamber":"继续造物主心室","endless":"继续无尽深渊"}
@@ -178,23 +178,25 @@ func activate(direction=1):
 		if not dev_enabled:return
 		match selected:
 			0:
+				go("showcase_25d")
+			1:
 				if Lab.write_dev_save_file(path,true):
 					read_slot()
 					get_tree().set_meta("practice",true)
 					get_tree().set_meta("dev_sandbox",true)
 					go("engine_room")
 				else:notice="未能写入满配开发档"
-			1:
+			2:
 				if Lab.write_dev_save_file(path,true):
 					read_slot()
 					get_tree().set_meta("fitting_only",false)
 					go("lab")
 				else:notice="未能写入满配开发档"
-			2:
+			3:
 				get_tree().set_meta("practice",true)
 				get_tree().set_meta("dev_sandbox",true)
 				go("engine_room")
-			3:back()
+			4:back()
 		return
 	if page=="confirm" and selected==0:
 		back()
@@ -327,7 +329,7 @@ func _draw():
 		hint=["返回实验室" if resume_scene=="lab" else "挑战铆骨司闸官","从泄压肉渠启程","整理器官与接驳位","六槽单靶练习 · 不结算成长","音量、显示与战斗偏好","离开圣骸深潜"][selected]
 	if page=="settings" and notice=="":hint="← → 调整     Esc 返回"
 	if page=="confirm":hint="旧档将备份到存档目录"
-	if page=="dev" and notice=="":hint="载入满配档前自动备份原存档到 .bak · 72紫器官 + 36紫+5武器"
+	if page=="dev" and notice=="":hint="试装台可实时配置72器官/36武器/6首领 · 载入满配档自动备份 .bak"
 	if selected==2 and page=="main" and resume_scene!="lab":hint="预览十件器官 · 不保存"
 	if resume_scene=="reef" and page=="main" and selected in [0,2]:hint="从上次的房间或潜钟继续，返航后回到实验室"
 	label(hint,76,791,19,GOLD,font)
