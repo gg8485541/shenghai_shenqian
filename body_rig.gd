@@ -158,6 +158,7 @@ func knife(r,ap:Dictionary):
 		mount(r,ap)
 	if spec>=3 and not graft_ids.is_empty():
 		graft_arm(r,sh,e,w,spec==3,under)
+		graft.grip(r,ap,spec==3)
 	else:
 		limb(r,[1,5,5,6,7][spec] if spec>=3 or coat else 1,e,w,under)
 		limb(r,4 if coat else 0,sh,e,under)
@@ -195,7 +196,7 @@ func mount(r,ap:Dictionary):
 			c.rivet(pin,5)
 			c.rivet(knuckle,4)
 		if ap.c0.y>.4:c.glow(Vector2(132,0),40*ap.c0.y,Color("ffbb60"))
-	else:
+	elif graft_ids.is_empty():
 		for i in 3:
 			var coil:=PackedVector2Array()
 			for j in 11:

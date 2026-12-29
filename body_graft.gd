@@ -3,16 +3,29 @@ extends RefCounted
 const Ribbon=preload("res://ribbon_draw.gd")
 const RIM="res://art/rigs/hound/graft_ring.png"
 const STUMP="res://art/rigs/hound/neck_stump.png"
+const HINGE="res://art/rigs/spider/knee.png"
 var ring:Texture2D
 var wound:Texture2D
+var hinge:Texture2D
+var pin_shape:=PackedVector2Array()
+var pin_uv:=PackedVector2Array()
 
 func _init():
-	for file in [RIM,STUMP]:
+	for file in [RIM,STUMP,HINGE]:
 		var img:=Image.new()
 		if img.load_png_from_buffer(FileAccess.get_file_as_bytes(file))!=OK:continue
 		img.generate_mipmaps()
-		if file==RIM:ring=ImageTexture.create_from_image(img)
-		else:wound=ImageTexture.create_from_image(img)
+		var tex:=ImageTexture.create_from_image(img)
+		match file:
+			RIM:ring=tex
+			STUMP:wound=tex
+			HINGE:
+				hinge=tex
+				# The outboard brass bearing on the long knee plate.
+				for i in 24:
+					var unit:=Vector2.from_angle(i*TAU/24.)
+					pin_shape.append(unit)
+					pin_uv.append((Vector2(1193,177)+unit*Vector2(44,49))/tex.get_size())
 
 # Clip the actual coat tile against a ragged hem, leaving the moving joint
 # underneath visible between the flaps. UVs stay in the unrotated sheet.
@@ -60,7 +73,28 @@ func seat(r,xf:Transform2D,point:Vector2,angle:float,size:Vector2,metal:bool):
 
 func stud(r,xf:Transform2D,point:Vector2,radius:float):
 	seat(r,xf,point,-.3,Vector2(1.82,2.)*radius,true)
-	r.canvas.rivet(Vector2(-.11,-.04)*radius,radius*.41)
+	if hinge==null:return
+	r.canvas.draw_set_transform_matrix(xf*Transform2D(0.,Vector2.ONE*radius*.69,0.,point))
+	r.canvas.draw_colored_polygon(pin_shape,Color.WHITE,pin_uv,hinge)
+
+func grip(r,ap:Dictionary,metal:bool):
+	var xf:Transform2D=r.root*Transform2D(ap.grip_angle,ap.grip)
+	var reach:float=ap.wrist.distance_to(ap.grip)
+	if metal:
+		root(r,xf,Vector2(-reach,0),Vector2(-25,23),Vector2(-15,16),Vector2(0,11),5.,true)
+		for side in [-1,1]:
+			stud(r,xf,Vector2(-22,12*side),7.)
+			stud(r,xf,Vector2(-4,25*side),6.)
+		stud(r,xf,Vector2(-reach,0),10.)
+	else:
+		# Grow across the changing wrist-to-grip span, then curl over the shaft.
+		for side in [-1,1]:
+			root(r,xf,Vector2(-reach-6,side*4),Vector2(-reach*.63,side*20),
+				Vector2(-9,side*9),Vector2(12,side*3),8.5)
+		for i in 3:
+			var x:=float(i*8-9)
+			root(r,xf,Vector2(x,-7),Vector2(x-6,-12),Vector2(x+8,17),Vector2(x+11,4),5.5-i*.5)
+	r.at()
 
 func socket(r,sh:Vector2,e:Vector2,w:Vector2,metal:bool):
 	var upper:=(e-sh).normalized()
@@ -80,10 +114,10 @@ func bind_arm(r,sh:Vector2,e:Vector2,w:Vector2,metal:bool):
 		stud(r,xf,Vector2(-2,0),14.)
 		stud(r,xf,fore*Vector2(47,9),5.5)
 	else:
-		root(r,xf,Vector2(-12,2),Vector2(-4,23),fore*Vector2(19,19),fore*Vector2(38,2),7.)
-		root(r,xf,Vector2(-11,-5),Vector2(3,-18),fore*Vector2(21,-16),fore*Vector2(32,4),5.)
-		root(r,xf,Vector2(-9,3),Vector2(-25,17),Vector2(-27,9),Vector2(-45,10),4.2)
-		root(r,xf,Vector2(-10,0),Vector2(-19,-3),Vector2(-20,-15),Vector2(-32,-12),3.5)
+		root(r,xf,Vector2(-12,2),Vector2(-4,23),fore*Vector2(19,17),fore*Vector2(32,-5),6.)
+		root(r,xf,Vector2(-11,-5),Vector2(3,-18),fore*Vector2(21,-10),fore*Vector2(27,8),5.)
+		root(r,xf,fore*Vector2(6,8),Vector2(-25,17),Vector2(-27,9),Vector2(-45,10),4.2)
+		root(r,xf,Vector2(-6,5),Vector2(-19,-3),Vector2(-20,-15),Vector2(-32,-12),3.5)
 		root(r,xf,Vector2(-13,6),Vector2(-23,12),Vector2(-21,-7),Vector2(-36,-6),2.6)
 	r.at()
 
@@ -93,7 +127,8 @@ func torso(r,s:Dictionary,ids:Array):
 	if ids[5]>=0:
 		for side in [-1,1]:
 			var hip:=Vector2(side*25+3,-4)
-			seat(r,body,hip,-PI*.5-side*.16,Vector2(28,39),ids[5]==8)
+			if ids[5]==8:stud(r,body,hip,16.)
+			else:seat(r,body,hip,-PI*.5-side*.16,Vector2(28,39),false)
 			root(r,body,hip+Vector2(0,6),hip+Vector2(17*side,5),Vector2(38*side,-11),Vector2(18*side,-29),4.,ids[5]==8)
 			if ids[5]==8:stud(r,body,Vector2(18*side,-29),6.)
 	if ids[4]>=0:
@@ -114,8 +149,10 @@ func torso(r,s:Dictionary,ids:Array):
 			stud(r,xf,Vector2(8,56),7.)
 		else:
 			root(r,xf,Vector2(-12,-22),Vector2(-55,-49),Vector2(-33,-11),Vector2(-66,-18),6.)
-			root(r,xf,Vector2(-23,-4),Vector2(-62,-5),Vector2(-34,32),Vector2(-57,46),6.5)
-			root(r,xf,Vector2(-27,11),Vector2(-48,10),Vector2(-48,32),Vector2(-62,20),3.5)
+			root(r,xf,Vector2(-23,-4),Vector2(-62,-5),Vector2(-34,32),Vector2(-46,48),6.5)
+			# Pass under the shoulder cap, which is drawn in front of this layer.
+			var shoulder:Vector2=(s.off_shoulder-s.chest_mid).rotated(-s.tilt)
+			root(r,xf,Vector2(-27,11),Vector2(-48,10),shoulder+Vector2(5,47),shoulder,3.5)
 			root(r,xf,Vector2(-15,21),Vector2(-59,22),Vector2(-28,56),Vector2(-18,49),6.)
 			root(r,xf,Vector2(7,27),Vector2(0,62),Vector2(22,50),Vector2(13,33),4.6)
 	r.at()

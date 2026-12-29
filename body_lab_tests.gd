@@ -68,7 +68,7 @@ func fit_checks(gpu:bool):
 	lab.solo=false
 	lab.command(KEY_TAB)
 	check(lab.fitting,"open fitting")
-	check(lab.grafts and lab.rig.graft.ring!=null and lab.rig.graft.wound!=null,"graft textures and default")
+	check(lab.grafts and lab.rig.graft.ring!=null and lab.rig.graft.wound!=null and lab.rig.graft.hinge!=null,"graft textures and default")
 	lab.command(KEY_SPACE)
 	for row in lab.SLOTS.size():
 		var slot:int=lab.SLOTS[row]
