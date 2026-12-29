@@ -1,6 +1,7 @@
 extends RefCounted
 # F9 hunter only. All coordinates below are local to the rig, before mirroring.
 const Ribbon=preload("res://ribbon_draw.gd")
+const Registry=preload("res://organ_registry.gd")
 const RIM="res://art/rigs/hound/graft_ring.png"
 const STUMP="res://art/rigs/hound/neck_stump.png"
 const HINGE="res://art/rigs/spider/knee.png"
@@ -14,6 +15,11 @@ var stage:=1.
 
 func select_slot(slot:int):
 	stage=install.progress[slot] if install!=null else 1.
+
+static func is_metal_organ(slot:int,id:int,combat_mode:bool=true)->bool:
+	if id<0:return false
+	if not combat_mode and slot==0:return id==2
+	return Registry.race_of(id)=="mech"
 
 func _init():
 	for file in [RIM,STUMP,HINGE]:
@@ -141,28 +147,30 @@ func bind_arm(r,sh:Vector2,e:Vector2,w:Vector2,metal:bool):
 	r.at()
 
 func torso(r,s:Dictionary,ids:Array):
+	if ids.size()<6:return
 	var body:Transform2D=r.root*s.body
 	# Pelvic fittings sit just below the belt, clear of the knee animation.
 	if ids[5]>=0:
 		select_slot(5)
+		var leg_metal:=is_metal_organ(5,ids[5],true)
 		for side in [-1,1]:
 			var hip:=Vector2(side*25+3,-4)
-			if ids[5]==8:stud(r,body,hip,16.)
+			if leg_metal:stud(r,body,hip,16.)
 			else:seat(r,body,hip,-PI*.5-side*.16,Vector2(28,39),false)
-			root(r,body,hip+Vector2(0,6),hip+Vector2(17*side,5),Vector2(38*side,-11),Vector2(18*side,-29),4.,ids[5]==8)
-			if ids[5]==8:stud(r,body,Vector2(18*side,-29),6.)
+			root(r,body,hip+Vector2(0,6),hip+Vector2(17*side,5),Vector2(38*side,-11),Vector2(18*side,-29),4.,leg_metal)
+			if leg_metal:stud(r,body,Vector2(18*side,-29),6.)
 	if ids[4]>=0:
 		select_slot(4)
 		var back:Vector2=s.body.affine_inverse()*s.back
-		root(r,body,back+Vector2(-3,-14),back+Vector2(5,-42),Vector2(-12,-126),Vector2(-21,-92),6.,ids[4]==7)
+		root(r,body,back+Vector2(-3,-14),back+Vector2(5,-42),Vector2(-12,-126),Vector2(-21,-92),6.,is_metal_organ(4,ids[4],true))
 	if ids[3]>=0:
 		select_slot(3)
 		var neck:Vector2=s.body.affine_inverse()*s.neck
-		root(r,body,neck+Vector2(-12,-4),neck+Vector2(-35,4),neck+Vector2(-9,23),neck+Vector2(-28,35),5.,ids[3]==33)
+		root(r,body,neck+Vector2(-12,-4),neck+Vector2(-35,4),neck+Vector2(-9,23),neck+Vector2(-28,35),5.,is_metal_organ(3,ids[3],true))
 	if ids[2]>=0:
 		select_slot(2)
 		var xf:Transform2D=r.root*Transform2D(s.tilt,s.chest_mid)
-		var metal:bool=ids[2]==4
+		var metal:=is_metal_organ(2,ids[2],true)
 		seat(r,xf,Vector2(-5,0),-.08,Vector2(93,93),metal)
 		if metal:
 			root(r,xf,Vector2(-13,-21),Vector2(-49,-46),Vector2(-61,-20),Vector2(-64,-30),7.,true)

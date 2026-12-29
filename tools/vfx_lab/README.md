@@ -1,6 +1,6 @@
 # 圣骸深潜 · 熔炉试验场
 
-从项目根目录用 Godot 4.4 运行 `godot --audio-driver Dummy --script res://tools/vfx_lab/preview.gd`，或双击本目录下的 preview.cmd。脚本会优先使用 GODOT 环境变量，其次查找本机 E 盘的 Godot 和 PATH。试验场只调用绘图模块，不读写战斗和养成进度。可见局部短闪。
+从项目根目录用 Godot 4.8 运行 `godot --audio-driver Dummy --script res://tools/vfx_lab/preview.gd`，或双击本目录下的 preview.cmd。脚本会优先使用 GODOT 环境变量，其次查找本机 E 盘的 Godot 和 PATH。试验场只调用绘图模块，不读写战斗和养成进度。可见局部短闪。
 
 | 按键 | 操作 |
 | --- | --- |

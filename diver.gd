@@ -713,6 +713,7 @@ func _compute_main_arm_pose(id:int,shoulder:Vector2,fx:Dictionary,pose_state:Dic
 	return {
 		"shoulder":sh,"elbow":elbow,"wrist":wrist,"upper":upper,"lower":lower,
 		"weapon_angle":weapon_angle,"c0":c0,"reach":reach,"slash":slash,"drive":drive,"wind":wind,
+		"hurt":hurt,"guard":guard,
 		"is_thrust":is_thrust,"is_slash":is_slash,"is_whip":is_whip,"is_cannon":is_cannon,"is_stitch":is_stitch,
 	}
 
@@ -1252,6 +1253,10 @@ func weapon(id,shoulder,fx,arm_pose:Dictionary={}):
 	if bare_hand:
 		joints[0]=hand
 		return
+	var wep_root:=root
+	if state.has("install"):
+		root=state.install.layer(root,0,hand)
+		at()
 	if id==0:
 		var eff_reach:=maxf(reach,c0.y*0.72)
 		var lb:float=_live_boost()
@@ -1362,6 +1367,9 @@ func weapon(id,shoulder,fx,arm_pose:Dictionary={}):
 		var claw_ang: float = angle + 0.36 * c0.x - 0.88 * c0.y
 		if not PartVfx.draw_animated_claw(canvas, root, claw_pos, .25 + 0.08 * c0.y, claw_ang, t, 0.15, c0.x, c0.y):
 			piece("claw", claw_pos, .24 + 0.08 * c0.y, claw_ang)
+		at()
+	if state.has("install"):
+		root=wep_root
 		at()
 	joints[0]=hand
 
@@ -1502,6 +1510,8 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 	var waist:Vector2=solved.hip
 	var tilt:float=solved.tilt
 	var hunter=pose.get("hunter")
+	if hunter != null and hunter.get("leg_bind") is Dictionary:
+		hunter.leg_bind.clear()
 	if hunter != null and pose.human_legs:
 		hunter.lower(self,solved)
 	elif is_hover:
@@ -1774,5 +1784,7 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 			PartVfx.draw_branch8_organ_crown(canvas, root, s, int(parts[s]), joints[s], str(fx_s.get("branch8", "")), float(t), bool(pose.get("mild_gore", false)))
 			at()
 	for s in 6:joints[s]=root*joints[s]
+	if pose.get("install") != null and hunter != null and bool(pose.get("install_in_draw",false)):
+		pose.install.effects(canvas,self,hunter)
 	canvas.draw_set_transform(Vector2.ZERO)
 	canvas=null

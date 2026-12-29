@@ -1005,6 +1005,10 @@ func draw_warden_boss():
 func _row_slot(i:int)->Vector3i:
 	# 同一波只有增援会改变席位。留住倒下敌人的空位，避免其他目标突然平移。
 	if formation_wave!=d.wave_idx or formation_slots.size()!=d.targets.size():
+		if formation_wave>0 and formation_wave!=d.wave_idx and d.wave_idx>1:
+			hero_entry_x=-125.0
+			_hero_prev_anchor_x=HERO.x+hero_move_x+hero_entry_x
+			_hero_has_prev_x=true
 		formation_wave=d.wave_idx
 		var rows=[[],[]]
 		formation_slots.resize(d.targets.size())
@@ -1622,10 +1626,11 @@ func draw_targets():
 		var air=Vector2(60+i*51+16*sin(time*1.6+i),670-a*460)
 		glow(air,9+i%5,Color(fog,sin(a*PI)*.28))
 		disk(air,1.8,Color(H,sin(a*PI)*.65))
+	var shadow_p:=Vector2(hero_feet.x,HERO.y)
 	if current_skeleton()=="crawler":
-		glow(HERO+Vector2(-42,0),255,Color(BLACK,.9),.105)
+		glow(shadow_p+Vector2(-42,0),255,Color(BLACK,.9),.105)
 	else:
-		glow(HERO,205,Color(BLACK,.9),.105)
+		glow(shadow_p,205,Color(BLACK,.9),.105)
 	draw_ground_fx()
 	if d.room=="H":
 		var base_camera=camera

@@ -1,10 +1,20 @@
 # 圣骸深潜 · 泄压肉渠
 
-Godot 4.8 / 阶段 A 单房间破拆教学 + 阶段 B 第一层「泄压肉渠」完整玩法闭环（分岔箱庭、多波破拆夺招、潜钟连潜与加压段、活体融合试样、六席收藏馆与工坊养成）。双击 build 内的「圣骸深潜.exe」，请将同名 pck 文件留在旁边。开发时在 Godot 项目管理器导入 project.godot，按 F5。
+Godot 4.8 / 阶段 A 单房间破拆教学 + 阶段 B 第一层「泄压肉渠」完整玩法闭环（分岔箱庭、多波破拆夺招、潜钟连潜与加压段、活体融合试样、六席收藏馆与工坊养成）。本机运行 `.\Godot48.cmd pack` 打开 4.8 包，旧 build 根目录下的 4.4 版本单独保留。开发时在 Godot 项目管理器导入 project.godot，按 F5。
+
+运行 `.\Godot48.cmd gun` 可预览文档 21 首批铆钉铳样机。固定镜头演示分八段，+15 段预置觉醒进度，未接入正式存档和掉落。
+
+双击 [BladeBow21.cmd](BladeBow21.cmd) 或运行 `.\Godot48.cmd pair` 查看骨刃斩刀和群鸦短弓。每把依次演示 +0、+3、+5、+10 A、+15 A、+10 B、+15 B，使用固定镜头与预置觉醒进度。两把武器的战斗测试用 `godot --headless --script mastery_pair_tests.gd`。
+
+双击 [Trio21.cmd](Trio21.cmd) 或运行 `.\Godot48.cmd trio` 查看孢雾灯笼、浮光剑阵和净秽圣盾。详见[演示时间和测试说明](tools/vfx_lab/trio21.md)。
+
+## 武器特效 V3
+
+双击 [WeaponV3.cmd](WeaponV3.cmd) 预览六类武器的 12 种觉醒，或用 [WeaponMixV3.cmd](WeaponMixV3.cmd) 查看三臂同屏和来袭预警。[录像与复测说明](tools/vfx_lab/v3.md) 包含实战入口和各段时间。
 
 ## 标准人体 V1
 
-开发工程按 F9，进入「猎人 · 标准人体 V1」。本机双击 [Godot48.cmd](Godot48.cmd) 可直接启动人体台。在 PowerShell 中用 `.\Godot48.cmd editor` 启动编辑器，或用 `.\Godot48.cmd game` 打开主菜单。脚本优先使用 F 盘 Tools 目录下的 Godot 4.8，不修改系统 PATH。原来的角色试装台仍在 F9 第一项。
+开发工程按 F9，进入「猎人 · 标准人体 V1」。本机双击 [Godot48.cmd](Godot48.cmd) 可直接启动人体台。在 PowerShell 中用 `.\Godot48.cmd editor` 启动编辑器，或用 `.\Godot48.cmd game` 打开主菜单。脚本优先使用 E 盘 tools 目录下的 Godot 4.8，不修改系统 PATH。原来的角色试装台仍在 F9 第一项。
 
 按 Tab 打开全身试装，F1–F4 切换四套预设，主臂和另外五个部位可单独选装。[换装演示](docs/body-v1/fitting.mp4) · [动作录像](docs/body-v1/motion.mp4) · [操作说明和验收记录](docs/body-v1/README.md)
 
@@ -92,7 +102,7 @@ Godot 4.8 / 阶段 A 单房间破拆教学 + 阶段 B 第一层「泄压肉渠�
 
 - godot --headless --script menu_tests.gd 检查菜单、备份、偏好与场景往返。
 
-下文用 godot 代指 Godot 4.8 可执行文件。本机命令行测试请使用 F:\Tools\Godot\Godot_v4.8-stable_win64_console.exe。
+下文用 godot 代指 Godot 4.8 可执行文件。本机命令行测试请使用 E:\tools\Godot\Godot_v4.8-stable_win64_console.exe。
 
 - godot --headless --script tests.gd 运行阶段 A 结算和边界检查。
 - godot --headless --script playtest.gd 走阶段 A 场景输入、慢放与胜负流程。
@@ -107,7 +117,7 @@ Godot 4.8 / 阶段 A 单房间破拆教学 + 阶段 B 第一层「泄压肉渠�
 - godot --audio-driver Dummy --script bell_preview.gd 渲染骨钟工坊地图、齿轮车间钟摆交锋、钟楼监工、工坊 +5 蜕变与双培养舱实机截图至 build/bell-*.png。
 - godot --headless --script lab_tests.gd 运行实验室入库、免费 +3、追猎样本、克隆、升阶、活性槽与本能共享，以及场景加载检查。
 - godot --script capture.gd --fixed-fps 30 --write-movie demo.avi 录制一次引擎实机演示。录制脚本在 8.35 秒模拟逆钻，正常游戏不会代按。
-- godot --headless --script pack.gd 重建 build 内的 pck。使用 Godot 4.8 官方 Windows x86_64 release 模板，复制为同名 exe。新增运行时资源后同步更新 pack.gd 文件表。主菜单使用 art/menu/bg.png。
+- godot --headless --script pack.gd 重建 build/4.8/game.pck。使用 Godot 4.8 官方 Windows x86_64 release 模板，复制为同名 exe。新增运行时资源后同步更新 pack.gd 文件表。主菜单使用 art/menu/bg.png。
 - duel.gd 使用 10 毫秒逻辑时间步。arena.gd 驱动输入、表现与界面。ink.gd、vault.gd、anatomy.gd 为矢量舞台和部件，sound.gd 合成打击、充压和金属声。lab_data.gd 为实验室数据与存档，lab.gd 为实验室界面。Windows 端使用系统中文字体。引擎及第三方许可见 build/Licenses。
 
 变更记录见 docs/changelog/2026-12-20-阶段B首战回实验室.md。

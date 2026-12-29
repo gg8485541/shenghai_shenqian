@@ -243,7 +243,7 @@ const UNITS:={
 }
 
 static func scale_from(quality:String,level:int)->float:
-	var q:=maxi(0,["white","blue","purple"].find(quality))
+	var q:=float(preload("res://weapon_mastery.gd").BONUS.get(quality,0.0))
 	return 1.0+0.08*float(clampi(level,0,5))+0.12*float(q)
 
 static func scale_for(sim,slot:int)->float:
@@ -280,7 +280,9 @@ static func extra_guard_charges(sim,slot:int)->int:
 
 static func _apply_cdr(sim,slot:int,effect:Dictionary):
 	if effect.has("w_cdr"):
-		sim.weapon_ready[slot]=maxi(sim.clock,int(sim.weapon_ready[slot])-int(effect.w_cdr))
+		if sim.mastery.resolving.get("snapshot",{}).get("weapon","")=="cleaver" and sim.mastery.resolving.slot==slot:
+			sim.mastery.refund(sim,sim.mastery.resolving,effect.w_cdr)
+		else:sim.weapon_ready[slot]=maxi(sim.clock,int(sim.weapon_ready[slot])-int(effect.w_cdr))
 	if effect.has("slot_cdr") and sim.slot_is_active_cast(slot) and sim.cd[slot]>0:
 		sim.cd[slot]=maxi(0,int(sim.cd[slot])-int(effect.slot_cdr))
 
@@ -330,8 +332,13 @@ static func before_hit(sim,slot:int,i:int,meta:Dictionary):
 static func after_hit(sim,slot:int,i:int,meta:Dictionary):
 	if not sim.effects.get(slot,{}).has("weapon_picks"):return
 	var events:Dictionary=meta.get("conditions",{})
-	if meta.index==0:events.kill=not sim.active(i)
+	if meta.get("shape","") in ["sweep","chop"]:
+		if not sim.active(i) and not meta.mastery.get("hunted",false):
+			events.kill=true
+			meta.mastery.hunted=true
+	elif meta.index==0:events.kill=not sim.active(i)
 	if meta.get("final_shot",false):events.last=true
+	if meta.has("shape") and meta.weapon in ["volley","swords"]:meta.mastery.last_hit=i
 	trigger(sim,slot,i,events)
 
 static func broken(sim,sources:Array):
@@ -372,7 +379,10 @@ static func trigger(sim,slot:int,i:int,events:Dictionary):
 		if spec[2]=="self":
 			var effect:Dictionary=spec[3]
 			if effect.has("heal"):sim.heal_player(effect.heal,"weapon")
-			if effect.has("cleanse"):sim._cleanse(effect.cleanse)
+			if effect.has("cleanse"):
+				if sim.mastery.resolving.get("snapshot",{}).get("weapon","")=="aegis" and sim.mastery.resolving.slot==slot:
+					sim.mastery.clean(sim,sim.mastery.resolving,effect.cleanse)
+				else:sim._cleanse(effect.cleanse)
 			if effect.has("charge"):sim._charge(effect.charge)
 			# 再生层独立记账，不再次触发原盾碎裂。
 			if effect.has("ward"):sim.add_ward(snappedf(float(effect.ward)*sc,0.5),"evolution_"+id+str(slot),300)
@@ -412,6 +422,8 @@ static func _targets(sim,i:int,mode:String)->Array:
 static func _launch(sim,slot:int,id:String,i:int,spec:Array,tier:int,motion:String)->bool:
 	var mode:String=spec[2]
 	var dest:=_targets(sim,i,mode)
+	if id=="venom" and mode=="all" and sim.mastery.resolving.get("snapshot",{}).get("weapon","")=="venom":
+		dest=dest.filter(func(j):return sim.targets[j].blight>0)
 	for n in dest.size():
 		var start:int=sim.clock+n*10
 		var origin:=-1
@@ -421,6 +433,12 @@ static func _launch(sim,slot:int,id:String,i:int,spec:Array,tier:int,motion:Stri
 		if mode=="orbit":start=sim.clock+42+n*60
 		var m:={"weapon":id,"evolution":spec[3],"motion":motion,"vfx_tier":tier,"start":start,"index":0,"origin":origin,
 			"orbit":mode=="orbit","wave":n,"fixed":mode in ["row","all","others","bounce"]}
+		var plan:Dictionary=sim.mastery.resolving
+		if not plan.is_empty() and plan.slot==slot and id==plan.snapshot.weapon:
+			m.mastery=plan
+			m.root_action_id=plan.root_action_id
+			m.origin_kind="legacy"
+			m.event_id="%s:legacy:%d:%d"%[plan.root_action_id,tier,n]
 		sim.flights.append([start+18,dest[n],slot,null,m])
 	return not dest.is_empty()
 

@@ -6,6 +6,7 @@ signal vfx_pulse(archetype, element, src, dst, tier, meta)
 
 const ArmWeapons=preload("res://arm_weapons.gd")
 var weapon_ready:=[0,0,0,0,0,0]
+var mastery=ArmWeapons.Mastery.new()
 var thorn_guards:Dictionary={}
 const WardLayers = preload("res://ward_layers.gd")
 const Registry = preload("res://organ_registry.gd")
@@ -1487,6 +1488,7 @@ func _feed():
 	eggs=mini(6,eggs+1)
 
 func _judged(i:int):
+	mastery.judged(self,targets[i])
 	if targets[i].get("blade_mark",false):
 		_branch_ward("settle_ward")
 		targets[i].blade_mark=false
@@ -2089,6 +2091,7 @@ func apply_status(i:int, kind:String, stacks:int=1, duration_cs:int=-1):
 			t.fragile=mini(4,int(t.fragile)+stacks)
 			t.fragile_end=clock+roundi((duration_cs if duration_cs>0 else 400)*abyss_ext)
 		"brand_judge":
+			t.erase("judge_owner")
 			t.brand_judge_end=clock+(duration_cs if duration_cs>0 else 350)
 		"brand_hex":
 			t.brand_hex_end=clock+(duration_cs if duration_cs>0 else 350)
@@ -2399,7 +2402,7 @@ func _on_shell_break(i:int, src:int, ctx):
 		note("egg",src,2,eggs,"母群异化 · 破拆产卵 ×%d"%eggs)
 	_trigger_shoulder_maw()
 
-func hit(i,damage,src,ctx=null,force=0,bypass:bool=false):
+func hit(i,damage,src,ctx=null,force=0,bypass:bool=false,shield_pierce:float=0.0):
 	if not active(i):return
 	var t=targets[i]
 	var generic_innate:=""
@@ -2453,7 +2456,7 @@ func hit(i,damage,src,ctx=null,force=0,bypass:bool=false):
 	if t.get("devoured",false):points=int(t.hp)
 	# 敌方护盾先吸收伤害
 	if not bypass and float(t.get("shield",0.0))>0.0 and clock<int(t.get("shield_end",0)):
-		var abs_sh=minf(float(t.shield),float(points))
+		var abs_sh=minf(float(t.shield),float(points-roundi(points*shield_pierce)))
 		t.shield-=abs_sh
 		points-=roundi(abs_sh)
 		if t.shield<=0.01:
@@ -2525,13 +2528,14 @@ func hit(i,damage,src,ctx=null,force=0,bypass:bool=false):
 		var leech=float(points)*[0.0,0.15,0.22,0.30][mini(3,il_tier)]
 		add_ward(leech,"relic_ichor",300,0.0,false)
 	# 常规词缀：余烬回响（命中灼烧目标给随机火器官 -0.8s CD）
-	if src>=0 and effects.has(src) and str(effects[src].get("innate",""))=="ember_echo" and t.burn>0:
+	if src>=0 and effects.has(src) and str(effects[src].get("innate",""))=="ember_echo" and t.burn>0 and not mastery.resolving.get("ember_used",false):
 		for s in 6:
 			if s!=src and slot_active(s) and ids[s] in BURN and cd[s]>0:
+				if not mastery.resolving.is_empty():mastery.resolving.ember_used=true
 				cd[s]=maxi(0,cd[s]-80)
 				break
 	if float(t.get("brand_judge_end",0))>clock and src>=0:
-		t.brand_judge=float(t.get("brand_judge",0.0))+float(points)
+		t.brand_judge=float(t.get("brand_judge",0.0))+float(actual_dmg if t.has("judge_owner") else points)
 	hits+=1
 	streak=streak+1 if clock-last_hit<=165 else 1
 	last_hit=clock
@@ -4090,10 +4094,28 @@ func launch(target,slot,index,ctx,last_shot:bool=false):
 	flights.append([clock+flight,target,slot,ctx,last_shot])
 
 func impacts():
+	if not mastery.timed.is_empty():mastery.advance(self)
+	if not mastery.pending.is_empty():mastery.step(self)
 	for k in range(flights.size()-1,-1,-1):
 		var row=flights[k]
+		var specialized:bool=row.size()>=5 and row[4] is Dictionary and row[4].has("mastery")
+		if specialized and (row[4].get("cancelled",false) or locked_slots.get(row[2],false) or effects.get(row[2],{})!=row[4].mastery.snapshot):
+			flights.remove_at(k)
+			continue
 		if row[0]>clock:continue
 		flights.remove_at(k)
+		if specialized:
+			var plan:Dictionary=row[4].mastery
+			if not active(row[1]) or (row[4].has("bound_unit") and not is_same(row[4].bound_unit,targets[row[1]])):
+				if row[4].get("final_shot",false) and plan.has("last_hit") and plan.snapshot.weapon in ["volley","swords"]:
+					mastery.resolving=plan
+					ArmWeapons.Evolution.trigger(self,plan.slot,plan.last_hit,{"last":true})
+					mastery.resolving={}
+				continue
+			if not row[4].has("evolution") and not row[4].get("derived",false):
+				if plan.hits==0:row[4].index=0
+				plan.hits+=1
+				if plan.snapshot.weapon=="gun" and plan.awake and plan.branch=="a" and row[4].final_shot:_charge(8)
 		var j=row[1] if active(row[1]) else victim()
 		if not active(j):continue
 		var leech_mul=1.25 if gene_seeds.gland=="seed_leech_nest" else 1.0
@@ -4101,7 +4123,9 @@ func impacts():
 			var meta:Dictionary=row[4]
 			if meta.has("evolution"):
 				if meta.fixed and j!=row[1]:continue # 群攻或弹射的目标已死，不将这一段叠到主目标
+				mastery.resolving=meta.get("mastery",{})
 				ArmWeapons.Evolution.resolve(self,row[2],j,meta.evolution,meta)
+				mastery.resolving={}
 				continue
 			var mdmg:int=int(meta.get("dmg",0))
 			var mforce:int=int(meta.get("force",0))
@@ -4129,12 +4153,24 @@ func impacts():
 			else:
 				var src:=int(row[2])
 				if meta.has("weapon"):
-					ArmWeapons.Evolution.before_hit(self,src,j,meta)
+					if not meta.get("derived",false):ArmWeapons.Evolution.before_hit(self,src,j,meta)
+					if meta.has("shape"):
+						mdmg+=mastery.bonus(self,j,meta)
+						if meta.shape=="chop":meta.shield_pierce=0.30*roundi(meta.mastery.power*1.65)/mdmg
+						elif meta.index==0 and j==victim() and meta.weapon!="aegis":mforce=ceili(int(meta.mastery.power)*0.23)
 					mdmg+=ArmWeapons.bonus_damage(targets[j],meta)
-				hit(j,mdmg,src,row[3],mforce,bool(meta.get("bypass",false)))
+				mastery.resolving=meta.get("mastery",{})
+				if meta.get("weapon","") in ArmWeapons.InkFX.IDS:
+					var unit_hit:Dictionary=targets[j]
+					var metal:bool=unit_hit.get("faction_variant","")=="brass_order" or (get("zone")=="furnace" and unit_hit.get("species",-1) in [1,2])
+					meta.surface="metal" if metal else ("shell" if unit_hit.shell>0 else "flesh")
+					if unit_hit.get("shield",0)>0 and unit_hit.get("shield_end",0)>clock and not meta.get("bypass",false):meta.surface="shield"
+				hit(j,mdmg,src,row[3],mforce,bool(meta.get("bypass",false)),meta.get("shield_pierce",0.0))
 				if meta.has("weapon"):
 					ArmWeapons.impact(self,src,j,meta)
-					ArmWeapons.Evolution.after_hit(self,src,j,meta)
+					if meta.has("shape"):mastery.after(self,j,meta)
+					if not meta.get("derived",false):ArmWeapons.Evolution.after_hit(self,src,j,meta)
+				mastery.resolving={}
 				if meta.get("maggot",false) and branch_is(src,"maggot_heal"):heal_player(3,"maggot")
 				if meta.get("rib_end",false) and branch_is(src,"last_rib_head"):_branch_haste(src,3,"末骨催头")
 				if meta.get("spit",false) and branch_is(src,"spit_splash"):_splash(j,src,12)

@@ -275,13 +275,15 @@ static func visible_skills(fx_list: Array, time: float, warning: bool) -> Array:
 			groups[key] = []
 		var group: Array = groups[key]
 		var priority:=1.65 if int(fx.tier)>=8 else (1.26 if int(fx.tier)==5 else 1.0)
+		var ink:Dictionary=fx.get("meta",{}).get("ink",{})
+		if ink.get("accent",false):priority*=2.0
 		var score:=p*priority*(0.5 if fx.style=="impact" and int(fx.tier)<3 else 1.0)
 		var rank := 0
 		var duplicate := -1
 		for j in group.size():
 			if group[j].score > score:
 				rank += 1
-			if group[j].fx.style == fx.style:
+			if group[j].fx.style == fx.style and group[j].fx.get("meta",{}).get("ink",{}).get("id","")==ink.get("id",""):
 				duplicate = j
 		if rank >= limit or (duplicate >= 0 and duplicate < rank):
 			continue
@@ -321,7 +323,7 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 		var style: String = str(fx.get("style", "burst"))
 		if dense and power<.10 and tier<8:
 			continue
-		if layer == "ground" and style not in ["burst", "wave"]:
+		if layer == "ground" and style not in ["burst", "wave"] and not fx.get("meta",{}).has("ink"):
 			continue
 		if layer == "overlay" and style == "wave":
 			continue
@@ -337,6 +339,13 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 		var overlap: float = maxf(0.0, float(load_by_pos[dst_pos]) - power)
 		var alpha_mul := (1.0 if flash_on else 0.78) * (0.64 if warning else 1.0) / (1.0 + overlap * 0.44)
 		var detail := debris_on and not warning and (overlap < 1.1 if not crowded else is_ult and overlap < 0.85)
+		if meta.has("ink"):
+			if layer!="overlay":
+				preload("res://weapon_finish.gd").ground(canvas,meta.ink,dst_pos,u,warning,crowded,debris_on,flash_on)
+			if layer!="ground":
+				preload("res://weapon_finish.gd").contact(canvas,meta.ink,dst_pos,u,alpha_mul,crowded,detail,mild_gore)
+				preload("res://weapon_ink.gd").impact(canvas,meta.ink,src_pos,dst_pos,u,crowded,detail,flash_on,alpha_mul)
+			continue
 		var hit := maxf(0.0,1.0-u/0.48)*sqrt(alpha_mul)
 		var seal_key: String = _seal_for_elem(elem)
 		# 波纹只在地面画一次，爆裂的签名留到前景。质变追击用专属动作替代重复的大范围底图。

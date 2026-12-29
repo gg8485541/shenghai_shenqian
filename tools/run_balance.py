@@ -13,7 +13,7 @@ parser.add_argument("--retry", action="store_true", help="Only repeat rooms' tri
 parser.add_argument("--jobs", type=int, default=4, help="Concurrent processes, independent of shard count")
 parser.add_argument("--pilot", choices=["pace","ice"], default="")
 args = parser.parse_args()
-godot = os.getenv("GODOT", "E:/tools/Godot/Godot_v4.4-stable_win64_console.exe")
+godot = os.getenv("GODOT", "E:/tools/Godot/Godot_v4.8-stable_win64_console.exe")
 base = Path("build/.matrix").resolve()
 
 def run(index):

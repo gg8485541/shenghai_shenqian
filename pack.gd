@@ -2,14 +2,24 @@ extends SceneTree
 # Use the Windows release template matching the Godot version running this script.
 func _init():
 	var pack=PCKPacker.new()
-	var paths=["ascension_vfx.gd","arm_weapons.gd","weapon_art.gd","weapon_evolution.gd","organ_registry.gd","ward_layers.gd","bench_compare.gd","enemy_draw.gd","enemy_fall.gd","reef.tscn","reef.gd","combat_moments.gd","battle_report.gd","reef_fight.gd","reef_run.gd","organ_gen.gd","organ_draw.gd","ribbon_draw.gd","aberration_draw.gd","aberration_rig.gd","vfx_draw.gd","part_vfx.gd","combat_brush.gd","art/vfx/paint_fragments.png","shaders/ward_edge.gdshader","ui_chrome.gd","loot_ui.gd","shaders/aberration.gdshader","shaders/bg_grade.gdshader","art/vfx/combat_vfx.png","art/vfx/part_ambient_vfx.png","art/vfx/boss_elite_vfx.png","art/vfx/element_zone_vfx.png","art/rig/animated_claws.png","art/rig/animated_parts_b2.png","art/ui/brass_frames.png","art/ui/bag_vault_icons.png","engine_room.tscn","circuit.gd","engine_room.gd","arena.tscn","arena.gd","vault.gd","ink.gd","anatomy.gd","duel.gd","sound.gd","audio_manager.gd","lab.tscn","lab.gd","lab_data.gd"]
+	var paths=["ascension_vfx.gd","arm_weapons.gd","weapon_mastery.gd","weapon_ink.gd","trio_ink.gd","weapon_art.gd","weapon_evolution.gd","organ_registry.gd","ward_layers.gd","bench_compare.gd","enemy_draw.gd","enemy_fall.gd","reef.tscn","reef.gd","combat_moments.gd","battle_report.gd","reef_fight.gd","reef_run.gd","organ_gen.gd","organ_draw.gd","ribbon_draw.gd","aberration_draw.gd","aberration_rig.gd","vfx_draw.gd","part_vfx.gd","combat_brush.gd","art/vfx/paint_fragments.png","shaders/ward_edge.gdshader","ui_chrome.gd","loot_ui.gd","shaders/aberration.gdshader","shaders/bg_grade.gdshader","art/vfx/combat_vfx.png","art/vfx/part_ambient_vfx.png","art/vfx/boss_elite_vfx.png","art/vfx/element_zone_vfx.png","art/rig/animated_claws.png","art/rig/animated_parts_b2.png","art/ui/brass_frames.png","art/ui/bag_vault_icons.png","engine_room.tscn","circuit.gd","engine_room.gd","arena.tscn","arena.gd","vault.gd","ink.gd","anatomy.gd","duel.gd","sound.gd","audio_manager.gd","lab.tscn","lab.gd","lab_data.gd"]
 	paths.append("combat_motion.gd")
+	paths.append_array(["weapon_finish.gd","art/vfx/weapon_paint.png","art/vfx/relic_v4.png"])
 	for sheet in preload("res://weapon_art.gd").SHEETS:
 		paths.append("art/weapons/"+sheet+".png")
 	paths.append_array(["menu.tscn","menu.gd","preferences.gd","art/menu/bg.png"])
 	paths.append_array(["canal.gd","art/gate/canal.png","art/gate/parts.png"])
 	paths.append_array(["diver.gd","art/rig/workbench.png","art/rig/base.png","art/rig/organs.png","art/rig/batch1a_organs.png","art/rig/crawler_body.png","art/rig/crawler_parts.png","art/rig/mutant_frames.png","art/rig/batch1b_organs_a.png","art/rig/batch1b_organs_b.png","art/rig/batch1b_blueprints.png","art/rig/batch2_organs_a.png","art/rig/batch2_organs_b.png","art/rig/batch2_blueprints.png","art/rig/batch3_organs_a.png","art/rig/batch3_organs_b.png","art/rig/batch3_blueprints_hover.png","art/rig/batch4_organs_a.png","art/rig/batch4_organs_b.png","art/rig/batch4_organs_c.png","art/lab/specimens.png","art/reef/enemies.png","art/bell/workshop_bg.png","art/bell/split.png","art/bell/overseer.png","art/culture/jaw_parts.png","art/culture/micro_organs.png","art/culture/forbidden_parts.png","art/culture/aberration_parts.png","art/culture/ribbon_flesh.png","art/culture/ribbon_insect.png","art/culture/ribbon_sacred.png","art/culture/ribbon_demon.png","art/culture/ribbon_biomech.png","art/culture/ribbon_spine.png"])
 	paths.append_array([
+		"showcase_hunter.gd",
+		"showcase_grips.gd",
+		"body_rig.gd",
+		"body_graft.gd",
+		"body_install.gd",
+		"art/rig/body_v1/arms.png",
+		"art/rig/body_v1/body.png",
+		"art/rig/body_v1/palms.png",
+		"art/rig/hunter_stage1/anchors.json",
 		"art/rig/diver_layers/arm/hand.png",
 		"art/rig/diver_layers/arm/palm.png",
 		"art/rig/diver_layers/arm/upper_arm.png",
@@ -38,6 +48,16 @@ func _init():
 	paths.append_array(["art/endless/abyss_bg.png","art/endless/sovereign.png"])
 	paths.append_array(["art/bosses/abyssal_whale.png","art/bosses/iron_lung.png","art/bosses/thousand_eye.png","art/bosses/janus_split.png","art/bosses/rogue_sculptor.png","art/bosses/black_lotus.png"])
 	paths.append_array(["art/mutations/icons_a.png","art/mutations/icons_b.png","art/mutations/card_frames.png"])
+	# 猎人标准人体 V1 分层素材
+	var h_dir=DirAccess.open("res://art/rig/hunter_stage1")
+	if h_dir:
+		h_dir.list_dir_begin()
+		var hfn=h_dir.get_next()
+		while hfn!="":
+			if not h_dir.current_is_dir() and hfn.ends_with(".png"):
+				paths.append("art/rig/hunter_stage1/"+hfn)
+			hfn=h_dir.get_next()
+		h_dir.list_dir_end()
 	# 模块化拆件美术（crab / sentinel / hound / matron / shared-kit）
 	for sub in ["crab","sentinel","hound","matron","spider","shared"]:
 		var dir=DirAccess.open("res://art/rigs/"+sub)
@@ -65,7 +85,13 @@ func _init():
 	if ProjectSettings.save_custom(cfg)!=OK:
 		quit(1)
 		return
-	if pack.pck_start("res://build/圣骸深潜.pck")!=OK:
+	var version=Engine.get_version_info()
+	if version.major!=4 or version.minor!=8:
+		push_error("Build requires Godot 4.8")
+		quit(1)
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/4.8"))
+	if pack.pck_start("res://build/4.8/game.pck")!=OK:
 		quit(1)
 		return
 	for file in paths:

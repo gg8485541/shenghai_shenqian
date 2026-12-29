@@ -2,6 +2,8 @@ extends RefCounted
 const Ascension:=preload("res://ascension_vfx.gd")
 const Art:=preload("res://weapon_art.gd")
 const Evolution:=preload("res://weapon_evolution.gd")
+const InkFX=preload("res://weapon_ink.gd")
+const Mastery:=preload("res://weapon_mastery.gd")
 # 武器跟随身体接驳位。只响应自然动作，延迟命中不再生成施放或管路。
 const FAMILIES:=["冷兵器","热武器","魔法","飞剑","盾牌","弓弩"]
 # 类别、名称、单次基础伤害（纯护盾为基础护膜）、颜色、卡片效果、基础冷却（厘秒）。
@@ -104,8 +106,7 @@ static func is_ward(id:String)->bool:
 	return id in ["tower","aegis"]
 
 static func power(id:String,quality:String,level:int)->float:
-	var bonus:=maxi(0,QUALITIES.find(quality))+clampi(level,0,COSTS.size())
-	return float(LIST[id][2])+bonus*(0.5 if is_ward(id) else 1.0)
+	return Mastery.power(LIST[id][2],quality,level,is_ward(id))
 
 static func description(id:String,value:float)->String:
 	if not LIST.has(id):return ""
@@ -150,13 +151,17 @@ static func fire(sim,slot:int):
 	var id:=str(sim.effects[slot].get("weapon",""))
 	if not LIST.has(id) or not valid(id,slot,sim.Registry.slot_of(sim.ids[slot])):return
 	var i:int=sim.victim()
-	if not sim.active(i):return
+	if not sim.active(i):
+		var setup:Dictionary=sim.effects[slot]
+		var picks=setup.get("weapon_picks",{})
+		if id!="aegis" or Mastery.level(setup)<10 or not (picks is Dictionary) or picks.get("10","") not in ["a","b"]:return
 	sim.weapon_ready[slot]=sim.clock+effective_cooldown_cs(sim,id)
 	sim.note("weapon",slot,i,0,LIST[id][1])
 	var value:=_power_for(sim,slot,id)
 	var total:=int(value)
 	var extra_shots:int=Evolution.extra_shots(sim,slot)
 	var pierce_main:bool=Evolution.pierce_main(sim,slot)
+	if (id in ["gun","cleaver","volley"] or id in Mastery.TRIO) and sim.mastery.try_fire(sim,slot,i,value,extra_shots,pierce_main):return
 	var extra_guards:int=Evolution.extra_guard_charges(sim,slot)
 	var events:={"cast":true}
 	var initial_count:int=sim.flights.size()
@@ -259,16 +264,20 @@ static func impact(sim,slot:int,target:int,meta:Dictionary):
 	var wid:String=str(meta.weapon)
 	var spec:Array=vfx_spec(wid)
 	var elem:=shot_element(wid,int(meta.get("index",0)))
-	sim.emit_vfx(str(spec[0]),elem,slot,target,meta.get("vfx_tier",0),
-		{"weapon":wid,"scale":0.64,"motion":meta.get("motion",""),"wave":meta.get("index",0)})
+	var visual:={"weapon":wid,"scale":0.64,"motion":meta.get("motion",""),"wave":meta.get("index",0)}
+	if wid in InkFX.IDS:
+		visual.ink=InkFX.signature(meta,sim.effects.get(slot,{}))
+		visual.ink.surface=meta.get("surface","shell")
+	sim.emit_vfx("impact" if meta.get("shape","")=="seal" else str(spec[0]),elem,slot,target,meta.get("vfx_tier",0),visual)
 	if int(meta.get("index",0))==0 and family_of(wid) in ["热武器","弓弩","飞剑"] and wid not in ["flamer","coil"] and sim.clock<int(sim.get("prism_end")):
 		sim._try_prism_split({"prism_split":false},slot,target,int(meta.get("dmg",0)),int(meta.get("force",0)))
 	match meta.weapon:
 		"disc":
 			if meta.index==1:sim.add_ward(3.0,"disc"+str(slot),150)
-		"cleaver":sim._splash(target,slot,6,0,true)
+		"cleaver":
+			if not meta.has("mastery"):sim._splash(target,slot,6,0,true)
 		"swords":
-			if meta.get("final_shot",false):sim.apply_status(target,"brand_judge")
+			if not meta.has("mastery") and meta.get("final_shot",false):sim.apply_status(target,"brand_judge")
 		"scythe":sim.mark(target,false,2)
 		"maul":sim._delay_enemy_cast(target,60)
 		"hook":
@@ -284,6 +293,7 @@ static func impact(sim,slot:int,target:int,meta:Dictionary):
 				sim.hit(next,5,slot)
 				sim.emit_vfx("arc","arc",slot,next,0,{"weapon":"coil","from_enemy":target,"scale":0.68})
 		"venom","storm":
+			if meta.has("mastery"):return
 			for j in sim.targets.size():
 				if sim._row(j)!=sim._row(target):continue
 				if meta.weapon=="venom":sim.apply_status(j,"blight",2 if j==target else 1)
@@ -418,10 +428,13 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		if thrown and elapsed>=62:
 			var end:Vector2=canvas.point(sim.victim())
 			draw_icon(canvas,id,end.lerp(origin,(elapsed-62)/20.0),1.2,elapsed*0.35)
+	if sim.get("mastery")!=null and not sim.mastery.timed.is_empty():
+		InkFX.Trio.active(canvas,sim,opts.get("hero_mid",Vector2(295,514)),compact)
 	for row in sim.flights:
 		if row.size()<5 or not (row[4] is Dictionary) or not row[4].has("weapon"):continue
 		var m:Dictionary=row[4]
 		if m.get("fixed",false) and not sim.active(row[1]):continue
+		if m.get("cancelled",false) or (m.has("bound_unit") and not is_same(m.bound_unit,sim.targets[row[1]])):continue
 		var id:=str(m.weapon)
 		var duration:int=row[0]-m.start
 		var from:Vector2=joints[row[2]]
@@ -429,6 +442,9 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		var elapsed:int=sim.clock-m.start
 		var index:=int(m.get("wave",m.index))
 		var elem:=shot_element(id,index)
+		if m.get("shape","")=="orbit":
+			InkFX.Trio.orbit(canvas,m,from,to,sim.clock,compact)
+			continue
 		if m.has("evolution"):
 			var variant_elem:String=Evolution._evo_vfx(m.evolution)[1]
 			if variant_elem!="steel":elem=variant_elem
@@ -448,6 +464,8 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			from=canvas.point(m.turn)
 			elapsed-=34
 			duration-=34
+		elif m.has("mastery"):
+			if elapsed<0:continue
 		elif m.index>0:
 			var spacing:=14
 			match id:
@@ -460,6 +478,9 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			duration-=m.index*spacing
 			if elapsed<0:continue
 		var t:=clampf(float(elapsed)/duration,0,1)
+		if id in InkFX.IDS and not m.has("evolution"):
+			InkFX.flight(canvas,InkFX.signature(m,sim.effects.get(row[2],{})),from,to,t,compact,opts.get("flash_on",true),opts.get("debris_on",true))
+			continue
 		var family:=family_of(id)
 		var lift:float=-64.0
 		match family:

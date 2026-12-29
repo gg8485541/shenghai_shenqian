@@ -137,7 +137,7 @@ func _run():
 	]
 	var s1 := _build_stage(
 		"《圣骸深潜》2D 分段素体异化、手绘基因小件与接缝桥接实机对照",
-		"淘汰代码画圆与粗暴缩放 · 100% 保留原有暗黑厚涂描边画风与 72 器官兼容（Godot 4.4 gl_compatibility 实机渲染）",
+		"淘汰代码画圆与粗暴缩放 · 100% 保留原有暗黑厚涂描边画风与 72 器官兼容（Godot 4.8 gl_compatibility 实机渲染）",
 		frames_cfgs
 	)
 	root.add_child(s1)

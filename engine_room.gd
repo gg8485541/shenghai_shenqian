@@ -9,9 +9,21 @@ const HERO=Vector2(295,659)
 var diver=preload("res://diver.gd").new()
 const AberrationDraw=preload("res://aberration_draw.gd")
 const AberrationRig=preload("res://aberration_rig.gd")
+const BodyRig=preload("res://body_rig.gd")
+const BodyInstall=preload("res://body_install.gd")
+const STRIDE_MODEL_UNITS:=78.0/0.56
 const VfxDraw=preload("res://vfx_draw.gd")
 const UiChrome=preload("res://ui_chrome.gd")
 var combat_rig:Node2D=null
+var body_rig=null
+var body_install=BodyInstall.new()
+var _last_body_parts:Array=[]
+var hero_move_x:float=0.0
+var hero_entry_x:float=0.0
+var hero_walk:float=0.0
+var hero_walk_phase:float=0.0
+var _hero_prev_anchor_x:float=HERO.x
+var _hero_has_prev_x:bool=false
 const ORDER=[5,0,4,2,1,3]
 const TYPES=["主臂","副臂","躯干","头部","背部","下肢"]
 const HELP=[
@@ -224,7 +236,41 @@ func reset():
 	replay_pos=0
 	ended=-1
 	paused=false
+	hero_move_x=0.0
+	hero_entry_x=0.0
+	hero_walk=0.0
+	hero_walk_phase=0.0
+	_hero_prev_anchor_x=HERO.x
+	_hero_has_prev_x=false
+	_sync_install_on_part_change()
 	queue_redraw()
+
+func _body_rig_active(skel:String,seeds:Dictionary)->bool:
+	if body_rig==null:
+		body_rig=BodyRig.new()
+		body_rig.load_body()
+	return body_rig.is_ready() and skel=="humanoid" and str(seeds.get("frame","")) not in ["seed_fetal_coil","seed_chitin_limb"]
+
+func _sync_install_on_part_change(force_replay:bool=false):
+	if parts.size()<6:
+		return
+	if _last_body_parts.size()<6 and not force_replay:
+		_last_body_parts=parts.duplicate()
+		for slot in 6:
+			body_install.start(slot,int(parts[slot]),false,0.0,true)
+		return
+	var delay:=0.0
+	for slot in [2,4,5,1,0,3]:
+		var cur_id:=int(parts[slot])
+		var prev_id:=int(_last_body_parts[slot]) if slot<_last_body_parts.size() else -1
+		if force_replay or cur_id!=prev_id:
+			var play:=cur_id>=0
+			body_install.start(slot,cur_id,play,delay,true)
+			if play:delay+=0.095
+	_last_body_parts=parts.duplicate()
+
+func play_body_install():
+	_sync_install_on_part_change(true)
 
 func preset(n):
 	lab_applied=false
@@ -467,6 +513,7 @@ func receive_vfx(archetype:String, element:String, src:int, dst:int, tier:int, m
 		dst_positions.append(point(v_i))
 		follow.append(v_i)
 	var dur:float=0.50 if tier>=8 else (0.38 if tier==5 else (0.24 if archetype=="impact" else 0.36))
+	if meta.has("ink"):dur=0.62 if meta.ink.accent else (0.43 if meta.ink.rank>=10 else 0.28)
 	for idx in dst_positions.size():
 		var dp:Vector2=dst_positions[idx]
 		var is_secondary:bool=(archetype=="impact" or meta.has("weapon") or meta.has("evo"))
@@ -477,6 +524,18 @@ func receive_vfx(archetype:String, element:String, src:int, dst:int, tier:int, m
 				if ex.style!=archetype or ex.elem!=element or int(ex.tier)!=tier:continue
 				if ex.meta.get("motion","")!=meta.get("motion",""):continue
 				if time-float(ex.t0)>=win or ex.dst_pos.distance_to(dp)>=28.0:continue
+				if ex.meta.has("ink") or meta.has("ink"):
+					if not (ex.meta.has("ink") and meta.has("ink")) or ex.meta.ink.id!=meta.ink.id:continue
+					# Retain the leading edge of a burst. A stronger finisher may replace it.
+					if ex.meta.ink.get("surface","")!=meta.ink.get("surface",""):
+						ex.meta.ink.surface=meta.ink.get("surface","")
+					if meta.ink.accent and not ex.meta.ink.accent:
+						ex.meta=meta
+						ex.dur=dur
+						ex.src_pos=src_pos
+						ex.t0=time
+					merged=true
+					break
 				ex.t0=time
 				merged=true
 				break
@@ -510,6 +569,29 @@ func _process(delta):
 	if not paused and not dev_panel:
 		var dt=minf(delta,.066)*(.46 if playback!=null else (.36 if slow else 1.0))
 		time+=dt
+		body_install.advance(dt)
+		if ended<0:
+			var move_dir:=0.0
+			if Input.is_key_pressed(KEY_RIGHT):move_dir+=1.0
+			if Input.is_key_pressed(KEY_LEFT):move_dir-=1.0
+			if move_dir!=0.0:
+				hero_move_x=clampf(hero_move_x+move_dir*155.0*dt,-110.0,160.0)
+			if hero_entry_x<0.0:
+				hero_entry_x=move_toward(hero_entry_x,0.0,165.0*dt)
+		var w_run:float=sin(PI*smoothstep(0.0,0.54,ago("use9")))
+		var w_rush:float=sin(PI*smoothstep(0.0,0.41,ago("use1")))
+		var w_stomp:float=sin(PI*clampf(ago("use8")/.39,0,1))
+		var anchor_x:float=(_hero_anchor(w_run,w_rush,w_stomp)-camera).x
+		var dx:float=(anchor_x-_hero_prev_anchor_x) if _hero_has_prev_x else 0.0
+		_hero_prev_anchor_x=anchor_x
+		_hero_has_prev_x=true
+		var grounded:bool=maxf(w_run,w_stomp)<0.15
+		var h_zoom:float=0.70 if current_skeleton()=="crawler" else 0.61
+		var vx:float=dx/maxf(dt,0.0001)
+		if grounded and absf(dx)>0.01:
+			hero_walk_phase=fposmod(hero_walk_phase+(dx/(STRIDE_MODEL_UNITS*h_zoom))*TAU,TAU)
+		var target_walk:=clampf(absf(vx)/115.0,0.0,1.0) if grounded else 0.0
+		hero_walk=move_toward(hero_walk,target_walk,dt*8.0)
 		shake=maxf(0,shake-85*dt)
 		for n in range(beats.size()-1,-1,-1):
 			var b=beats[n]
@@ -758,8 +840,13 @@ func cord(a,b,height,tint,width,energy):
 # 大面积冲击波和爆炸先画，保留敌我轮廓和前景的命中反馈。
 func _hero_anchor(run:float,rush:float,stomp:float)->Vector2:
 	var brace:=1.0-smoothstep(0.36,0.64,ago("use3"))
-	var advance:=maxf(218.0*rush,114.0*run)*(1.0-0.66*brace)
-	return HERO+camera+Vector2(advance,-maxf((92.0-40.0*brace)*run,42.0*stomp))
+	var step_in:=0.0
+	if parts.size()>0 and parts[0] in [-1,10,11,14,15,17,39]:
+		var a0:float=ago("slot0")
+		if a0>=0.0 and a0<0.48:
+			step_in=22.0*sin(PI*clampf(a0/0.48,0.0,1.0))
+	var advance:=maxf(maxf(218.0*rush,114.0*run),step_in)*(1.0-0.66*brace)
+	return HERO+camera+Vector2(advance+hero_move_x+hero_entry_x,-maxf((92.0-40.0*brace)*run,42.0*stomp))
 
 func _suture_motion(front:bool):
 	var age:float=ago("suture")
@@ -772,8 +859,11 @@ func _suture_motion(front:bool):
 	VfxDraw.motion.heal(self,feet,age*1.6,power*(.86 if detail else .43),front,.61,detail)
 
 func draw_ground_fx():
+	hero_feet=_hero_anchor(sin(PI*smoothstep(0.0,0.54,ago("use9"))),sin(PI*smoothstep(0.0,0.41,ago("use1"))),sin(PI*clampf(ago("use8")/.39,0,1)))
 	_suture_motion(false)
-	VfxDraw.draw_battlefield_zones(self,d,HERO+camera,diver.joints,time,"ground",_vfx_opts())
+	if d.get("mastery")!=null:
+		preload("res://trio_ink.gd").behind(self,d,hero_feet,warning_priority or frame_skills.size()>=5)
+	VfxDraw.draw_battlefield_zones(self,d,hero_feet,diver.joints,time,"ground",_vfx_opts())
 	VfxDraw.draw_skill_fx(self,frame_skills,time,_vfx_opts(),"ground")
 	var show_debris = debris_on and not warning_priority and frame_skills.size()<5
 	var strength = 0.56 if warning_priority else (0.76 if frame_skills.size()>=4 else 1.0)
@@ -897,6 +987,7 @@ func draw_body():
 	var live_press:=clampf(d.pressure*.01,0.0,1.0)
 	var pose={
 		"combat":true, "arm_detached":main_arm_detached(), "stride":maxf(run,rush), "stomp":stomp, "hurt":flash("wound",.36),
+		"walk":hero_walk, "walk_phase":hero_walk_phase,
 		"heat":1.0 if d.clock<d.until else live_press,
 		"pressure":live_press,
 		"skeleton":current_skeleton(),
@@ -909,13 +1000,28 @@ func draw_body():
 		"slot0_age":ago("slot0"), "slot1_age":ago("slot1"), "slot2_age":ago("slot2"), "slot4_age":ago("slot4"),
 		"gene_seeds":d.gene_seeds, "pustules":d.pustules
 	}
+	if _body_rig_active(pose.skeleton,pose.gene_seeds):
+		body_rig.coat=true
+		body_rig.graft_ids=parts.duplicate()
+		body_rig.spec=2
+		body_rig.graft.install=body_install if body_install.running else null
+		pose["hunter"]=body_rig
+		pose["human_legs"]=parts[5]<0
+		pose["human_head"]=parts[3] not in [52,53,55,56,57]
+		pose["hunter_knife"]=not pose.arm_detached and parts[0]<0
+		pose["grip_preview"]=null
+		if body_install.running:
+			pose["install"]=body_install
+			pose["install_in_draw"]=true
 	if d.clock<d.until:glow(hero-Vector2(0,139),276,Color(accent,.7))
 	var target=point(d.victim())
 	var hero_zoom:float=0.70 if pose.skeleton=="crawler" else 0.61
 	if DisplayServer.get_name()!="headless":
 		var rig:=_ensure_combat_rig()
 		rig.configure(parts,hero_zoom,time,target-hero,pose,d.effects,AberrationDraw.shader_params_for_tier(ab_tier))
-		draw_texture(rig.get_processed_texture(),hero-rig.feet_offset)
+		var hurt_f:float=float(pose.hurt)*(1.0 if flash_on else 0.45)
+		var hurt_tint:=Color(1.0+hurt_f*0.55,1.0-hurt_f*0.34,1.0-hurt_f*0.38,1.0) if hurt_f>0.01 else Color.WHITE
+		draw_texture(rig.get_processed_texture(),hero-rig.feet_offset,hurt_tint)
 		rig.sync_joints_to(diver,hero)
 	else:
 		diver.draw(self,parts,hero,hero_zoom,time,target,pose,d.effects)
@@ -945,6 +1051,7 @@ func draw_body():
 	elif not pose.arm_detached and parts[0]<0 and claw_hit>0:
 		VfxDraw.draw_slash(self,point(last_target)+Vector2(-52,8),claw_hit,"steel",230.0,0.05)
 	var flight_opts:=_vfx_opts()
+	flight_opts.hero_mid=hero_feet-Vector2(0,145)
 	flight_opts["crowded"]=flight_opts.crowded or warning_priority or d.flights.size()>=6
 	Circuit.ArmWeapons.draw_combat(self,d,diver.joints,flight_opts)
 	VfxDraw.draw_organ_flights(self,d,diver.joints,time,flight_opts)
@@ -1012,7 +1119,7 @@ func slot_state(j):
 	if not d.slot_active(j):return "空槽"
 	if d.locked_slots.get(j,false):return "已封锁"
 	if d.due[j]>=0:return "等待共振"
-	if flash("slot"+str(j),.44)>.22:return ["释放","重置","追击"][events["type"+str(j)]]
+	if flash("slot"+str(j),.44)>.22:return ["释放","重置","追击"][int(events.get("type"+str(j),0))]
 	return "%.2f s"%(d.cd[j]*.01) if d.cd[j]>0 else "就绪"
 
 func slot_detail(j):

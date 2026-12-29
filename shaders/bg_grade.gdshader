@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode blend_mix;
 
-// 统一场景背景调色与前景分离着色器（Godot 4.4 gl_compatibility）
+// 统一场景背景调色与前景分离着色器（Godot 4.8 gl_compatibility）
 uniform float exposure : hint_range(0.3, 2.0) = 1.0;
 uniform float shadow_lift : hint_range(0.0, 0.5) = 0.12;
 uniform float contrast : hint_range(0.5, 1.5) = 1.0;

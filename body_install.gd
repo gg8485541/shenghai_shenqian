@@ -2,6 +2,7 @@ extends RefCounted
 # F9 only. Slot clocks use simulation seconds. Negative progress is the
 # stagger before a preset reaches this slot. 1 means the exact static pose.
 const Fx=preload("res://part_vfx.gd")
+const Graft=preload("res://body_graft.gd")
 const DURATION=1.05
 const APPROACH=[Vector2(29,-12),Vector2(-31,22),Vector2(28,-12),
 	Vector2(0,-10),Vector2(-32,-18),Vector2.ZERO]
@@ -9,8 +10,8 @@ var progress:=[1.,1.,1.,1.,1.,1.]
 var metal:=[false,false,false,false,false,false]
 var running:=false
 
-func start(slot:int,id:int,play:bool,delay:float):
-	metal[slot]=(id==2 if slot==0 else id in [2,4,7,8,33])
+func start(slot:int,id:int,play:bool,delay:float,combat_mode:bool=false):
+	metal[slot]=Graft.is_metal_organ(slot,id,combat_mode)
 	progress[slot]=-delay/DURATION if play else 1.
 	running=progress.min()<1.
 
@@ -49,12 +50,20 @@ func effects(c,r,rig):
 		var t:float=progress[slot]
 		if t<=0. or t>=1.:continue
 		var pos:Vector2=xf.affine_inverse()*r.joints[slot]
-		if slot<=1:
-			var elbow:Vector2=rig.last.elbow if slot==0 else rig.near_chain[1]
-			if rig.coat:shreds(c,xf,elbow,t,rig.textures[4])
-			pos=elbow.lerp(pos,.22) if slot==1 else rig.last.wrist
-		elif slot==5:pos=rig.torso_bind[0]+Vector2(-20,-6)
-		elif slot==3:pos=rig.torso_bind[1]+Vector2(-15,0)
+		if slot==0:
+			if rig.last.has("elbow") and rig.last.has("wrist"):
+				var elbow:Vector2=rig.last.elbow
+				if rig.coat and rig.textures.has(4):shreds(c,xf,elbow,t,rig.textures[4])
+				pos=rig.last.wrist
+		elif slot==1:
+			if rig.near_chain.size()>=2:
+				var elbow:Vector2=rig.near_chain[1]
+				if rig.coat and rig.textures.has(4):shreds(c,xf,elbow,t,rig.textures[4])
+				pos=elbow.lerp(pos,.22)
+		elif slot==5:
+			if rig.torso_bind.size()>=1:pos=rig.torso_bind[0]+Vector2(-20,-6)
+		elif slot==3:
+			if rig.torso_bind.size()>=2:pos=rig.torso_bind[1]+Vector2(-15,0)
 		elif slot==2:pos+=Vector2(-30,12)
 		elif slot==4:pos+=Vector2(-16,-13)
 		if metal[slot]:

@@ -3,11 +3,19 @@ extends RefCounted
 const DIR := "res://art/rig/hunter_stage1/"
 const S := 0.204
 const PELVIS := Vector2(775,1210)
+static var _hunter_cache := {}
 var points := {}
 var textures := {}
 var offsets := {}
 
 func _init():
+	if not _hunter_cache.is_empty():
+		points = _hunter_cache.points
+		textures = _hunter_cache.textures.duplicate()
+		offsets = _hunter_cache.offsets.duplicate()
+		return
+	if not FileAccess.file_exists(DIR+"anchors.json"):
+		return
 	var info:Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR+"anchors.json"))
 	for k in info.points:
 		var p:Array = info.points[k]
@@ -15,7 +23,7 @@ func _init():
 	var names:Array = info.unarmed_back_to_front + info.armed_replace.far_hand
 	for key in names:
 		var img := Image.new()
-		if img.load_png_from_buffer(FileAccess.get_file_as_bytes(DIR+key+".png")) != OK:
+		if not FileAccess.file_exists(DIR+key+".png") or img.load_png_from_buffer(FileAccess.get_file_as_bytes(DIR+key+".png")) != OK:
 			push_error("Missing hunter layer "+key)
 			textures.clear()
 			return
@@ -25,6 +33,7 @@ func _init():
 		img.fix_alpha_edges()
 		img.generate_mipmaps()
 		textures[key] = ImageTexture.create_from_image(img)
+	_hunter_cache = {"points": points, "textures": textures.duplicate(), "offsets": offsets.duplicate()}
 
 func local(key:String,bulk:float,length_scale:float)->Vector2:
 	return (points[key]-PELVIS)*S*Vector2(bulk,length_scale)

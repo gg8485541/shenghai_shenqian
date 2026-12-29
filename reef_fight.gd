@@ -757,6 +757,8 @@ func _auto_lock_hunt_uid(hunt_uid:String):
 			return
 
 func enter(run):
+	mastery=ArmWeapons.Mastery.new()
+	flights.clear()
 	if review!=null:review=BattleReport.new()
 	reversed_at=-1
 	reverse_from_boss=false
@@ -1021,6 +1023,12 @@ func _open_carrier():
 
 func _advance_wave()->bool:
 	if pending_waves.is_empty():return false
+	# Enemy slots are reused. Keep player resources and live protection only.
+	mastery.pending.clear()
+	mastery.timed=mastery.timed.filter(func(a):return a.snapshot.weapon=="aegis")
+	for idx in range(flights.size()-1,-1,-1):
+		var shot=flights[idx]
+		if shot.size()>4 and shot[4] is Dictionary and shot[4].has("mastery"):flights.remove_at(idx)
 	# 钉在旧目标身上的圣钉不跟随敌方数组下标进入下一波。
 	nail_target=-1
 	nail_end=0
@@ -1807,12 +1815,12 @@ func _interrupt_branch(i:int)->bool:
 	_interrupt_enemy(i)
 	return int(targets[i].windup)==0
 
-func hit(i,damage,src,ctx=null,force=0,bypass:bool=false):
+func hit(i,damage,src,ctx=null,force=0,bypass:bool=false,shield_pierce:float=0.0):
 	if not active(i):return
 	var foe=targets[i]
 	var before=foe.shell
 	var stage_before=int(foe.get("shell_stage",1))
-	if i==victim() and src>=0:force+=ceili(damage*.23)
+	if mastery.resolving.is_empty() and i==victim() and src>=0:force+=ceili(damage*.23)
 	# 首领左盾/胸甲未破减伤与拆后易伤
 	if room=="H" and i==0:
 		if boss_variant=="iron_lung" and clock<butcher_overheat_end:
@@ -1846,7 +1854,7 @@ func hit(i,damage,src,ctx=null,force=0,bypass:bool=false):
 	if thorns_t>0 and foe.shell>0 and src>=0 and clock>=int(foe.get("thorns_cd",0)):
 		foe["thorns_cd"]=clock+50
 		_named_damage(species_name(creatures[i])+" · 棘壳反震",float(ENEMY_TRAITS["tr_thorns_shell"][1][thorns_t-1]),false,1.0,false)
-	super.hit(i,damage,src,ctx,force,bypass)
+	super.hit(i,damage,src,ctx,force,bypass,shield_pierce)
 	var sync_limbs:Array=foe.get("limbs",[])
 	if not (room=="H" and i==0) and sync_limbs.size()>1:
 		var ali:=_active_limb_index(foe)
