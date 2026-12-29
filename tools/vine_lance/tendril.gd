@@ -74,7 +74,7 @@ func knife(r,ap:Dictionary):
 	var count:=80
 	var swell:=smoothstep(.0,.52,launch)
 	var strength:=.45*tension+swell
-	var phase:=clock_s*7.0
+	var phase:float=r.t*5.+launch*2.
 	var wave:=sin(launch*PI)
 	for i in count+1:
 		var u:=float(i)/count

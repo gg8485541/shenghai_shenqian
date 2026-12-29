@@ -3,7 +3,7 @@ extends SceneTree
 func _init():
 	var pack=PCKPacker.new()
 	var paths=["ascension_vfx.gd","arm_weapons.gd","weapon_mastery.gd","weapon_ink.gd","trio_ink.gd","weapon_art.gd","weapon_evolution.gd","organ_registry.gd","ward_layers.gd","bench_compare.gd","enemy_draw.gd","enemy_fall.gd","reef.tscn","reef.gd","combat_moments.gd","battle_report.gd","reef_fight.gd","reef_run.gd","organ_gen.gd","organ_draw.gd","ribbon_draw.gd","aberration_draw.gd","aberration_rig.gd","vfx_draw.gd","part_vfx.gd","combat_brush.gd","art/vfx/paint_fragments.png","shaders/ward_edge.gdshader","ui_chrome.gd","loot_ui.gd","shaders/aberration.gdshader","shaders/bg_grade.gdshader","art/vfx/combat_vfx.png","art/vfx/part_ambient_vfx.png","art/vfx/boss_elite_vfx.png","art/vfx/element_zone_vfx.png","art/rig/animated_claws.png","art/rig/animated_parts_b2.png","art/ui/brass_frames.png","art/ui/bag_vault_icons.png","engine_room.tscn","circuit.gd","engine_room.gd","arena.tscn","arena.gd","vault.gd","ink.gd","anatomy.gd","duel.gd","sound.gd","audio_manager.gd","lab.tscn","lab.gd","lab_data.gd"]
-	paths.append("combat_motion.gd")
+	paths.append_array(["combat_motion.gd","arm_fusion.gd"])
 	paths.append_array(["weapon_finish.gd","art/vfx/weapon_paint.png","art/vfx/relic_v4.png"])
 	for sheet in preload("res://weapon_art.gd").SHEETS:
 		paths.append("art/weapons/"+sheet+".png")

@@ -1,4 +1,6 @@
 extends "res://arena.gd"
+const ArmFusion=preload("res://arm_fusion.gd")
+var arm_frames:Dictionary={}
 const Circuit=preload("res://circuit.gd")
 const BenchCompare=preload("res://bench_compare.gd")
 const EMBER=Color("ff9742")
@@ -343,6 +345,8 @@ func receive(kind,src,dst,value,label):
 		events["weapon_counter"+str(src)]=value>0
 		if value==0 and src>=0 and src<d.weapon_ready.size():
 			events["weapon_dur"+str(src)]=maxi(1,int(d.weapon_ready[src])-d.clock)
+	if kind=="passive" and src in [0,4] and d.ids[src]==39:
+		events["slot"+str(src)]=time
 	if kind=="cast":
 		events["slot"+str(src)]=time
 		events["type"+str(src)]=dst
@@ -355,8 +359,9 @@ func receive(kind,src,dst,value,label):
 				delay=maxf(delay,.025)
 				sound.play("claw",-9,1.15,-0.35,1)
 			return
-		events["use"+str(id)]=time
-		if id in [0,1]:
+		# A second main arm on the spine must not trigger the front arm's dash.
+		if src!=4 or Circuit.Registry.slot_of(id)!=0:events["use"+str(id)]=time
+		if src==0 and id in [0,1]:
 			last_target=d.victim()
 			shake=maxf(shake,6)
 			delay=maxf(delay,.036)
@@ -1016,6 +1021,8 @@ func draw_body():
 	if d.clock<d.until:glow(hero-Vector2(0,139),276,Color(accent,.7))
 	var target=point(d.victim())
 	var hero_zoom:float=0.70 if pose.skeleton=="crawler" else 0.61
+	arm_frames=ArmFusion.prepare(self,pose,Circuit.ArmWeapons)
+	thrust=pose.thrust
 	if DisplayServer.get_name()!="headless":
 		var rig:=_ensure_combat_rig()
 		rig.configure(parts,hero_zoom,time,target-hero,pose,d.effects,AberrationDraw.shader_params_for_tier(ab_tier))
@@ -1038,7 +1045,7 @@ func draw_body():
 	var clear_strength := 0.63 if warning_priority else 1.0
 	if not pose.arm_detached and parts[0]==0 and thrust>0:
 		var t_pt=point(last_target)
-		VfxDraw.draw_pierce_cone(self,organ+Vector2(36,0),(t_pt-organ).angle(),thrust,clampf(organ.distance_to(t_pt)*0.68,260.0,460.0),Color("ffd8a0"),clear_strength)
+		VfxDraw.draw_pierce_cone(self,organ+Vector2(36,0),(t_pt-organ).angle(),thrust,clampf(organ.distance_to(t_pt)*0.68,260.0,460.0),Color("ffd8a0"),clear_strength*(.26 if arm_frames.has(0) else 1.))
 	elif not pose.arm_detached and parts[0]==1:
 		var power=maxf(slash,flash("moon",.48))
 		if power>0:
@@ -1051,6 +1058,11 @@ func draw_body():
 	elif not pose.arm_detached and parts[0]<0 and claw_hit>0:
 		VfxDraw.draw_slash(self,point(last_target)+Vector2(-52,8),claw_hit,"steel",230.0,0.05)
 	var flight_opts:=_vfx_opts()
+	flight_opts.arm_frames=arm_frames
+	flight_opts.zoom=hero_zoom
+	flight_opts.chuck_angle=pose.get("chuck_angle",-.16)
+	flight_opts.extension=pose.extension
+	flight_opts.detached=pose.arm_detached
 	flight_opts.hero_mid=hero_feet-Vector2(0,145)
 	flight_opts["crowded"]=flight_opts.crowded or warning_priority or d.flights.size()>=6
 	Circuit.ArmWeapons.draw_combat(self,d,diver.joints,flight_opts)

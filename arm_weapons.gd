@@ -1,5 +1,6 @@
 extends RefCounted
 const Ascension:=preload("res://ascension_vfx.gd")
+const Fusion=preload("res://arm_fusion.gd")
 const Art:=preload("res://weapon_art.gd")
 const Evolution:=preload("res://weapon_evolution.gd")
 const InkFX=preload("res://weapon_ink.gd")
@@ -340,6 +341,7 @@ static func draw_icon(canvas,id:String,p:Vector2,scale:float,angle:float):
 	Art.sprite(canvas,id,p,angle,54*scale)
 
 static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
+	var mounts:Dictionary=opts.get("arm_frames",{})
 	var compact:=bool(opts.get("crowded",false))
 	var mild:=bool(opts.get("mild_gore",false)) or int(opts.get("blood_level",2))<=0
 	for slot in [0,1,4]:
@@ -349,7 +351,11 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		var origin:Vector2=joints[slot]
 		var elapsed:int=sim.clock-int(canvas.events.get("weapon_start"+str(slot),-1000))
 		var thrown:=id=="disc" and elapsed>=0 and elapsed<82
-		if not thrown:
+		if slot==0 and opts.get("detached",false):continue
+		if mounts.has(slot):
+			Fusion.draw_mount(canvas,mounts[slot],origin,opts)
+			origin=mounts[slot].mount
+		elif not thrown:
 			var fam:=family_of(id)
 			var clock_sec:float=float(sim.clock)*0.01
 			var phase:float=clock_sec*3.1+float(slot)*1.45
@@ -430,6 +436,9 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			draw_icon(canvas,id,end.lerp(origin,(elapsed-62)/20.0),1.2,elapsed*0.35)
 	if sim.get("mastery")!=null and not sim.mastery.timed.is_empty():
 		InkFX.Trio.active(canvas,sim,opts.get("hero_mid",Vector2(295,514)),compact)
+	# Keep each shot at its own launch point once it leaves a moving arm.
+	var old_ports:Dictionary=canvas.events.get("flight_ports",{})
+	var live_ports:Dictionary={}
 	for row in sim.flights:
 		if row.size()<5 or not (row[4] is Dictionary) or not row[4].has("weapon"):continue
 		var m:Dictionary=row[4]
@@ -477,6 +486,11 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			elapsed-=m.index*spacing
 			duration-=m.index*spacing
 			if elapsed<0:continue
+		if opts.has("arm_frames") and not m.has("turn") and int(m.get("origin",-1))<0 and not m.get("orbit",false):
+			var key:=[row[2],id,m.start,m.index,index,row[0]]
+			var current:Vector2=mounts.get(row[2],{}).get("port",from)
+			from=old_ports.get(key,current)
+			live_ports[key]=from
 		var t:=clampf(float(elapsed)/duration,0,1)
 		if id in InkFX.IDS and not m.has("evolution"):
 			InkFX.flight(canvas,InkFX.signature(m,sim.effects.get(row[2],{})),from,to,t,compact,opts.get("flash_on",true),opts.get("debris_on",true))
@@ -501,3 +515,4 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			Ascension.draw_trail(canvas,motion,p,angle,tint,t,index)
 		if id=="disc":angle=sim.clock*0.35
 		Art.draw_projectile(canvas,id,family,index,p,angle,elem,compact,mild)
+	if opts.has("arm_frames"):canvas.events.flight_ports=live_ports

@@ -3,7 +3,8 @@ extends "res://ink.gd"
 const LOOP:=2.4
 const HIT:=.74
 const STOP:=.065
-const EXIT:=.792
+const EXIT:=.765
+const EXIT_POINT:=Vector2(1266.,352.)
 const EMPTY=[-1,-1,-1,-1,-1,-1]
 const CUES=[
 	[.40,"wound",-12.,.75,-.55],[.63,"claw",-7.,.84,-.26],
@@ -64,13 +65,12 @@ func _ready():
 func _unhandled_input(e):
 	if capture:return
 	if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
-		elapsed=.24
-		paused=false
+		replay()
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_ESCAPE:get_tree().quit()
 			KEY_SPACE:paused=not paused
-			KEY_ENTER,KEY_R:elapsed=.24;paused=false
+			KEY_ENTER,KEY_R:replay()
 			KEY_S:slow=not slow
 			KEY_M:sfx.muted=not sfx.muted
 			KEY_F:camera_fx=not camera_fx
@@ -80,6 +80,11 @@ func _unhandled_input(e):
 	if paused or sfx.muted:sfx.stop_all()
 	queue_redraw()
 	hud.queue_redraw()
+
+func replay():
+	sfx.stop_all()
+	elapsed=.24
+	paused=false
 
 func _process(dt):
 	if paused:return
@@ -93,7 +98,8 @@ func _process(dt):
 		elapsed=fposmod(elapsed+minf(dt,.05)/(3. if slow else 1.),duration)
 	for cue in cues:
 		if old<cue[0]+lead and elapsed>=cue[0]+lead:
-			sfx.play(cue[1],cue[2]-(4. if slow else 0.),cue[3]*(.76 if slow else 1.),cue[4],1)
+			# The timeline already emits each cue once, even when offline rendering runs faster than real time.
+			sfx.play(cue[1],cue[2]-(4. if slow else 0.),cue[3]*(.76 if slow else 1.),cue[4],2)
 	queue_redraw()
 	hud.queue_redraw()
 
@@ -106,6 +112,22 @@ func draw_hud():
 	hud.draw_string(font,Vector2(1310,37),rate,HORIZONTAL_ALIGNMENT_RIGHT,238,20,Color("9cdacb"))
 	if not capture:
 		hud.draw_string(font,Vector2(0,878),"单击重放        空格暂停        ←  →  逐帧        S  慢放        F  震屏        M  静音        Esc  退出",HORIZONTAL_ALIGNMENT_CENTER,1600,18,Color("a5b6b3"))
+
+# Keep breathing periodic across the loop without rewinding the attack or motor.
+func idle_time(t:float)->float:
+	return .48+.49*sin(TAU*(t+lead)/(duration-STOP))
+
+func backdrop(t:float,ext:float,feet_x:float):
+	for tex in layers:
+		draw_texture_rect(tex,Rect2(0,0,1600,900),false,Color(.72,.92,.99))
+	rect(0,0,1600,900,Color(.006,.056,.089,.33+ext*.33))
+	glow(Vector2(700,360),720,Color(.15,.68,.76,.115),.57)
+	var cycle:=TAU*(t+lead)/(duration-STOP)
+	for j in 64:
+		var q:=Vector2(fposmod(j*213.97+22.*sin(cycle+j),1600.),fposmod(820.-j*86.47-21.*sin(cycle-.3*j),850.))
+		disk(q,.7+fmod(j*1.57,1.6),Color(.68,.9,.88,.18+.14*cos(cycle+j)))
+	glow(Vector2(feet_x+28.,733),234,Color(0,.01,.02,.93),.125)
+	glow(Vector2(1100,739),250,Color(0,.01,.02,.9),.12)
 
 func _draw():
 	var t:=action_time()
@@ -121,15 +143,7 @@ func _draw():
 	if not camera_fx:shake=Vector2.ZERO
 	scale=Vector2.ONE*zoom
 	position=Vector2(800,450)*(1.-zoom)+shake+Vector2(34.*wind-23.*ext,0)
-	for tex in layers:
-		draw_texture_rect(tex,Rect2(0,0,1600,900),false,Color(.72,.92,.99))
-	rect(0,0,1600,900,Color(.006,.056,.089,.33+ext*.33))
-	glow(Vector2(700,360),720,Color(.15,.68,.76,.115),.57)
-	for j in 64:
-		var q:=Vector2(fposmod(j*213.97+27.*t,1600.),fposmod(820.-j*86.47-38.*t,850.))
-		disk(q,.7+fmod(j*1.57,1.6),Color(.68,.9,.88,.18+.14*cos(t*3.+j)))
-	glow(Vector2(264,733),234,Color(0,.01,.02,.93),.125)
-	glow(Vector2(1100,739),250,Color(0,.01,.02,.9),.12)
+	backdrop(t,ext,236.)
 	var surge:=smoothstep(.64,.735,t)*(1.-smoothstep(.79,1.03,t))
 	if surge>.01:
 		for j in 38:
@@ -148,7 +162,7 @@ func _draw():
 	hunter.beat=lerpf(-.25,1.35,smoothstep(.57,.99,t)) if t<1.07 else lerpf(1.35,-.25,smoothstep(1.07,1.41,t))
 	var pose={"hunter":hunter,"human_head":true,"human_legs":true,"hunter_knife":true,
 		"grip_preview":null,"combat":true,"slot0_age":age,"depth_25d":true}
-	hero.draw(self,EMPTY,Vector2(236,736),1.31,t,Vector2(1120,400),pose,{})
+	hero.draw(self,EMPTY,Vector2(236,736),1.31,idle_time(t),Vector2(1120,400),pose,{})
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	guard.position=Vector2(1103.+20.*recoil-13.*pull,742.-29.*recoil-15.*sin(PI*recoil))
 	guard.rotation=.225*recoil-.05*pull
@@ -162,12 +176,12 @@ func action_time()->float:
 func draw_guard():
 	var t:=action_time()
 	var force:=1.-smoothstep(HIT,HIT+.19,t) if t>=HIT else 0.
-	enemy.draw_sentinel(guard,{"shell":10},Vector2(0,-290),1.51,t,force,0.)
+	enemy.draw_sentinel(guard,{"shell":10},Vector2(0,-290),1.51,idle_time(t),force,0.)
 
 func draw_impact():
 	var t:=action_time()
 	if t>=HIT:burst(Vector2(1010,410),t-HIT,false)
-	if t>=EXIT:burst(Vector2(1331,408),t-EXIT,true)
+	if t>=EXIT:burst(EXIT_POINT,t-EXIT,true)
 	# Vapor and metal chips follow the direction of extraction.
 	if t>1.13 and t<1.48:
 		var a:=t-1.13
@@ -181,7 +195,7 @@ func draw_impact():
 		var age:=t-EXIT
 		for i in 13:
 			var k:=fposmod(6.48*i+.16,1.)
-			var pos:=Vector2(1312.,411.)+Vector2(198.+442.*k,784.*sin(i*46.2))*age+Vector2(0.,980.*age*age)
+			var pos:=EXIT_POINT+Vector2(198.+442.*k,784.*sin(i*46.2))*age+Vector2(0.,980.*age*age)
 			var d:=Vector2.from_angle(i*21.+age*(15.+k*12.))*(7.+13.*k)*(1.-smoothstep(.21,.67,age))
 			if d.length()<1.:continue
 			var v:=d.orthogonal()*.49

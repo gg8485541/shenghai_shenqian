@@ -1259,10 +1259,14 @@ func weapon(id,shoulder,fx,arm_pose:Dictionary={}):
 		at()
 	if id==0:
 		var eff_reach:=maxf(reach,c0.y*0.72)
+		if state.has("chuck_angle"):
+			angle=state.chuck_angle
+			eff_reach=reach
 		var lb:float=_live_boost()
 		var rev_info:=PartVfx.rev_pulse(float(t),clampf(2.8/sqrt(lb),1.6,2.9),0.3)
 		var eff_rev:=clampf(maxf(0.20*lb,maxf(float(rev_info.rev),maxf(eff_reach,c0.y))),0.0,1.0)
 		var ext:float=eff_reach*float(state.get("extension",0.0))-26.0*c0.x
+		if state.has("chuck_angle"):ext=eff_reach*float(state.extension)
 		var base:=hand+Vector2.from_angle(angle)*maxf(8.0,ext)
 		if eff_reach>0.001 or ext>8.5:_v3_telescopic_shaft(hand,base,24.0+eff_reach*14.0)
 		var size:=(.33 if state.get("combat",false) else .305)+eff_reach*.54

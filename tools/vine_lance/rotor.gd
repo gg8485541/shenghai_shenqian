@@ -51,7 +51,7 @@ func knife_pose(ap:Dictionary,swing:float,seconds:float,raised:bool):
 	phase=spin_angle(t)
 	rpm_ratio=power(t)
 	ram=stroke(t)
-	var rest:float=-.09+.032*sin(3.*t)
+	var rest:float=-.09+.032*sin(3.*seconds)
 	angle=lerpf(rest,-.045,spread)+.12*tension+.11*pull
 	ap.grip_angle=angle
 	ap.grip=ap.wrist+Vector2.from_angle(angle)*70.
@@ -220,4 +220,3 @@ func draw_leaf(r,base:Transform2D,theta:float,j:int):
 	c.draw_set_transform_matrix(base)
 	c.glow(pivot,27.,Color(1.,.37,.035,.77*loaded))
 	c.disk(pivot,4.,Color("ffec92") if loaded>.84 else Color("67432e"))
-
