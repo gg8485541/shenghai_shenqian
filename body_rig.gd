@@ -97,12 +97,25 @@ func limb(r,i:int,a:Vector2,b:Vector2,tint:Color=Color.WHITE,torn:=false):
 	r.canvas.draw_set_transform_matrix(r.root*xf*Transform2D(-src.angle(),Vector2.ZERO))
 	if torn:
 		graft.sleeve(r.canvas,textures[i],ROOTS[i]-offsets[i],tint)
+	elif i==5 and graft.stage<.48:
+		# The intact cuff retreats down the original forearm texture.
+		var tex:Texture2D=textures[i]
+		var y:=tex.get_height()*smoothstep(.07,.48,graft.stage)
+		var region:=Rect2(0,y,tex.get_width(),tex.get_height()-y)
+		r.canvas.draw_texture_rect_region(tex,Rect2(offsets[i]-ROOTS[i]+region.position,region.size),region,tint)
 	else:
 		r.canvas.draw_texture(textures[i],offsets[i]-ROOTS[i],tint)
 	r.at()
 
-func graft_arm(r,sh:Vector2,e:Vector2,w:Vector2,metal:bool,tint:Color):
+func graft_arm(r,sh:Vector2,e:Vector2,w:Vector2,metal:bool,tint:Color,slot:int):
+	graft.select_slot(slot)
+	# Fold the old hand underneath the growing pincer or nerve bundle.
+	if slot==1 and not metal and graft.stage<.42:
+		var fold:=smoothstep(.08,.42,graft.stage)
+		var tip:=w+(w-e).normalized().rotated(.14+.64*fold)*lerpf(38.,14.,fold)
+		limb(r,open_hand_piece(true),w,tip,Color(1.,1.,1.,1.-fold))
 	limb(r,6 if metal else 7,e,w,tint)
+	if coat and graft.stage<.48:limb(r,5,e,w,tint)
 	graft.socket(r,sh,e,w,metal)
 	limb(r,4 if coat else 0,sh,e,tint,coat)
 	graft.bind_arm(r,sh,e,w,metal)
@@ -155,11 +168,26 @@ func knife(r,ap:Dictionary):
 	elif spec<=1:
 		limb(r,open_hand_piece(false),w,ap.grip,under)
 	else:
+		var base:Transform2D=r.root
+		if graft.install!=null:
+			r.root=graft.install.layer(base,0,w)
+			# A sliding piston bridges the arriving riveter and the fixed wrist.
+			if spec==3 and graft.install.progress[0]<.58:
+				var tip:Vector2=base.affine_inverse()*(r.root*w)
+				r.canvas.draw_set_transform_matrix(base)
+				r.canvas.piston(w-(w-e).normalized()*7.,tip,14.)
 		mount(r,ap)
+		r.root=base
+		r.at()
 	if spec>=3 and not graft_ids.is_empty():
-		graft_arm(r,sh,e,w,spec==3,under)
+		graft_arm(r,sh,e,w,spec==3,under,0)
+		var base:Transform2D=r.root
+		if graft.install!=null:r.root=graft.install.layer(base,0,w)
 		graft.grip(r,ap,spec==3)
+		r.root=base
+		r.at()
 	else:
+		graft.select_slot(0)
 		limb(r,[1,5,5,6,7][spec] if spec>=3 or coat else 1,e,w,under)
 		limb(r,4 if coat else 0,sh,e,under)
 	r.joints[0]=ap.grip
@@ -241,6 +269,7 @@ func torso(r,s:Dictionary,chest_id:int):
 	if not graft_ids.is_empty():graft.torso(r,s,graft_ids)
 
 func arm(r,p:Vector2,elbow:Vector2,wrist:Vector2,near:bool,hand:bool,skip:bool):
+	graft.select_slot(1)
 	if not near:
 		super.arm(r,p,elbow,wrist,near,hand,skip)
 		return
@@ -261,7 +290,7 @@ func arm(r,p:Vector2,elbow:Vector2,wrist:Vector2,near:bool,hand:bool,skip:bool):
 		e=p+dir*along-dir.orthogonal()*sqrt(maxf(0.,51.*51.-along*along))
 		near_chain=PackedVector2Array([p,e,w])
 		if not skip and not graft_ids.is_empty():
-			graft_arm(r,p,e,w,graft_ids[1]==2,Color.WHITE)
+			graft_arm(r,p,e,w,graft_ids[1]==2,Color.WHITE,1)
 			return
 	if not skip:limb(r,5 if coat else 1,e,w)
 	limb(r,4 if coat else 0,p,e)

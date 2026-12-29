@@ -23,6 +23,7 @@ const PRESETS=[
 ]
 const FIT_BUTTON=Rect2(1330,17,238,50)
 const GRAFT_BUTTON=Rect2(792,17,210,50)
+const REPLAY_BUTTON=Rect2(454,17,186,50)
 const PANEL=Rect2(912,106,660,638)
 var fitting:=false
 var parts:Array=EMPTY.duplicate()
@@ -34,6 +35,7 @@ var layers=[]
 var hand:=1
 var coat:=true
 var grafts:=true
+var install=preload("res://body_install.gd").new()
 var bones:=false
 var mirrored:=false
 var walking:=false
@@ -60,6 +62,7 @@ func _ready():
 func _process(dt):
 	if paused or capture:return
 	seconds+=dt
+	install.advance(dt)
 	walk=move_toward(walk,1. if walking else 0.,dt*4.)
 	phase=fposmod(phase+dt*5.8*walk,TAU)
 	if playing:age=fposmod(age+dt,2.1)
@@ -76,11 +79,19 @@ func command(key):
 			hover_id=-1
 		KEY_F1,KEY_F2,KEY_F3,KEY_F4:
 			load_preset(key-KEY_F1)
-		KEY_1,KEY_2,KEY_3,KEY_4:hand=key-KEY_1
+		KEY_1,KEY_2,KEY_3,KEY_4:
+			if hand!=key-KEY_1:
+				hand=key-KEY_1
+				change_slot(0)
 		KEY_W:walking=not walking
 		KEY_M:mirrored=not mirrored
 		KEY_C:coat=not coat
 		KEY_J:grafts=not grafts
+		KEY_R:
+			if has_implants():
+				paused=false
+				grafts=true
+				replay()
 		KEY_G:bones=not bones
 		KEY_Z:
 			solo=true if fitting else not solo
@@ -93,11 +104,26 @@ func command(key):
 			paused=false
 	queue_redraw()
 
+func has_implants()->bool:
+	return hand>=2 or parts!=EMPTY
+
+func change_slot(slot:int,delay:=0.):
+	var id:int=hand if slot==0 else parts[slot]
+	var active:=id>=2 if slot==0 else id>=0
+	install.start(slot,id,active and grafts and not paused,delay)
+
+func replay():
+	var delay:=0.
+	for slot in [2,4,5,1,0,3]:
+		change_slot(slot,delay)
+		if install.progress[slot]<1.:delay+=.095
+
 func load_preset(index:int):
 	var preset:Array=PRESETS[index]
 	hand=preset[1]
 	parts=preset[2].duplicate()
 	coat=true
+	replay()
 	fitting=true
 	hover_id=-1
 	queue_redraw()
@@ -119,7 +145,9 @@ func panel_input(p:Vector2,press:bool):
 		for col in OPTIONS[slot].size():
 			if piece_box(row,col).has_point(p):
 				hover_id=OPTIONS[slot][col]
-				if press:parts[slot]=hover_id
+				if press and parts[slot]!=hover_id:
+					parts[slot]=hover_id
+					change_slot(slot)
 				queue_redraw()
 				return
 	queue_redraw()
@@ -135,6 +163,8 @@ func _unhandled_input(event):
 			command(KEY_TAB)
 		elif GRAFT_BUTTON.has_point(p):
 			command(KEY_J)
+		elif REPLAY_BUTTON.has_point(p):
+			command(KEY_R)
 		elif fitting and PANEL.has_point(p):
 			panel_input(p,true)
 		elif p.y>=766:
@@ -169,6 +199,8 @@ func trace_chain(chain,xf:Transform2D,tint:Color):
 func draw_actor(x:float,zoom:float,outer:bool,item:int,gear:Array=EMPTY):
 	rig.coat=outer
 	rig.graft_ids=gear if grafts else []
+	var anim=install if grafts and is_same(gear,parts) and install.running else null
+	rig.graft.install=anim
 	rig.spec=item+1 if item>0 else int(outer)
 	rig.leg_bind.clear()
 	# Frog toes extend well past the sole marker as the rear leg leans forward.
@@ -181,7 +213,9 @@ func draw_actor(x:float,zoom:float,outer:bool,item:int,gear:Array=EMPTY):
 	var pose={"hunter":rig,"human_head":gear[3]!=52,"human_legs":gear[5]<0,"hunter_knife":true,
 		"grip_preview":null,"combat":true,"unarmed":item==0,"slot0_age":age,
 		"depth_25d":true,"walk":walk,"walk_phase":phase,"mirror":mirrored}
+	if anim!=null:pose.install=anim
 	diver.draw(self,gear,origin,zoom,seconds,aim,pose,{})
+	if anim!=null:anim.effects(self,diver,rig)
 	var ap:Dictionary=rig.last
 	var xf:Transform2D=diver.root
 	poses.append({"body":rig.torso_bind,"arm":ap,"near":rig.near_chain,"legs":rig.leg_bind.duplicate(),
@@ -233,6 +267,9 @@ func _draw():
 	rect(0,0,1600,84,Color("071417f5"))
 	rect(0,83,1600,1,Color("937546"))
 	text_at(45,52,"圣 骸 深 潜    /    标准人体   V1",26,GOLD)
+	var replay_color:=GOLD if has_implants() else Color("506464")
+	draw_rect(REPLAY_BUTTON,replay_color,false,1.)
+	text_at(REPLAY_BUTTON.get_center().x,50,"R   重播移植",20,replay_color,true)
 	text_at(705,52,"步行" if walking else "站立",21,P,true)
 	draw_rect(GRAFT_BUTTON,Color("193f3c") if grafts else Color("14262b"))
 	draw_rect(GRAFT_BUTTON,MINT if grafts else PALE,false,1.)
@@ -243,7 +280,7 @@ func _draw():
 	text_at(1449,50,"Tab    收起试装" if fitting else "Tab    全身试装",20,MINT,true)
 	var dir:float=-1. if mirrored else 1.
 	if fitting:
-		draw_actor(456.-dir*(128. if hand>=2 else 75.),1.29,coat,hand,parts)
+		draw_actor(456.-dir*112.,1.29,coat,hand,parts)
 		draw_panel()
 	elif solo:
 		draw_actor(800.-dir*190.,1.58 if parts[3]<0 else 1.22,coat,hand,parts)

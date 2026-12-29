@@ -1041,6 +1041,10 @@ func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false,solved:Dictionary
 		else:
 			piece_xy("suit",waist,suit_scale,tilt+yaw*0.04)
 	_shoulder_plates(waist,bulk_sc,len_sc,1,is_hover)
+	var torso_root:=root
+	if state.has("install"):
+		root=state.install.layer(root,2,mid)
+		at()
 	var organ_sc:float=.79 if state.get("hunter") != null else (0.88 if is_hover else 1.0)
 	if id>=0:
 		# 胸腔器官与躯干之间的接触阴影
@@ -1086,6 +1090,9 @@ func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false,solved:Dictionary
 		if c2.y>0.1:canvas.glow(mid,64*bulk_sc,Color(1,.58,.24,c2.y*.45))
 		PartVfx.draw_player_organ_ambient(canvas,root,2,id,mid+Vector2(0,-10*organ_sc).rotated(tilt),-PI*0.5+tilt,t,1.0+c2.y*0.5,bool(state.get("mild_gore",false)))
 		at()
+	if state.has("install"):
+		root=torso_root
+		at()
 	joints[2]=mid
 
 func _draw_twin_gun(wrist:Vector2,forearm_angle:float,attack:Vector3):
@@ -1113,6 +1120,10 @@ func side_arm(id,shoulder,fx,arm_pose:Dictionary={}):
 		_v3_arm(ap.shoulder,ap.upper,ap.lower,show_hand,true,float(ap.flex),1.0)
 	var wrist:Vector2=ap.wrist
 	var angle:float=ap.lower
+	var arm_root:=root
+	if state.has("install"):
+		root=state.install.layer(root,1,wrist)
+		at()
 	if id>=0 and id!=2:
 		canvas.glow(wrist+Vector2(-4.0,4.0),24.0,Color(0.0,0.0,0.0,0.34),1.0)
 	if id==2:
@@ -1200,6 +1211,9 @@ func side_arm(id,shoulder,fx,arm_pose:Dictionary={}):
 		else:
 			piece_xy(id,off_pos,Vector2(off_sc*(0.94+0.06*cos(yaw)),off_sc),off_rot)
 		PartVfx.draw_player_organ_ambient(canvas,root,1,id,wrist+Vector2.from_angle(angle-.35)*36.0,angle-.35,float(t),(1.0+c1.y*0.6)*_live_boost(),bool(state.get("mild_gore",false)))
+		at()
+	if state.has("install"):
+		root=arm_root
 		at()
 	joints[1]=wrist
 
@@ -1524,6 +1538,11 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 	var back:Vector2=solved.back
 	var c4:=_attack_curve(float(pose.get("slot4_age",-1.0)),0.42)
 	var back_rot:float=solved.back_lag_rot
+	# Optional F9 installation transforms affect art only, never solved joints.
+	var actor_root:=root
+	if pose.has("install"):
+		root=pose.install.layer(root,4,back)
+		at()
 	if parts[4]>=0:
 		canvas.glow(back+Vector2(14.0,6.0),52.0*bulk_sc,Color(0.0,0.0,0.0,0.38),1.05)
 	if parts[4]==7:
@@ -1579,6 +1598,9 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 	if parts[4]>=0:
 		PartVfx.draw_player_organ_ambient(canvas,root,4,parts[4],back+Vector2(-10,-32),-PI*0.65,t,1.0+c4.y*0.6,bool(pose.get("mild_gore",false)))
 		at()
+	if pose.has("install"):
+		root=actor_root
+		at()
 	joints[4]=back
 	var shoulder:Vector2=solved.shoulder
 	var off_shoulder:Vector2=solved.off_shoulder
@@ -1593,6 +1615,9 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		else:
 			weapon(parts[0],shoulder,effects.get(0,{}),solved.main_arm)
 	chest(parts[2],waist,len_sc,bulk_sc,is_hover,solved)
+	if pose.has("install"):
+		root=pose.install.layer(root,3,neck)
+		at()
 	# The collar and notched fastener stay attached across torso swaps (hidden for relic heads with own brass collar).
 	var head_kind=str(pose.get("head","helmet"))
 	var has_mutant_collar=(frame_seed in ["seed_fetal_coil","seed_chitin_limb"] and AberrationDraw.has_assets())
@@ -1636,6 +1661,9 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 			var eye_p:Vector2=visor_base+Vector2(36,-50)
 			PartVfx.draw_sniper_glint(canvas,root,eye_p,(look-eye_p).angle(),float(t),0.28,_live_boost())
 			at()
+	if pose.has("install"):
+		root=actor_root
+		at()
 	joints[3]=solved.local_joints[3]
 	side_arm(parts[1],off_shoulder,effects.get(1,{}),solved.off_arm)
 	_shoulder_plates(waist,bulk_sc,len_sc,-1,is_hover)

@@ -124,6 +124,55 @@ func fit_checks(gpu:bool):
 	lab.command(KEY_TAB)
 	if gpu:await snap("restore")
 
+func install_checks(gpu:bool):
+	var anim=lab.install
+	lab.load_preset(1)
+	check(anim.running and anim.progress[1]<anim.progress[2],"chest before arm")
+	anim.advance(.35)
+	var chest:float=anim.progress[2]
+	click(lab.piece_box(3,1))
+	check(anim.progress[1]==0. and anim.metal[1] and anim.progress[2]==chest,"interrupt only arm")
+	click(lab.piece_box(3,0))
+	check(anim.progress[1]==1. and anim.progress[2]==chest,"remove mid-install")
+	lab.command(KEY_SPACE)
+	var frozen:Array=anim.progress.duplicate()
+	lab.capture=false
+	lab._process(.33)
+	lab.capture=true
+	check(anim.progress==frozen,"pause freezes installation")
+	lab.command(KEY_M)
+	check(anim.progress==frozen,"mirror preserves timing")
+	click(lab.REPLAY_BUTTON)
+	check(anim.progress[2]==0. and not lab.paused and lab.age<0.,"replay button")
+	lab.command(KEY_J)
+	lab.load_preset(2)
+	check(not anim.running,"J off instant fitting")
+	lab.command(KEY_R)
+	check(lab.grafts and anim.running and not lab.paused,"R enables detail and replays")
+	anim.advance(3.)
+	check(not anim.running and anim.progress.min()==1.,"large timestep finishes")
+	lab.command(KEY_M)
+	if gpu:
+		for i in [1,2,3]:
+			lab.load_preset(i)
+			lab.mirrored=i==3
+			lab.walk=1. if i==3 else 0.
+			lab.age=.144 if i==3 else -1.
+			anim.advance(2.)
+			await snap("settled%d"%i)
+			var before:Array=lab.poses.duplicate(true)
+			var rect:=Rect2i(0,90,900,670)
+			var still:=root.get_texture().get_image().get_region(rect).get_data()
+			lab.command(KEY_R)
+			for dt in [0.,.38,.25,.27,1.]:
+				anim.advance(dt)
+				await snap("install%d_%d"%[i,roundi(dt*1000)])
+				check(before==lab.poses,"transient art preserves solved joints")
+				var pixels:=root.get_texture().get_image().get_region(rect).get_data()
+				check((still!=pixels)==anim.running,"visible motion then exact settled pixels")
+	lab.command(KEY_F1)
+	check(not anim.running,"hunter clears all slot clocks")
+
 func run():
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	root.size=Vector2i(1600,900)
@@ -183,11 +232,13 @@ func run():
 			await snap("step"+str(i))
 		lab.walk=0.
 		lab.command(KEY_4)
+		lab.install.advance(2.)
 		lab.age=.144
 		await snap("reach")
 		lab.command(KEY_Z)
 		for item in 4:
 			lab.command(KEY_1+item)
+			lab.install.advance(2.)
 			for t in [-1.,.043,.144,.34]:
 				lab.age=t
 				await snap("item%d_%d"%[item,roundi(t*1000)])
@@ -208,6 +259,7 @@ func run():
 		lab.command(KEY_2)
 		await snap("reequip")
 	await fit_checks(gpu)
+	await install_checks(gpu)
 	lab.command(KEY_ESCAPE)
 	await process_frame
 	await process_frame

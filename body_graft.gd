@@ -9,6 +9,11 @@ var wound:Texture2D
 var hinge:Texture2D
 var pin_shape:=PackedVector2Array()
 var pin_uv:=PackedVector2Array()
+var install
+var stage:=1.
+
+func select_slot(slot:int):
+	stage=install.progress[slot] if install!=null else 1.
 
 func _init():
 	for file in [RIM,STUMP,HINGE]:
@@ -36,13 +41,15 @@ func sleeve(c,tex:Texture2D,pivot:Vector2,tint:Color):
 	var points:=PackedVector2Array()
 	var uv:=PackedVector2Array()
 	for i in range(0,HEM.size(),2):
-		points.append(Vector2(HEM[i],HEM[i+1]))
+		var rip:=smoothstep(.09+.005*i,.45+.005*i,stage)
+		points.append(Vector2(HEM[i],lerpf(442.,HEM[i+1],rip)))
 	points.append(Vector2(332,0))
 	points.append(Vector2.ZERO)
 	for i in points.size():
 		uv.append(points[i]/tex.get_size())
 		points[i]-=pivot
 	c.draw_colored_polygon(points,tint,uv,tex)
+	if stage<.22:return
 	var edge:=points.slice(2,17)
 	c.draw_polyline(edge,Color("221817"),11.,true)
 	c.draw_polyline(edge,Color("7b624c"),6.,true)
@@ -55,23 +62,35 @@ func sleeve(c,tex:Texture2D,pivot:Vector2,tint:Color):
 func root(r,xf:Transform2D,a:Vector2,b:Vector2,d:Vector2,end:Vector2,width:float,metal:=false):
 	var path:=PackedVector2Array()
 	var phase:=a.y*.17+b.x*.08
+	var reach:=smoothstep(.19+.065*sin(phase),.78+.07*cos(phase),stage)
+	if reach<.025:return
+	width*=sqrt(reach)
 	var flex:=0. if metal else 2.4*sin(3.2*r.t+phase)
 	for i in 13:
-		var t:=i/12.
+		var t:=i/12.*reach
 		path.append(a.bezier_interpolate(b,d,end,t)+Vector2(0,flex*sin(PI*t)))
 	r.canvas.draw_set_transform_matrix(xf)
 	r.canvas.draw_polyline(path,Color("150b0ac0"),width*1.8,true)
 	Ribbon.draw_ribbon(r.canvas,xf,path,width,"biomech" if metal else "flesh",
 		0. if metal else r.t,roundi(phase))
+	if not metal and reach<1.:
+		r.canvas.glow(path[-1],11.,Color(1.,.32,.18,.6*sin(PI*reach)))
 
 func seat(r,xf:Transform2D,point:Vector2,angle:float,size:Vector2,metal:bool):
 	var tex:=ring if metal else wound
 	if tex==null:return
+	var fit:=1.-smoothstep(.06,.55,stage)
+	angle+=fit*.75 if metal else 0.
+	size*=1.-fit*(.45 if metal else .65)
 	r.canvas.draw_set_transform_matrix(xf*Transform2D(angle,point))
 	r.canvas.glow(Vector2.ZERO,size.y*.84,Color("100809d0"),.8)
 	r.canvas.draw_texture_rect(tex,Rect2(-size*.5,size),false)
 
 func stud(r,xf:Transform2D,point:Vector2,radius:float):
+	var lock:=smoothstep(.32,.6,stage)
+	if lock<=0.:return
+	radius*=lock
+	point.y-=8.*(1.-lock)
 	seat(r,xf,point,-.3,Vector2(1.82,2.)*radius,true)
 	if hinge==null:return
 	r.canvas.draw_set_transform_matrix(xf*Transform2D(0.,Vector2.ONE*radius*.69,0.,point))
@@ -125,6 +144,7 @@ func torso(r,s:Dictionary,ids:Array):
 	var body:Transform2D=r.root*s.body
 	# Pelvic fittings sit just below the belt, clear of the knee animation.
 	if ids[5]>=0:
+		select_slot(5)
 		for side in [-1,1]:
 			var hip:=Vector2(side*25+3,-4)
 			if ids[5]==8:stud(r,body,hip,16.)
@@ -132,12 +152,15 @@ func torso(r,s:Dictionary,ids:Array):
 			root(r,body,hip+Vector2(0,6),hip+Vector2(17*side,5),Vector2(38*side,-11),Vector2(18*side,-29),4.,ids[5]==8)
 			if ids[5]==8:stud(r,body,Vector2(18*side,-29),6.)
 	if ids[4]>=0:
+		select_slot(4)
 		var back:Vector2=s.body.affine_inverse()*s.back
 		root(r,body,back+Vector2(-3,-14),back+Vector2(5,-42),Vector2(-12,-126),Vector2(-21,-92),6.,ids[4]==7)
 	if ids[3]>=0:
+		select_slot(3)
 		var neck:Vector2=s.body.affine_inverse()*s.neck
 		root(r,body,neck+Vector2(-12,-4),neck+Vector2(-35,4),neck+Vector2(-9,23),neck+Vector2(-28,35),5.,ids[3]==33)
 	if ids[2]>=0:
+		select_slot(2)
 		var xf:Transform2D=r.root*Transform2D(s.tilt,s.chest_mid)
 		var metal:bool=ids[2]==4
 		seat(r,xf,Vector2(-5,0),-.08,Vector2(93,93),metal)
