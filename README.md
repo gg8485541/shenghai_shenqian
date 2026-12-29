@@ -1,6 +1,12 @@
 # 圣骸深潜 · 泄压肉渠
 
-Godot 4.4 / 阶段 A 单房间破拆教学 + 阶段 B 第一层「泄压肉渠」完整玩法闭环（分岔箱庭、多波破拆夺招、潜钟连潜与加压段、活体融合试样、六席收藏馆与工坊养成）。双击 build 内的「圣骸深潜.exe」，请将同名 pck 文件留在旁边。开发时在 Godot 项目管理器导入 project.godot，按 F5。
+Godot 4.8 / 阶段 A 单房间破拆教学 + 阶段 B 第一层「泄压肉渠」完整玩法闭环（分岔箱庭、多波破拆夺招、潜钟连潜与加压段、活体融合试样、六席收藏馆与工坊养成）。双击 build 内的「圣骸深潜.exe」，请将同名 pck 文件留在旁边。开发时在 Godot 项目管理器导入 project.godot，按 F5。
+
+## 标准人体 V1
+
+开发工程按 F9，进入「猎人 · 标准人体 V1」。本机双击 [Godot48.cmd](Godot48.cmd) 可直接启动人体台。在 PowerShell 中用 `.\Godot48.cmd editor` 启动编辑器，或用 `.\Godot48.cmd game` 打开主菜单。脚本优先使用 F 盘 Tools 目录下的 Godot 4.8，不修改系统 PATH。原来的角色试装台仍在 F9 第一项。
+
+按 Tab 打开全身试装，F1–F4 切换四套预设，主臂和另外五个部位可单独选装。[换装演示](docs/body-v1/fitting.mp4) · [动作录像](docs/body-v1/motion.mp4) · [操作说明和验收记录](docs/body-v1/README.md)
 
 ## 模块化角色试玩
 
@@ -86,7 +92,7 @@ Godot 4.4 / 阶段 A 单房间破拆教学 + 阶段 B 第一层「泄压肉渠�
 
 - godot --headless --script menu_tests.gd 检查菜单、备份、偏好与场景往返。
 
-Godot 4.4 可执行文件的命令以 godot 代指。
+下文用 godot 代指 Godot 4.8 可执行文件。本机命令行测试请使用 F:\Tools\Godot\Godot_v4.8-stable_win64_console.exe。
 
 - godot --headless --script tests.gd 运行阶段 A 结算和边界检查。
 - godot --headless --script playtest.gd 走阶段 A 场景输入、慢放与胜负流程。
@@ -101,7 +107,7 @@ Godot 4.4 可执行文件的命令以 godot 代指。
 - godot --audio-driver Dummy --script bell_preview.gd 渲染骨钟工坊地图、齿轮车间钟摆交锋、钟楼监工、工坊 +5 蜕变与双培养舱实机截图至 build/bell-*.png。
 - godot --headless --script lab_tests.gd 运行实验室入库、免费 +3、追猎样本、克隆、升阶、活性槽与本能共享，以及场景加载检查。
 - godot --script capture.gd --fixed-fps 30 --write-movie demo.avi 录制一次引擎实机演示。录制脚本在 8.35 秒模拟逆钻，正常游戏不会代按。
-- godot --headless --script pack.gd 重建 build 内的 pck。使用 Godot 4.4 官方 Windows x86_64 release 模板，复制为同名 exe。新增运行时资源后同步更新 pack.gd 文件表。主菜单背景直接读取 docs/art-v1/0.png，需随包保留。
+- godot --headless --script pack.gd 重建 build 内的 pck。使用 Godot 4.8 官方 Windows x86_64 release 模板，复制为同名 exe。新增运行时资源后同步更新 pack.gd 文件表。主菜单使用 art/menu/bg.png。
 - duel.gd 使用 10 毫秒逻辑时间步。arena.gd 驱动输入、表现与界面。ink.gd、vault.gd、anatomy.gd 为矢量舞台和部件，sound.gd 合成打击、充压和金属声。lab_data.gd 为实验室数据与存档，lab.gd 为实验室界面。Windows 端使用系统中文字体。引擎及第三方许可见 build/Licenses。
 
 变更记录见 docs/changelog/2026-12-20-阶段B首战回实验室.md。

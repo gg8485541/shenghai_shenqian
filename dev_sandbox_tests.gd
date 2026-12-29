@@ -85,7 +85,7 @@ func _run():
 	ev_f9.keycode = KEY_F9
 	ev_f9.pressed = true
 	menu._input(ev_f9)
-	expect(menu.page == "dev" and menu.rows().size() == 5 and menu.rows()[0] == "2.5D 角色试装测试台", "F9 opens dev menu with 5 rows including 2.5D showcase")
+	expect(menu.page == "dev" and menu.rows().size() == 6 and menu.rows()[0] == "2.5D 角色试装测试台" and menu.rows()[4] == "猎人 · 标准人体 V1", "F9 includes both character previews")
 	menu._input(ev_f9)
 	expect(menu.page == "main", "second F9 returns to main menu")
 	menu.queue_free()

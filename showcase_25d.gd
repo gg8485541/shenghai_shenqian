@@ -155,6 +155,40 @@ var walk_phase: float = 0.0
 var demo_clock: float = 0.0
 var demo_step_idx: int = -1
 var unarmed: bool = false
+const Hunter = preload("res://showcase_hunter.gd")
+var hunter:Hunter
+var use_hunter := false
+
+func hunter_active() -> bool:
+	return use_hunter and skeleton == "humanoid" and gene_seeds.get("frame","") not in ["seed_fetal_coil","seed_chitin_limb"]
+
+func select_model(enabled:bool):
+	if enabled and hunter == null:
+		hunter = Hunter.new()
+	use_hunter = enabled and hunter.textures.size() == 21
+	_sync_ui_from_state()
+	queue_redraw()
+
+func hunter_start():
+	apply_bare()
+	select_model(true)
+
+const Grip = preload("res://showcase_grips.gd")
+var grip_preview: Grip
+var grip_cache := {}
+
+func select_grip(index:int):
+	if index < 0 or (grip_preview != null and grip_preview.kind == index):
+		grip_preview = null
+	elif index < Grip.NAMES.size():
+		if not grip_cache.has(index):
+			grip_cache[index] = Grip.new(index)
+		grip_preview = grip_cache[index]
+		unarmed = false
+		arm_detached = false
+		trigger_action("slot0")
+	_sync_ui_from_state()
+	queue_redraw()
 var arm_detached: bool = false
 var t_slot0: float = -10.0
 var t_slot1: float = -10.0
@@ -418,6 +452,7 @@ func set_mode(m: String):
 	queue_redraw()
 
 func apply_bare():
+	grip_preview = null
 	parts = [-1, -1, -1, -1, -1, -1]
 	weapons = {0: "", 1: "", 4: ""}
 	organ_crowns = [false, false, false, false, false, false]
@@ -433,6 +468,7 @@ func apply_bare():
 	queue_redraw()
 
 func apply_starter():
+	grip_preview = null
 	parts = [0, 2, 4, 6, 7, 8]
 	weapons = {0: "", 1: "", 4: ""}
 	organ_crowns = [false, false, false, false, false, false]
@@ -448,6 +484,7 @@ func apply_starter():
 	queue_redraw()
 
 func apply_preset(idx: int):
+	grip_preview = null
 	if idx < 0 or idx >= LabData.DEV_PRESETS.size():
 		return
 	var spec: Dictionary = LabData.DEV_PRESETS[idx]
@@ -478,6 +515,7 @@ func apply_preset(idx: int):
 	queue_redraw()
 
 func apply_random():
+	grip_preview = null
 	for s in 6:
 		var ids := Registry.slot_ids(s)
 		parts[s] = int(ids[randi() % ids.size()]) if not ids.is_empty() else -1
@@ -504,6 +542,7 @@ func set_organ(slot: int, organ_id: int):
 	if slot < 0 or slot >= 6:
 		return
 	parts[slot] = organ_id
+	if slot == 0: grip_preview = null
 	if not _syncing_ui:
 		_sync_ui_from_state()
 	queue_redraw()
@@ -512,6 +551,7 @@ func set_weapon(slot: int, weapon_id: String):
 	if slot not in [0, 1, 4]:
 		return
 	weapons[slot] = weapon_id if (weapon_id == "" or ArmWeapons.LIST.has(weapon_id)) else ""
+	if slot == 0: grip_preview = null
 	if not _syncing_ui:
 		_sync_ui_from_state()
 	queue_redraw()
@@ -551,6 +591,7 @@ func trigger_action(action: String):
 		"hurt":
 			t_hurt = sim_time
 		"toggle_arm_state":
+			grip_preview = null
 			if not unarmed and not arm_detached:
 				unarmed = true
 			elif unarmed:
@@ -615,6 +656,9 @@ func point(_idx: int = 0) -> Vector2:
 func _build_diver_effects() -> Dictionary:
 	var fx_all := {}
 	for s in 6:
+		# Hide the main-arm attachments without discarding the selected loadout.
+		if s == 0 and (unarmed or arm_detached or grip_preview != null):
+			continue
 		var fx := {}
 		var pid: int = int(parts[s])
 		if pid >= 0 and Registry.DEFINITIONS.has(pid):
@@ -647,9 +691,11 @@ func _build_diver_pose() -> Dictionary:
 	var slot4_age := a4 if (a4 >= 0.0 and a4 < 0.65) else -1.0
 	var hurt := clampf(1.0 - (sim_time - t_hurt) / 0.36, 0.0, 1.0) if (sim_time >= t_hurt and sim_time - t_hurt < 0.36) else 0.0
 	var rocket := clampf(1.0 - (sim_time - t_rocket) / 0.55, 0.0, 1.0) if (sim_time >= t_rocket and sim_time - t_rocket < 0.55) else 0.0
-	var guard_f := clampf(1.0 - (sim_time - t_guard) / 0.35, 0.0, 1.0) if (sim_time >= t_guard and sim_time - t_guard < 0.35) else 0.0
-	var thrust := smoothstep(0.05, 0.7, maxf(0.0, 1.0 - a0 / 0.53)) if (a0 >= 0.0 and a0 < 0.53) else 0.0
-	var slash := maxf(0.0, 1.0 - a0 / 0.47) if (a0 >= 0.0 and a0 < 0.47) else 0.0
+	# Each organ already has its own slot-age curve. Only layer the matching combat event on top.
+	var guard_f := clampf(1.0 - (sim_time - t_guard) / 0.35, 0.0, 1.0) if parts[1] == 2 and sim_time >= t_guard else 0.0
+	var equipped := not unarmed and not arm_detached and grip_preview == null
+	var thrust := smoothstep(0.05, 0.7, maxf(0.0, 1.0 - a0 / 0.53)) if equipped and parts[0] == 0 and a0 >= 0.0 else 0.0
+	var slash := maxf(0.0, 1.0 - a0 / 0.47) if equipped and parts[0] in [-1, 1] and a0 >= 0.0 else 0.0
 	var walking := loop_action == "walk" or (loop_action == "demo" and demo_step_idx == 5)
 	return {
 		"combat": true,
@@ -676,6 +722,11 @@ func _build_diver_pose() -> Dictionary:
 		"heat": pressure,
 		"mild_gore": mild_gore,
 		"unarmed": unarmed,
+		"grip_preview": grip_preview,
+		"hunter": hunter if hunter_active() else null,
+		"human_legs": parts[5] < 0,
+		"human_head": head_override not in ["servo","twin"] and (parts[3] in [-1,6] or not diver.has_piece(parts[3])),
+		"hunter_knife": not arm_detached and not unarmed and (grip_preview.kind == 0 if grip_preview != null else (parts[0]<0 and weapons[0]=="")),
 		"arm_detached": arm_detached,
 		"head": head_override,
 		"lineage": lineage_override,
@@ -685,7 +736,11 @@ func _build_diver_pose() -> Dictionary:
 
 func _sync_v3_disabled(target_diver):
 	target_diver.v3_disabled_groups.clear()
+	if hunter_active():
+		return
 	for grp in v3_groups:
+		if grp == "arm" and grip_preview != null:
+			continue
 		if not bool(v3_groups[grp]):
 			target_diver.v3_disabled_groups[grp] = true
 
@@ -1018,6 +1073,11 @@ func _unhandled_input(event: InputEvent):
 				_sync_play_button()
 				get_viewport().set_input_as_handled()
 				return
+			KEY_M:
+				if mode == "diver":
+					select_model(not use_hunter)
+					get_viewport().set_input_as_handled()
+				return
 			KEY_H, KEY_TAB:
 				toggle_ui()
 				get_viewport().set_input_as_handled()
@@ -1071,6 +1131,10 @@ func _unhandled_input(event: InputEvent):
 				if mode == "diver":
 					trigger_action("toggle_arm_state")
 				return
+			KEY_7, KEY_8, KEY_9:
+				if mode == "diver":
+					select_grip(event.keycode - KEY_7)
+					return
 	if event is InputEventMouseButton:
 		var p: Vector2 = event.position
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed and not _pointer_in_ui(p):
@@ -1349,6 +1413,30 @@ func _build_ui():
 	_build_enemy_page(page_enemy)
 
 func _build_diver_page(parent: VBoxContainer):
+	var models := HBoxContainer.new()
+	parent.add_child(models)
+	for item in [["旧潜水员",select_model.bind(false)],["新猎人",select_model.bind(true)],["猎人初始装",hunter_start]]:
+		var button := Button.new()
+		button.text = item[0]
+		button.toggle_mode = item[0] != "猎人初始装"
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(item[1])
+		models.add_child(button)
+	_ui.models = models
+	_ui.model_note = Label.new()
+	parent.add_child(_ui.model_note)
+	_add_section_header(parent, "主臂握持样板　·　1 攻击　再选一次还原")
+	var grip_row := HBoxContainer.new()
+	parent.add_child(grip_row)
+	_ui["grips"] = []
+	for i in Grip.NAMES.size():
+		var sample := Button.new()
+		sample.text = "[%d] %s" % [7+i, Grip.NAMES[i]]
+		sample.toggle_mode = true
+		sample.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sample.pressed.connect(select_grip.bind(i))
+		grip_row.add_child(sample)
+		_ui.grips.append(sample)
 	_add_section_header(parent, "快速预设")
 	var quick_grid := GridContainer.new()
 	quick_grid.columns = 4
@@ -1356,6 +1444,7 @@ func _build_diver_page(parent: VBoxContainer):
 	quick_grid.add_theme_constant_override("v_separation", 4)
 	parent.add_child(quick_grid)
 	for row in [["素体裸装", apply_bare], ["初装标配", apply_starter], ["随机配装", apply_random], ["清空武器", func():
+		grip_preview = null
 		weapons = {0: "", 1: "", 4: ""}
 		_sync_ui_from_state()
 		queue_redraw()
@@ -1448,6 +1537,8 @@ func _build_diver_page(parent: VBoxContainer):
 		cb.toggled.connect(func(on: bool):
 			if not _syncing_ui:
 				v3_groups[grp[0]] = on
+				if grp[0] == "arm" and not on:
+					select_grip(-1)
 				queue_redraw()
 		)
 		v3_hb.add_child(cb)
@@ -2018,6 +2109,11 @@ func _sync_ui_from_state():
 	_syncing_ui = true
 	_sync_play_button()
 	_sync_speed_buttons()
+	_ui.models.get_child(0).set_pressed_no_signal(not use_hunter)
+	_ui.models.get_child(1).set_pressed_no_signal(use_hunter)
+	_ui.model_note.text = "当前为特殊骨架，使用原有躯体" if use_hunter and not hunter_active() else "[M] 同配装切换模型　[6] 空手 / 断臂"
+	for i in _ui.grips.size():
+		_ui.grips[i].set_pressed_no_signal(grip_preview != null and grip_preview.kind == i)
 	if _ui.has("joints_btn"):
 		_ui["joints_btn"].button_pressed = show_joints
 	if _ui.has("lock_btn"):
@@ -2034,7 +2130,8 @@ func _sync_ui_from_state():
 		_ui["skel_btns"][sk].button_pressed = (sk == skeleton)
 	_ui["chk_depth"].button_pressed = depth_25d
 	for gk in _ui["v3_chks"]:
-		_ui["v3_chks"][gk].button_pressed = bool(v3_groups[gk])
+		_ui["v3_chks"][gk].disabled = hunter_active()
+		_ui["v3_chks"][gk].button_pressed = bool(v3_groups[gk]) or (gk == "arm" and grip_preview != null)
 	for t in _ui["ab_btns"]:
 		_ui["ab_btns"][t].button_pressed = (t == aberration_tier)
 	_ui["chk_shader"].button_pressed = use_aberration_shader

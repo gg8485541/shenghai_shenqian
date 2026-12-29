@@ -1,0 +1,78 @@
+{
+  "canvas": [
+    1536,
+    2304
+  ],
+  "origin": "top_left",
+  "facing": "right",
+  "unarmed_back_to_front": [
+    "coat_back",
+    "tank",
+    "spine",
+    "far_boot",
+    "far_thigh",
+    "far_shin",
+    "near_boot",
+    "near_thigh",
+    "near_shin",
+    "far_hand",
+    "far_forearm",
+    "far_upper",
+    "head",
+    "torso",
+    "coat_front",
+    "chest_gear",
+    "near_hand",
+    "near_forearm",
+    "near_upper"
+  ],
+  "armed_replace": {
+    "far_hand": [
+      "cleaver",
+      "far_grip"
+    ]
+  },
+  "points": {
+    "waist": [775, 925],
+    "neck": [798, 412],
+    "chest": [878, 535],
+    "back": [510, 620],
+    "spine": [585, 420],
+    "coat_front": [780, 975],
+    "coat_back": [720, 965],
+    "eye": [862, 240],
+    "grip": [1090, 1276],
+    "blade_tip": [1396, 1524],
+    "blade_pommel": [1018, 1218],
+    "far_shoulder": [975, 580],
+    "far_elbow": [1018, 825],
+    "far_wrist": [1082, 1132],
+    "far_hip": [878, 1210],
+    "far_knee": [925, 1560],
+    "far_ankle": [925, 1940],
+    "far_sole": [995, 2135],
+    "near_shoulder": [560, 560],
+    "near_elbow": [468, 820],
+    "near_wrist": [422, 1126],
+    "near_hip": [655, 1215],
+    "near_knee": [515, 1545],
+    "near_ankle": [425, 1940],
+    "near_sole": [420, 2170]
+  },
+  "notes": {
+    "z_order_adjustments": [
+      "far_boot / near_boot placed before far_shin / near_shin so the boot upper ankle tucks seamlessly inside the shin boot shaft cuff during +-15 deg ankle rotation.",
+      "far_hand (and armed cleaver+far_grip) / near_hand placed before far_forearm / near_forearm so glove wrist roots tuck inside the forearm wrist cuffs during +-15 deg wrist rotation.",
+      "far_forearm / near_forearm placed before far_upper / near_upper so inner forearm sleeves tuck inside the tattered outer short sleeves during +-60 deg elbow rotation.",
+      "head placed before torso so the extended shaded neck tucks cleanly inside the upturned coat collar during head tilt."
+    ],
+    "estimated_occluded_points": [
+      "waist (torso centerline at horizontal waist belt, measured from reconstructed sleeveless Plate A)",
+      "neck (neck root rotation pivot inside upturned collar, measured from Plate D)",
+      "back (upper back tank mount surface behind near shoulder, measured from Plate C)",
+      "spine (lower spine mount base behind upturned collar, measured from Plate C)",
+      "far_shoulder (far shoulder joint center behind chest edge, measured from Plate D)",
+      "far_hip and near_hip (hip joint centers inside pelvis behind coat_front, measured from Plate A)"
+    ]
+  }
+}

@@ -37,13 +37,69 @@ const HIGH_WINDUP_GAP=40
 const LIGHT_SUPPORT_SKILLS=[
 	"crab_shell","gear_shield","brood_hatch","spider_hatch",
 	"warden_shield","overseer_plate","spire_guard","mother_furnace",
-	"priest_lung","creator_heart",
+	"priest_lung","creator_heart","sovereign_core_pulse",
+	"whale_egg_sac","butcher_bio_lung","eye_mirror_core","janus_coffin_shield","rogue_incubator","lotus_karmic_censer",
 	"res_leg_thrust","res_claw_clamp","res_acid_spit","res_abdomen_lash",
 	"res_shield_ram","res_iron_fists","res_stumble_peck","res_overpressure_pulse",
 	"res_frenzy_claws","res_iron_knee","res_fang_acid","res_self_pulse","res_stump_lunge"
 ]
 const CHAPTERS=["reef","bell","furnace","spire","chamber"]
+const ENDLESS_VISUAL_ZONES=["bell","furnace","spire","chamber","reef"]
 const CHAPTER_NAMES={"reef":"泄压肉渠","bell":"骨钟工坊","furnace":"炼血熔炉","spire":"灵视菌塔","chamber":"造物主心室"}
+const VARIANT_BOSS_META={
+	"abyssal_whale":{
+		"name":"苍溟胎鲸",
+		"limbs":["发光骨颚触鞭","深海育卵胎囊"],
+		"p4":["whale_maw_whip","发光骨颚触鞭蓄力",225],
+		"p5":["whale_egg_sac","深海育卵胎囊涌动",200],
+		"counter":"苍溟逆潮  ·  骨颚反噬",
+		"shock":{"id":"whale_surge","windup_label":"深海潮涌蓄力","cast_label":"苍溟胎鲸 · 深海潮涌爆发！","interrupt_label":"循环破韧 · 打断深海潮涌！"},
+	},
+	"iron_lung":{
+		"name":"铁肺屠宰机",
+		"limbs":["液压裂骨电锯","铁笼生物肺炉"],
+		"p4":["butcher_chainsaw","液压裂骨电锯蓄力",215],
+		"p5":["butcher_bio_lung","铁笼生物肺炉鼓风",195],
+		"counter":"过载裂骨  ·  电锯反切",
+		"shock":{"id":"butcher_steam_burst","windup_label":"超压蒸汽蓄力","cast_label":"铁肺屠宰机 · 超压蒸汽喷爆！","interrupt_label":"循环破韧 · 打断超压蒸汽！"},
+	},
+	"thousand_eye":{
+		"name":"千瞳折镜畸体",
+		"limbs":["千手裂爪","裂镜千瞳核"],
+		"p4":["eye_myriad_claw","千手裂爪蓄力",220],
+		"p5":["eye_mirror_core","裂镜千瞳核折射",200],
+		"counter":"折镜反夺  ·  千手逆撕",
+		"shock":{"id":"eye_eldritch_gaze","windup_label":"不可名状凝视蓄力","cast_label":"千瞳折镜畸体 · 不可名状凝视！","interrupt_label":"循环破韧 · 打断不可名状凝视！"},
+	},
+	"janus_split":{
+		"name":"双面裂脊者",
+		"limbs":["裂棺重盾壳","寄生脊索子体"],
+		"p4":["janus_coffin_shield","裂棺重盾壳镇压",215],
+		"p5":["janus_spine_spawn","寄生脊索子体突袭",200],
+		"counter":"裂棺逆震  ·  脊索反穿",
+		"shock":{"id":"janus_dual_shatter","windup_label":"双面共鸣蓄力","cast_label":"双面裂脊者 · 双面共鸣震裂！","interrupt_label":"循环破韧 · 打断双面共鸣！"},
+	},
+	"rogue_sculptor":{
+		"name":"失控造躯师",
+		"limbs":["禁忌融合巨臂","失控培养背囊"],
+		"p4":["rogue_fused_arm","禁忌融合巨臂蓄力",220],
+		"p5":["rogue_incubator","失控培养背囊孵化",200],
+		"counter":"禁忌夺臂  ·  过载反穿",
+		"shock":{"id":"rogue_overpressure","windup_label":"失控放压蓄力","cast_label":"失控造躯师 · 失控放压过载！","interrupt_label":"循环破韧 · 打断失控放压！"},
+	},
+	"black_lotus":{
+		"name":"黑莲镇狱明王",
+		"limbs":["诛仙骨剑臂","黑莲煞骨丹炉"],
+		"p4":["lotus_demon_blade","诛仙骨剑臂蓄力",220],
+		"p5":["lotus_karmic_censer","黑莲煞骨丹炉燃火",200],
+		"counter":"业火逆焚  ·  骨剑反斩",
+		"shock":{"id":"lotus_hell_wheel","windup_label":"镇狱法轮蓄力","cast_label":"黑莲镇狱明王 · 镇狱业火法轮！","interrupt_label":"循环破韧 · 打断镇狱法轮！"},
+	},
+}
+
+static func variant_boss_name(v:String)->String:
+	if VARIANT_BOSS_META.has(v):return str(VARIANT_BOSS_META[v].name)
+	return ""
 const ECHO_KEYS=["bell","furnace","spire"]
 const ECHO_NAMES={"bell":"钟摆","furnace":"血池","spire":"潮汐"}
 
@@ -242,8 +298,61 @@ var hijack_active=false
 var hijack_wind=0
 var hijack_reversed=false
 var hijack_reversed_count=0
+var sovereign_phase_echo:String="bell"
+var sovereign_phase_idx:int=0
+var sovereign_shift_count:int=0
+var boss_variant:String=""
+var whale_tide_pressure:int=0
+var butcher_heat:int=0
+var butcher_overheat_end:int=0
+var eye_mirror_charges:int=0
+var eye_core_exposed:bool=false
+var eye_mirror_cd:int=0
+var janus_split_active:bool=false
+var janus_split_cd:int=0
+var rogue_pressure:int=0
+var lotus_karma_stacks:int=0
+var lotus_heal_siphon_end:int=0
+
+func _add_butcher_heat(amount:int):
+	if boss_variant!="iron_lung" or amount<=0:return
+	butcher_heat+=amount
+	if butcher_heat>=100:
+		butcher_heat=0
+		butcher_overheat_end=clock+420
+		note("butcher_overheat",-1,0,420,"铁肺过热 · 攻强+20% / 暴露破甲窗口（易伤+25% 破韧+35%）")
+		announce("铁肺屠宰机过热！暴露破甲窗口（4.2s）！")
+
+func boss_shock_spec()->Dictionary:
+	if boss_variant!="" and VARIANT_BOSS_META.has(boss_variant):
+		return VARIANT_BOSS_META[boss_variant].shock
+	match zone:
+		"bell":
+			return {"id":"overseer_chime","windup_label":"失律钟鸣蓄力","cast_label":"失律钟鸣 · 延迟冷却！","interrupt_label":"循环破韧 · 打断失律钟鸣！"}
+		"furnace":
+			return {"id":"mother_boil","windup_label":"熔炉沸血蓄力","cast_label":"熔炉沸血震荡！","interrupt_label":"循环破韧 · 打断熔炉沸血！"}
+		"spire":
+			return {"id":"priest_resonance","windup_label":"灵视诅咒蓄力","cast_label":"盲眼司祭 · 灵视同步诅咒！","interrupt_label":"循环破韧 · 打断灵视诅咒！"}
+		"chamber":
+			return {"id":"creator_decree","windup_label":"律法裁决蓄力","cast_label":"半苏醒造物主 · 律法裁决波！","interrupt_label":"循环破韧 · 打断律法裁决！"}
+		"endless":
+			return {"id":"sovereign_collapse","windup_label":"深渊坍缩蓄力","cast_label":"深渊主宰 · 深渊坍缩波！","interrupt_label":"循环破韧 · 打断深渊坍缩！"}
+		_:
+			return {"id":"warden_shock","windup_label":"闸门震荡蓄力","cast_label":"闸门泄压震荡！","interrupt_label":"循环破韧 · 打断闸门震荡！"}
+
+func _advance_sovereign_echo():
+	var cycle:Array=echo_modes if echo_modes.size()>=2 else ECHO_KEYS
+	if cycle.is_empty():return
+	sovereign_phase_idx=(sovereign_phase_idx+1)%cycle.size()
+	if cycle.size()>1 and str(cycle[sovereign_phase_idx])==sovereign_phase_echo:
+		sovereign_phase_idx=(sovereign_phase_idx+1)%cycle.size()
+	sovereign_phase_echo=str(cycle[sovereign_phase_idx])
+	sovereign_shift_count+=1
+	note("sovereign_shift",-1,0,sovereign_shift_count,"深渊主宰换相 · "+str(ECHO_NAMES.get(sovereign_phase_echo,"")))
 
 func species_name(sp:int)->String:
+	if sp==4 and boss_variant!="" and VARIANT_BOSS_META.has(boss_variant):
+		return str(VARIANT_BOSS_META[boss_variant].name)
 	if zone=="endless":return ENDLESS_SPECIES[sp]
 	if zone=="chamber":return CHAMBER_SPECIES[sp]
 	if zone=="spire":return SPIRE_SPECIES[sp]
@@ -251,6 +360,8 @@ func species_name(sp:int)->String:
 	return BELL_SPECIES[sp] if zone=="bell" else SPECIES[sp]
 
 func limb_name(part:int)->String:
+	if part in [4,5] and boss_variant!="" and VARIANT_BOSS_META.has(boss_variant):
+		return str(VARIANT_BOSS_META[boss_variant].limbs[part-4])
 	if zone=="endless":return ENDLESS_LIMBS[part]
 	if zone=="chamber":return CHAMBER_LIMBS[part]
 	if zone=="spire":return SPIRE_LIMBS[part]
@@ -428,6 +539,8 @@ func _make_enemy(species:int, idx:int, is_summon:bool=false, faction_variant:Str
 	u.row=1 if species in [2,3] else 0
 	u.species=species
 	u.summon=is_summon
+	if zone=="endless" and species<4:
+		u["visual_zone"]=ENDLESS_VISUAL_ZONES[posmod(run_depth-1+species+idx,ENDLESS_VISUAL_ZONES.size())]
 	u.cyclic_poise=(species in [3,4]) and not is_summon
 	u.shell_dr=0.20 if species==4 else (0.14 if species==3 else (0.08 if not is_summon else 0.0))
 	u.traits={}
@@ -706,6 +819,22 @@ func enter(run):
 		for mode in [run.get("tide_echo",""),pressure_echo(run),run.get("rift_echo","") if room=="X" else ""]:
 			if mode in ECHO_KEYS:echo_modes.append(mode)
 	echo_mode=str(echo_modes[0]) if not echo_modes.is_empty() else ""
+	sovereign_phase_echo=echo_mode if echo_mode!="" else "bell"
+	sovereign_phase_idx=0
+	sovereign_shift_count=0
+	var raw_bv:=str(run.get("boss_variant",""))
+	boss_variant=raw_bv if (room=="H" and VARIANT_BOSS_META.has(raw_bv)) else ""
+	whale_tide_pressure=25 if (boss_variant=="abyssal_whale" and run_depth>=3) else 0
+	butcher_heat=30 if (boss_variant=="iron_lung" and run_depth>=3) else 0
+	butcher_overheat_end=0
+	eye_mirror_charges=1 if (boss_variant=="thousand_eye" and run_depth>=3) else 0
+	eye_core_exposed=false
+	eye_mirror_cd=0
+	janus_split_active=false
+	janus_split_cd=0
+	rogue_pressure=25 if (boss_variant=="rogue_sculptor" and run_depth>=3) else 0
+	lotus_karma_stacks=1 if (boss_variant=="black_lotus" and run_depth>=3) else 0
+	lotus_heal_siphon_end=0
 	if run.has("auto_policy") and run.auto_policy is Dictionary:
 		auto_policy=(run.auto_policy as Dictionary).duplicate(true)
 	glutton_kills=0
@@ -1501,12 +1630,14 @@ func active_warnings()->Array:
 			"combo_cancel_uid":str(t.get("combo_cancel_uid","")),
 		})
 	if boss_shock_wind>0:
+		var b_spec:=boss_shock_spec()
 		out.append({
 			"idx":0,
 			"uid":str(targets[0].get("uid","")) if not targets.is_empty() else "",
 			"tier":"boss",
-			"label":"失律钟鸣蓄力" if zone=="bell" else "闸门震荡蓄力",
+			"label":str(b_spec.windup_label),
 			"kind":"boss_shock",
+			"shock_id":str(b_spec.id),
 			"remaining":boss_shock_wind,
 			"duration":maxi(1,boss_shock_max),
 			"hit_at":boss_shock_hit_at if boss_shock_hit_at>0 else clock+boss_shock_wind,
@@ -1645,7 +1776,7 @@ func _interrupt_enemy(i:int, from_spasm:bool=false):
 		boss_shock_hit_at=0
 		boss_shock_cd=1100
 		interrupted_telegraph=true
-		announce("循环破韧 · 打断首领震荡！")
+		announce(str(boss_shock_spec().interrupt_label))
 	# 14 号 §3：抓取中破韧打断圣母 -> 猎犬落回原位，本战不重试抓取
 	if zone=="furnace" and room=="H" and i==0 and matron_fuse_state=="grabbing":
 		if not interrupted_telegraph:combat_moment.emit("interrupt",i,-1)
@@ -1684,9 +1815,21 @@ func hit(i,damage,src,ctx=null,force=0,bypass:bool=false):
 	if i==victim() and src>=0:force+=ceili(damage*.23)
 	# 首领左盾/胸甲未破减伤与拆后易伤
 	if room=="H" and i==0:
-		if zone=="reef" and 5 in torn:damage*=1.15
-		elif side==5 and foe.shell>0:damage*=.85
-		if zone=="bell" and 5 in torn:damage*=1.25
+		if boss_variant=="iron_lung" and clock<butcher_overheat_end:
+			damage*=1.25
+			force=ceili(float(force)*1.35)
+		elif boss_variant=="thousand_eye":
+			if eye_core_exposed:damage*=1.20
+			elif eye_mirror_charges>0 and src>=0 and damage>=18.0 and clock>=eye_mirror_cd:
+				eye_mirror_charges-=1
+				eye_mirror_cd=clock+50
+				_named_damage("千瞳折镜畸体 · 折镜反伤",8.0,false,1.0,false)
+				apply_player_status("fragile",1,300)
+				note("mirror_reflect",-1,0,eye_mirror_charges,"折镜反伤（余 %d 层）"%eye_mirror_charges)
+		elif boss_variant=="":
+			if zone=="reef" and 5 in torn:damage*=1.15
+			elif side==5 and foe.shell>0:damage*=.85
+			if zone=="bell" and 5 in torn:damage*=1.25
 	# 前排盾卫掩护后排（非贯穿/跳跃单体攻击减伤 30%，盾卫掩护毒蟾联动提升至 45%）
 	if int(foe.get("row",0))==1 and foe.drag<=clock and _has_front_guard() and src not in [0,2,5]:
 		if active_synergies.has("guard_toad") and _is_covered_toad(foe):
@@ -1794,6 +1937,25 @@ func hit(i,damage,src,ctx=null,force=0,bypass:bool=false):
 				fight_stats["first_break_tick"]=clock
 			if part not in torn:
 				torn.append(part)
+			if is_boss_unit and boss_variant!="" and part==5:
+				if boss_variant=="iron_lung":
+					butcher_heat=0
+					butcher_overheat_end=clock+350
+					announce("拆毁生物肺炉！强行降温并暴露 3.5s 破甲窗口！")
+				elif boss_variant=="thousand_eye":
+					eye_mirror_charges=0
+					eye_core_exposed=true
+					announce("粉碎裂镜千瞳核！折镜失效 · 眼核暴露（易伤 +20%）！")
+				elif boss_variant=="janus_split":
+					janus_split_active=false
+					janus_split_cd=0
+					announce("切断寄生脊索子体！后排双线追击已终止！")
+				elif boss_variant=="black_lotus":
+					lotus_karma_stacks=0
+					lotus_heal_siphon_end=0
+					foe.hp=maxi(1,int(foe.hp)-180)
+					dealt+=180
+					announce("粉碎黑莲煞骨丹炉！业火反噬 -180！")
 			# 飞肢按本次拆件的真实席位派发，torn 只用于奖励去重。
 			if review!=null:review.torn[src if src>=0 and src<6 else 6]+=1
 			note("limb_break", -1, i, part, broken_limb_part)
@@ -2091,38 +2253,126 @@ func borrow():
 	if heart=="heart_mimic":
 		mimic_stacks=mini(6,mimic_stacks+1)
 		grant_overclock(1.30,250,"幼神拟态心 · 借招超频 + 拟态×%d"%mimic_stacks)
-	if zone=="chamber" and room=="H":
+	if zone=="chamber" and room=="H" and boss_variant=="":
 		if grafted_active:
 			grafted_shell=maxi(0,grafted_shell-22)
 			if grafted_shell==0:_reclaim_grafted_arm()
 		if hijack_active:
 			_reverse_surge()
-	if zone in ["chamber","endless"]:
+	if room=="H" and boss_variant!="" and part in [4,5]:
+		if part==4:
+			reversed_at=maxi(clock+80,entry[1])
+			announce(str(VARIANT_BOSS_META[boss_variant].limbs[0])+"反夺  ·  "+str(VARIANT_BOSS_META[boss_variant].counter))
+		else:
+			match boss_variant:
+				"abyssal_whale":
+					heal_player(18.0*bm,"borrow")
+					add_ward(24.0*bm,"borrow_whale_sac",0,0.0,false)
+					whale_tide_pressure=maxi(0,whale_tide_pressure-40)
+					announce("深海育卵胎囊  ·  回血 + 护膜 + 泄潮压")
+				"iron_lung":
+					add_ward(26.0*bm,"borrow_butcher_lung",0,0.0,false)
+					butcher_heat=0
+					butcher_overheat_end=maxi(butcher_overheat_end,clock+350)
+					announce("铁笼生物肺炉  ·  护膜 + 强制过热破甲窗口")
+				"thousand_eye":
+					eye_mirror_charges=0
+					eye_core_exposed=true
+					for s in 6:
+						if slot_active(s):cd[s]=maxi(0,cd[s]-100)
+					announce("裂镜千瞳核  ·  碎镜易伤 + 全槽 -1.0s")
+				"janus_split":
+					janus_split_active=false
+					for i in targets.size():
+						if active(i):
+							apply_status(i,"bleed",3)
+							hit(i,roundi(38*bm),-1)
+					announce("寄生脊索子体  ·  断脊反撕 + 流血 ×3")
+				"rogue_sculptor":
+					add_ward(24.0*bm,"borrow_rogue_incubator",0,0.0,false)
+					rogue_pressure=0
+					for i in targets.size():
+						if active(i):hit(i,roundi(42*bm),-1)
+					announce("失控培养背囊  ·  护膜 + 全排破壳炮")
+				"black_lotus":
+					lotus_karma_stacks=0
+					lotus_heal_siphon_end=0
+					add_ward(26.0*bm,"borrow_lotus_censer",0,0.0,false)
+					for i in targets.size():
+						if active(i):
+							apply_status(i,"burn",3)
+							hit(i,roundi(40*bm),-1)
+					announce("黑莲煞骨丹炉  ·  护膜 + 全场业火反烧")
+		return
+	if zone=="chamber":
 		match part:
 			0:
 				add_ward(28.0*bm,"borrow_chamber_wing",0,0.0,false)
-				announce(("炽光翼刃" if zone=="chamber" else "畸骨锋刃")+"  ·  护膜 +%d"%roundi(28.0*bm))
+				announce("炽光翼刃  ·  护膜 +%d"%roundi(28.0*bm))
 			1:
 				for i in targets.size():
 					if active(i):
 						apply_status(i,"fragile",2)
 						hit(i,roundi(38*bm),-1)
-				announce(("黄金枢轮" if zone=="chamber" else "重铸甲壳")+"  ·  全场脆化 ×2 + 破甲")
+				announce("黄金枢轮  ·  全场脆化 ×2 + 破甲")
 			2:
 				mimic_stacks=mini(6,mimic_stacks+1)
 				grant_overclock(1.30,260,"拟态反制 · 超频")
-				announce(("拟态残臂" if zone=="chamber" else "孢血腺囊")+"  ·  拟态×%d + 超频"%mimic_stacks)
+				announce("拟态残臂  ·  拟态×%d + 超频"%mimic_stacks)
 			3:
 				heal_player(18.0*bm,"borrow")
 				for s in 6:
 					if slot_active(s):cd[s]=maxi(0,cd[s]-120)
-				announce(("圣骸法印" if zone=="chamber" else "契约印记")+"  ·  回血 + 全槽 -1.2s")
+				announce("圣骸法印  ·  回血 + 全槽 -1.2s")
 			4:
 				reversed_at=maxi(clock+80,entry[1])
-				announce(("自断武装反夺" if zone=="chamber" else "拟态巨臂反夺")+"  ·  逆转圣骸")
+				announce("自断武装反夺  ·  逆转圣骸")
 			5:
 				add_ward(34.0*bm,"borrow_chamber_heart",0,0.0,false)
-				announce(("黄金律心" if zone=="chamber" else "深渊核")+"  ·  护膜 +%d"%roundi(34.0*bm))
+				announce("黄金律心  ·  护膜 +%d"%roundi(34.0*bm))
+		return
+	if zone=="endless":
+		match part:
+			0:
+				for i in targets.size():
+					if active(i):
+						apply_status(i,"bleed",2)
+						hit(i,roundi(34*bm),-1)
+				announce("畸骨锋刃  ·  全场流血 ×2 + 裂斩")
+			1:
+				add_ward(30.0*bm,"borrow_endless_bastion",0,0.0,false)
+				var worst_k:=""
+				var worst_v:=0
+				for dk in ["burn","bleed","blight","fragile"]:
+					var dv:=int(player_statuses.get(dk,0))
+					if dv>worst_v:
+						worst_v=dv
+						worst_k=dk
+				if worst_k!="":player_statuses[worst_k]=maxi(0,worst_v-1)
+				announce("重铸甲壳  ·  护膜 +%d + 净蚀"%roundi(30.0*bm))
+			2:
+				heal_player(14.0*bm,"borrow")
+				for i in targets.size():
+					if active(i):
+						apply_status(i,"blight",2)
+						hit(i,roundi(22*bm),-1)
+				announce("孢血腺囊  ·  回血 + 全场孢蚀 ×2")
+			3:
+				pressure=mini(100,pressure+22)
+				for s in 6:
+					if slot_active(s):cd[s]=maxi(0,cd[s]-110)
+				announce("契约印记  ·  压力 +22 + 全槽 -1.1s")
+			4:
+				reversed_at=maxi(clock+80,entry[1])
+				announce("拟态巨臂反夺  ·  深渊裂斩逆转")
+			5:
+				add_ward(28.0*bm,"borrow_endless_core",0,0.0,false)
+				pressure=mini(100,pressure+25)
+				var soon_s:=-1
+				for s in 6:
+					if slot_active(s) and cd[s]>0 and (soon_s<0 or cd[s]<cd[soon_s]):soon_s=s
+				if soon_s>=0:cd[soon_s]=maxi(0,cd[soon_s]-140)
+				announce("深渊核  ·  护膜 +%d + 夺回压力 +25"%roundi(28.0*bm))
 		return
 	if zone=="spire":
 		match part:
@@ -2555,18 +2805,74 @@ func _resolve_skill_body(i:int):
 			t.shield_end=clock+420
 			announce("盲眼司祭 · 孢子肺腐雾弥漫")
 		"chamber_wing":
-			_deliver_enemy_attack(12.0*scale_d,true,1.1)
-			_deliver_enemy_attack(12.0*scale_d,true,1.1)
+			_deliver_enemy_attack(11.5*scale_d,true,1.1)
+			var w2_mul:=1.35 if int(player_statuses.get("fragile",0))>0 else 1.1
+			_deliver_enemy_attack(11.5*scale_d,true,w2_mul)
 		"chamber_gear":
-			_enemy_shield(i,170.0*scale_d)
+			_enemy_shield(i,145.0*scale_d)
 			t.shield_end=clock+420
-			_deliver_enemy_attack(13.0*scale_d,false,1.25)
+			for j in targets.size():
+				if j!=i and active(j) and int(targets[j].get("row",0))==0:
+					_enemy_shield(j,70.0*scale_d)
+					targets[j].shield_end=clock+420
+			_deliver_enemy_attack(12.5*scale_d,false,1.25)
 		"chamber_mimic":
-			_deliver_enemy_attack(11.0*scale_d,false,1.15)
-			apply_player_status("fragile",2,350)
+			if ids[0] in [0,10,11,39]:
+				_deliver_enemy_attack(11.0*scale_d,false,1.15)
+				apply_player_status("burn",2,350)
+				apply_player_status("fragile",1,350)
+			elif ids[0] in [1,16,38]:
+				_deliver_enemy_attack(6.0*scale_d,true,1.05)
+				_deliver_enemy_attack(6.0*scale_d,true,1.05)
+				apply_player_status("bleed",2,400)
+			else:
+				_deliver_enemy_attack(11.0*scale_d,false,1.15)
+				apply_player_status("fragile",2,350)
+				var ms:=-1
+				for s in 6:
+					if slot_active(s) and cd[s]>0 and (ms<0 or cd[s]<cd[ms]):ms=s
+				if ms>=0:cd[ms]+=45
+			note("mimic",-1,i,ids[0],"圣骸拟态体 · 拟态反制")
 		"chamber_law":
 			_deliver_enemy_attack(10.0*scale_d,false,1.1)
-			apply_player_status("blight",2,420)
+			apply_player_status("blight",1,420)
+			var ls:=-1
+			for s in 6:
+				if slot_active(s) and cd[s]>0 and (ls<0 or cd[s]<cd[ls]):ls=s
+			if ls>=0:cd[ls]+=55
+			for j in targets.size():
+				if j!=i and active(j) and int(targets[j].get("row",0))==0 and targets[j].shell>0:
+					_restore_enemy(j,"shell",10)
+		"endless_rend":
+			_deliver_enemy_attack(11.0*scale_d,true,1.1)
+			_deliver_enemy_attack(11.0*scale_d,true,1.1)
+			apply_player_status("bleed",2,420)
+		"endless_bastion":
+			_enemy_shield(i,150.0*scale_d)
+			t.shield_end=clock+420
+			for j in targets.size():
+				if j!=i and active(j) and int(targets[j].get("row",0))==0:
+					_enemy_shield(j,75.0*scale_d)
+					targets[j].shield_end=clock+420
+			_deliver_enemy_attack(13.0*scale_d,false,1.45,true)
+		"endless_blight":
+			_deliver_enemy_attack(10.5*scale_d,false,1.1)
+			apply_player_status("blight",2,450)
+			var low_j:=-1
+			var low_ratio:=2.0
+			for j in targets.size():
+				if active(j):
+					var r:=float(targets[j].hp)/float(maxi(1,targets[j].maximum))
+					if r<low_ratio:
+						low_ratio=r
+						low_j=j
+			if low_j>=0:
+				var bl_pen=maxf(0.4,1.0-0.12*int(targets[low_j].get("blight",0)))
+				_restore_enemy(low_j,"hp",roundi(float(targets[low_j].maximum)*0.06*bl_pen))
+		"endless_verdict":
+			_deliver_enemy_attack(11.0*scale_d,false,1.30)
+			apply_player_status("fragile",2,380)
+			pressure=maxi(0,pressure-10)
 		"creator_barrage":
 			var cdmg=(22.0 if boss_swap_kind=="bio" else (24.0 if boss_swap_kind=="sacred" else 20.0))*scale_d
 			_deliver_enemy_attack(cdmg,false,1.25,true)
@@ -2577,6 +2883,108 @@ func _resolve_skill_body(i:int):
 			_enemy_shield(i,340.0*scale_d)
 			t.shield_end=clock+420
 			announce("半苏醒造物主 · 黄金律心护膜")
+		"sovereign_cleave":
+			match sovereign_phase_echo:
+				"bell":
+					_deliver_enemy_attack(21.0*scale_d,false,1.35,true)
+					if slot_active(0):cd[0]+=50
+					announce("深渊主宰 · 钟律裂劈（主臂迟滞）")
+				"furnace":
+					_deliver_enemy_attack(20.0*scale_d,false,1.20,true)
+					apply_player_status("burn",2,400)
+					var s_pen=maxf(0.4,1.0-0.12*int(t.get("blight",0)))
+					_restore_enemy(i,"hp",roundi(95.0*s_pen))
+					announce("深渊主宰 · 熔渊噬劈（灼烧吸血）")
+				_:
+					_deliver_enemy_attack(10.5*scale_d,true,1.15,true)
+					_deliver_enemy_attack(10.5*scale_d,true,1.15,true)
+					apply_player_status("blight",2,450)
+					announce("深渊主宰 · 灵渊双裂斩")
+			_advance_sovereign_echo()
+		"sovereign_core_pulse":
+			var drained:=mini(pressure,12)
+			pressure=maxi(0,pressure-drained)
+			_deliver_enemy_attack(15.0*scale_d,false,1.15)
+			_enemy_shield(i,(290.0+float(drained)*6.0)*scale_d)
+			t.shield_end=clock+420
+			announce(("深渊主宰 · 虚空虹吸（抽压 -%d）"%drained) if drained>0 else "深渊主宰 · 深渊核过载护膜")
+		"whale_maw_whip":
+			_deliver_enemy_attack(18.0*scale_d,false,1.20,true)
+			whale_tide_pressure=mini(100,whale_tide_pressure+(35 if run_depth>=3 else 25))
+			announce("苍溟胎鲸 · 骨颚触鞭噬咬（潮压 %d%%）"%whale_tide_pressure)
+		"whale_egg_sac":
+			_enemy_shield(i,240.0*scale_d)
+			t.shield_end=clock+420
+			var w_pen:=maxf(0.4,1.0-0.12*int(t.get("blight",0)))
+			_restore_enemy(i,"hp",roundi(110.0*w_pen))
+			whale_tide_pressure=mini(100,whale_tide_pressure+20)
+			announce("苍溟胎鲸 · 吞噬胎囊回血（潮压 %d%%）"%whale_tide_pressure)
+		"butcher_chainsaw":
+			var oh_mul:=1.20 if clock<butcher_overheat_end else 1.0
+			for _k in 3:
+				_deliver_enemy_attack(6.8*scale_d*oh_mul,true,1.15,true)
+			apply_player_status("bleed",2,420)
+			_add_butcher_heat(45 if run_depth>=3 else 35)
+			announce("铁肺屠宰机 · 液压裂骨三连锯")
+		"butcher_bio_lung":
+			_enemy_shield(i,260.0*scale_d)
+			t.shield_end=clock+420
+			_add_butcher_heat(40)
+			announce("铁肺屠宰机 · 生物肺炉鼓风升温")
+		"eye_myriad_claw":
+			_deliver_enemy_attack(9.5*scale_d,true,1.10,true)
+			_deliver_enemy_attack(9.5*scale_d,true,1.10,true)
+			var delayed:=0
+			var cands_cd:Array=[]
+			for s in 6:
+				if slot_active(s) and cd[s]>0:cands_cd.append([cd[s],s])
+			cands_cd.sort_custom(func(a,b):return int(a[0])<int(b[0]))
+			for item in cands_cd:
+				cd[int(item[1])]+=50
+				delayed+=1
+				if delayed>=2:break
+			announce("千瞳折镜畸体 · 千手抓取迟滞")
+		"eye_mirror_core":
+			_enemy_shield(i,230.0*scale_d)
+			t.shield_end=clock+420
+			if not eye_core_exposed:
+				eye_mirror_charges=mini(3,eye_mirror_charges+(2 if run_depth>=3 else 1))
+			announce("千瞳折镜畸体 · 折镜反伤膜（%d层）"%eye_mirror_charges)
+		"janus_coffin_shield":
+			_enemy_shield(i,300.0*scale_d)
+			t.shield_end=clock+420
+			_deliver_enemy_attack(16.0*scale_d,false,1.35,true)
+			announce("双面裂脊者 · 裂棺重盾镇压")
+		"janus_spine_spawn":
+			_deliver_enemy_attack(17.0*scale_d,false,1.15,true)
+			apply_player_status("bleed",2,420)
+			announce("双面裂脊者 · 寄生脊索突袭")
+		"rogue_fused_arm":
+			_deliver_enemy_attack(11.5*scale_d,true,1.30,true)
+			apply_player_status("burn",2,400)
+			_deliver_enemy_attack(9.5*scale_d,true,1.10,true)
+			apply_player_status("bleed",2,400)
+			rogue_pressure=mini(100,rogue_pressure+35)
+			announce("失控造躯师 · 禁忌钻镰贯穿（压力 %d%%）"%rogue_pressure)
+		"rogue_incubator":
+			_enemy_shield(i,240.0*scale_d)
+			t.shield_end=clock+420
+			if targets.size()<MAX_ENTITIES:
+				_summon_ally(0,"失控造躯师 · 孵化畸变胚胎！")
+			rogue_pressure=mini(100,rogue_pressure+25)
+			announce("失控造躯师 · 培养背囊过载（压力 %d%%）"%rogue_pressure)
+		"lotus_demon_blade":
+			_deliver_enemy_attack((19.0+float(lotus_karma_stacks)*2.0)*scale_d,false,1.35,true)
+			apply_player_status("burn",2,400)
+			lotus_karma_stacks=mini(5,lotus_karma_stacks+1)
+			announce("黑莲镇狱明王 · 诛仙骨剑业火斩（业火 ×%d）"%lotus_karma_stacks)
+		"lotus_karmic_censer":
+			_enemy_shield(i,250.0*scale_d)
+			t.shield_end=clock+420
+			apply_player_status("blight",1,420)
+			lotus_heal_siphon_end=clock+400
+			lotus_karma_stacks=mini(5,lotus_karma_stacks+1)
+			announce("黑莲镇狱明王 · 黑莲煞骨丹炉燃火（业火 ×%d）"%lotus_karma_stacks)
 
 func _setup_environment():
 	next_bell=-1
@@ -2681,8 +3089,48 @@ func _trigger_bell_chime():
 func _step_boss_mechanics():
 	if room!="H" or not active(0):return
 	var b=targets[0]
+	# 新风格 6 位独立首领阶段与专属机制
+	if boss_variant!="":
+		var p2_pct:=65 if (boss_variant=="janus_split" and run_depth>=4) else (60 if (boss_variant=="black_lotus" and run_depth>=4) else 50)
+		if boss_phase==1 and b.hp*100<=b.maximum*p2_pct:
+			boss_phase=2
+			b.phase=2
+			match boss_variant:
+				"abyssal_whale":
+					whale_tide_pressure=mini(100,whale_tide_pressure+(50 if run_depth>=4 else 30))
+					_summon_ally(2,"二阶段 · 苍溟胎鲸吞噬回潮并释放深海幼体！")
+				"iron_lung":
+					b.sk_max=maxi(450,roundi(float(b.sk_max)*0.88))
+					_add_butcher_heat(45)
+					announce("二阶段 · 铁肺锅炉加压暴走！")
+				"thousand_eye":
+					if not eye_core_exposed and 5 not in torn:
+						eye_mirror_charges=mini(3,eye_mirror_charges+1)
+					_summon_ally(2,"二阶段 · 千瞳折镜折射出扭曲幻体！")
+				"janus_split":
+					if 5 not in torn:
+						janus_split_active=true
+						janus_split_cd=260
+						announce("二阶段 · 双面裂脊者反向分裂！脊索子体滑向后排双线夹击！")
+					else:
+						announce("二阶段 · 裂棺重压狂暴！")
+				"rogue_sculptor":
+					rogue_pressure=mini(100,rogue_pressure+45)
+					b.sk_max=maxi(460,roundi(float(b.sk_max)*0.88))
+					announce("二阶段 · 失控造躯师进入禁忌暴走！")
+				"black_lotus":
+					lotus_karma_stacks=mini(5,lotus_karma_stacks+2)
+					b.sk_max=maxi(460,roundi(float(b.sk_max)*0.88))
+					_summon_ally(2,"二阶段 · 黑莲镇狱明王显化魔相并唤出业火随从！")
+		if boss_variant=="janus_split" and janus_split_active and 5 not in torn:
+			janus_split_cd-=1
+			if janus_split_cd<=0:
+				janus_split_cd=300
+				_deliver_enemy_attack(9.5*_depth_dmg_mul(),false,1.10,false,"寄生脊索子体 · 后排追击")
+				apply_player_status("bleed",1,360)
+				note("janus_split_hit",-1,0,9,"脊索子体后排追击")
 	# 造物主心室 · 三阶段专属首领战（自断换装 → 反向嫁接 → 管路接管倒灌）
-	if zone=="chamber":
+	elif zone=="chamber":
 		if boss_phase==1 and b.hp*100<=b.maximum*66:
 			boss_phase=2
 			b.phase=2
@@ -2727,6 +3175,9 @@ func _step_boss_mechanics():
 		b.phase=2
 		if zone=="endless":
 			_summon_ally(2,"二阶段 · 深渊主宰唤出异化母体！")
+			_advance_sovereign_echo()
+			b.sk_max=maxi(460,roundi(float(b.sk_max)*0.86))
+			announce("二阶段 · 深渊换相过载（%s相）！"%str(ECHO_NAMES.get(sovereign_phase_echo,"")))
 		elif zone=="spire":
 			tide_interval=400 if high else 440
 			_summon_ally(1,"二阶段 · 盲眼司祭唤出深海电母！")
@@ -2763,25 +3214,87 @@ func _step_boss_mechanics():
 	if zone in ["furnace","spire"] and boss_bud_active and clock%320==0:
 		_deliver_enemy_attack(9.0*(1.2 if high else 1.0),false,1.0,false,"灵视菌芽" if zone=="spire" else "畸变再生芽")
 		apply_player_status("blight" if zone=="spire" else "burn",1,350)
-	# 本体循环震荡大招（可被二阶段循环破韧或麻痹打断）
-	var shock_disabled=(zone=="bell" and 4 in torn)
+	# 本体循环震荡大招（全部 11 位 BOSS 各自独立，可被二阶段循环破韧或麻痹打断）
+	var shock_disabled=(boss_variant=="" and zone=="bell" and 4 in torn)
 	if not shock_disabled:
+		var b_spec:=boss_shock_spec()
 		if boss_shock_wind>0:
 			boss_shock_wind-=1
 			if boss_shock_wind==0:
-				var sdmg=(16.0 if zone=="furnace" else (14.0 if zone=="bell" else 12.0))*(1.25 if high else 1.0)
-				if zone=="reef" and not room_curve.is_empty():sdmg+=6.0
-				_deliver_enemy_attack(sdmg,false,1.15,false,species_name(creatures[0])+" · "+("失律钟鸣" if zone=="bell" else "震荡"))
-				if zone=="bell":
-					for s in [0,4]:
-						if slot_active(s):cd[s]+=70
-					announce("失律钟鸣 · 延迟冷却！")
-				elif zone=="furnace":
-					apply_player_status("burn",2,400)
-					announce("熔炉沸血震荡！")
+				var hi_mul:=1.25 if high else 1.0
+				if boss_variant!="":
+					match boss_variant:
+						"abyssal_whale":
+							var w_dmg:=(13.0+float(whale_tide_pressure)*0.12)*hi_mul
+							whale_tide_pressure=0
+							_deliver_enemy_attack(w_dmg,false,1.25,false,"苍溟胎鲸 · 深海潮涌")
+							apply_player_status("blight",2,420)
+						"iron_lung":
+							var b_mul:=1.20 if clock<butcher_overheat_end else 1.0
+							_deliver_enemy_attack(16.0*hi_mul*b_mul,false,1.35,false,"铁肺屠宰机 · 超压蒸汽")
+							apply_player_status("burn",2,400)
+							_add_butcher_heat(30)
+						"thousand_eye":
+							_deliver_enemy_attack(14.0*hi_mul,false,1.15,false,"千瞳折镜畸体 · 不可名状凝视")
+							apply_player_status("fragile",2,380)
+							if not eye_core_exposed and 5 not in torn:
+								eye_mirror_charges=mini(3,eye_mirror_charges+1)
+						"janus_split":
+							_deliver_enemy_attack(15.0*hi_mul,false,1.25,false,"双面裂脊者 · 双面共鸣")
+							apply_player_status("fragile",1,360)
+							apply_player_status("bleed",1,360)
+						"rogue_sculptor":
+							var r_dmg:=(14.0+float(rogue_pressure)*0.10)*hi_mul
+							rogue_pressure=0
+							_deliver_enemy_attack(r_dmg,false,1.25,false,"失控造躯师 · 失控放压")
+							if slot_active(0):cd[0]+=55
+						"black_lotus":
+							var l_dmg:=(14.0+float(lotus_karma_stacks)*2.4)*hi_mul
+							lotus_karma_stacks=0
+							_deliver_enemy_attack(l_dmg,false,1.25,false,"黑莲镇狱明王 · 镇狱法轮")
+							apply_player_status("burn",2,400)
+							var ls_lotus:=-1
+							for s in 6:
+								if slot_active(s) and cd[s]>0 and (ls_lotus<0 or cd[s]<cd[ls_lotus]):ls_lotus=s
+							if ls_lotus>=0:cd[ls_lotus]+=70
 				else:
-					apply_player_status("fragile",1,350)
-					announce("闸门泄压震荡！")
+					match zone:
+						"bell":
+							_deliver_enemy_attack(14.0*hi_mul,false,1.15,false,species_name(creatures[0])+" · 失律钟鸣")
+							for s in [0,4]:
+								if slot_active(s):cd[s]+=70
+						"furnace":
+							_deliver_enemy_attack(16.0*hi_mul,false,1.15,false,species_name(creatures[0])+" · 熔炉沸血")
+							apply_player_status("burn",2,400)
+							if next_pool>clock+60:next_pool=maxi(clock+60,next_pool-100)
+						"spire":
+							_deliver_enemy_attack(14.0*hi_mul,false,1.15,false,species_name(creatures[0])+" · 灵视诅咒")
+							apply_player_status("blight",1,400)
+							var ss:=-1
+							for s in 6:
+								if slot_active(s) and cd[s]>0 and (ss<0 or cd[s]<cd[ss]):ss=s
+							if ss>=0:cd[ss]+=65
+						"chamber":
+							_deliver_enemy_attack(15.0*hi_mul,false,1.35,false,species_name(creatures[0])+" · 律法裁决")
+							apply_player_status("burn" if boss_swap_kind=="mech" else ("bleed" if boss_swap_kind=="bio" else "fragile"),1,380)
+						"endless":
+							_deliver_enemy_attack(15.0*hi_mul,false,1.25,false,species_name(creatures[0])+" · 深渊坍缩")
+							if sovereign_phase_echo=="bell":
+								var es:=-1
+								for s in 6:
+									if slot_active(s) and cd[s]>0 and (es<0 or cd[s]<cd[es]):es=s
+								if es>=0:cd[es]+=60
+							elif sovereign_phase_echo=="furnace":
+								apply_player_status("burn",2,400)
+							else:
+								apply_player_status("blight",2,420)
+							_advance_sovereign_echo()
+						_:
+							var sdmg:=12.0*hi_mul
+							if zone=="reef" and not room_curve.is_empty():sdmg+=6.0
+							_deliver_enemy_attack(sdmg,false,1.15,false,species_name(creatures[0])+" · 闸门震荡")
+							apply_player_status("fragile",1,350)
+				announce(str(b_spec.cast_label))
 				boss_shock_cd=950 if high else 1100
 		else:
 			boss_shock_cd-=1
@@ -2789,7 +3302,7 @@ func _step_boss_mechanics():
 				boss_shock_wind=240
 				boss_shock_max=240
 				boss_shock_hit_at=clock+240
-				note("windup",-1,0,240,"失律钟鸣蓄力" if zone=="bell" else "闸门震荡蓄力")
+				note("windup",-1,0,240,str(b_spec.windup_label))
 
 func enemy_step():
 	if over():
@@ -2808,7 +3321,7 @@ func enemy_step():
 		return
 	_step_spider_swarms()
 	if over():return
-	if zone=="chamber" and room=="H" and active(0) and 4 in torn and boss_swap_count<2 and boss_phase==1:
+	if zone=="chamber" and boss_variant=="" and room=="H" and active(0) and 4 in torn and boss_swap_count<2 and boss_phase==1:
 		boss_swap_count+=1
 		boss_swap_kind="bio" if boss_swap_kind=="mech" else "sacred"
 		torn.erase(4)
@@ -2827,7 +3340,7 @@ func enemy_step():
 		else:grafts.pop_front()
 	if reversed_at>=0 and clock>=reversed_at:
 		reversed_at=-1
-		var b_lbl="圣骸逆转  ·  造物主反噬" if zone=="chamber" else ("深渊反夺  ·  拟态重穿" if zone=="endless" else ("千眼灵视  ·  审判反穿" if zone=="spire" else ("沸血反抽  ·  泵臂贯穿" if zone=="furnace" else ("钟槌反震  ·  节拍逆转" if zone=="bell" else "逆转钻头  ·  贯穿反击"))))
+		var b_lbl:String=str(VARIANT_BOSS_META[boss_variant].counter) if (boss_variant!="" and VARIANT_BOSS_META.has(boss_variant)) else ("圣骸逆转  ·  造物主反噬" if zone=="chamber" else ("深渊反夺  ·  拟态重穿" if zone=="endless" else ("千眼灵视  ·  审判反穿" if zone=="spire" else ("沸血反抽  ·  泵臂贯穿" if zone=="furnace" else ("钟槌反震  ·  节拍逆转" if zone=="bell" else "逆转钻头  ·  贯穿反击")))))
 		var b_dmg=235 if zone in ["chamber","endless"] else (195 if zone=="spire" else (175 if zone=="furnace" else (145 if zone=="bell" else 125)))
 		announce(b_lbl)
 		note("blast",0,0,b_dmg,b_lbl)
@@ -2960,7 +3473,13 @@ func enemy_step():
 				t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
 				if t.sk_cd==0:
 					t.sk_cd=int(t.sk_max)
-					if zone in ["chamber","endless"]:_start_windup(i,230,"creator_barrage","造物主武装蓄力" if zone=="chamber" else "深渊巨臂蓄力")
+					if boss_variant!="" and VARIANT_BOSS_META.has(boss_variant):
+						var p4:Array=VARIANT_BOSS_META[boss_variant].p4
+						_start_windup(i,int(p4[2]),str(p4[0]),str(p4[1]))
+					elif zone=="chamber":_start_windup(i,230,"creator_barrage","造物主武装蓄力")
+					elif zone=="endless":
+						var slbl:="深渊巨臂 · 钟律裂劈" if sovereign_phase_echo=="bell" else ("深渊巨臂 · 熔渊噬劈" if sovereign_phase_echo=="furnace" else "深渊巨臂 · 灵渊裂斩")
+						_start_windup(i,220,"sovereign_cleave",slbl)
 					elif zone=="spire":_start_windup(i,230,"priest_eyes","千眼冠凝视蓄力")
 					elif zone=="furnace":_start_windup(i,230,"mother_pump","沸血泵臂蓄力")
 					elif zone=="bell":_start_windup(i,240,"overseer_hammer","肋骨钟槌蓄力")
@@ -2970,7 +3489,11 @@ func enemy_step():
 				t.sk2_cd=maxi(0,int(t.get("sk2_cd",0))-dec)
 				if t.sk2_cd==0:
 					t.sk2_cd=920 if zone=="reef" else 820
-					if zone in ["chamber","endless"]:_start_windup(i,200,"creator_heart","黄金律心护膜" if zone=="chamber" else "深渊核过载")
+					if boss_variant!="" and VARIANT_BOSS_META.has(boss_variant):
+						var p5:Array=VARIANT_BOSS_META[boss_variant].p5
+						_start_windup(i,int(p5[2]),str(p5[0]),str(p5[1]))
+					elif zone=="chamber":_start_windup(i,200,"creator_heart","黄金律心护膜")
+					elif zone=="endless":_start_windup(i,200,"sovereign_core_pulse","深渊核 · 虚空虹吸")
 					elif zone=="spire":_start_windup(i,200,"priest_lung","孢子肺喷发蓄力")
 					elif zone=="furnace":_start_windup(i,200,"mother_furnace","焚炉心囊喷发")
 					elif zone=="bell":_start_windup(i,180,"overseer_plate","发条胸甲过载")
@@ -2997,12 +3520,18 @@ func enemy_step():
 				t.sk_cd=maxi(0,int(t.get("sk_cd",0))-dec)
 				if t.sk_cd==0:
 					t.sk_cd=int(t.sk_max)
-					if zone in ["chamber","endless"]:
+					if zone=="chamber":
 						match sp:
-							0:_start_windup(i,170,"chamber_wing","炽光翼刃" if zone=="chamber" else "畸骨锋刃")
-							1:_start_windup(i,190,"chamber_gear","黄金枢轮" if zone=="chamber" else "重铸甲壳")
-							2:_start_windup(i,190,"chamber_mimic","拟态破绽" if zone=="chamber" else "孢血溅射")
-							3:_start_windup(i,200,"chamber_law","圣骸律印" if zone=="chamber" else "契约审讯")
+							0:_start_windup(i,170,"chamber_wing","炽光翼刃")
+							1:_start_windup(i,190,"chamber_gear","黄金枢轮")
+							2:_start_windup(i,190,"chamber_mimic","拟态破绽")
+							3:_start_windup(i,200,"chamber_law","圣骸律印")
+					elif zone=="endless":
+						match sp:
+							0:_start_windup(i,170,"endless_rend","畸骨锋刃")
+							1:_start_windup(i,190,"endless_bastion","重铸甲壳")
+							2:_start_windup(i,190,"endless_blight","孢血腺囊")
+							3:_start_windup(i,200,"endless_verdict","契约审讯")
 					elif zone=="spire":
 						match sp:
 							0:_start_windup(i,170,"spire_guard","菌丝凝盾")

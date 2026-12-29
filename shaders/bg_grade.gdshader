@@ -34,8 +34,7 @@ vec2 project_plane(vec2 uv, float depth) {
 	return 0.5 + p * (0.954 + perspective) + depth * parallax * vec2(0.017, 0.013);
 }
 
-vec3 valley(sampler2D far_plane, vec2 uv) {
-	vec3 color = texture(far_plane, project_plane(uv, -0.72)).rgb;
+vec3 valley(vec3 color, vec2 uv) {
 	vec2 mid = project_plane(uv, 0.12);
 	vec4 rig = texture(middle, mid);
 	// 远端骨架、缆线与山谷薄雾衔接。保留悬舱及绞盘的轮廓。
@@ -56,8 +55,7 @@ vec3 valley(sampler2D far_plane, vec2 uv) {
 	return mix(color, frame.rgb, frame.a);
 }
 
-vec3 aqueduct(sampler2D far_plane, vec2 uv) {
-	vec3 color = texture(far_plane, project_plane(uv, -0.9)).rgb;
+vec3 aqueduct(vec3 color, vec2 uv) {
 	vec2 p = project_plane(uv, 0.16);
 	// 分离图把瀑布中段、右侧拱骨底部截断。以中景坐标从原景接回瀑布落点和岩台。
 	float left = 1.0 - smoothstep(0.40, 0.52, p.x);
@@ -77,8 +75,7 @@ vec3 aqueduct(sampler2D far_plane, vec2 uv) {
 	return mix(color, bridge.rgb, bridge.a);
 }
 
-vec3 stage_depth(sampler2D far_plane, vec2 uv, bool furnace_flow) {
-	vec3 color = texture(far_plane, project_plane(uv, -0.82)).rgb;
+vec3 stage_depth(vec3 color, vec2 uv, bool furnace_flow) {
 	vec2 mid_uv = project_plane(uv, 0.14);
 	if (furnace_flow) {
 		float flow_x = smoothstep(0.35, 0.40, mid_uv.x) * (1.0 - smoothstep(0.60, 0.65, mid_uv.x));
@@ -129,13 +126,13 @@ vec3 grade_color(vec3 c, vec2 uv) {
 void fragment() {
 	vec4 col;
 	if (landscape == 1) {
-		col = vec4(valley(TEXTURE, UV), 1.0);
+		col = vec4(valley(texture(TEXTURE, project_plane(UV, -0.72)).rgb, UV), 1.0);
 	} else if (landscape == 2) {
-		col = vec4(aqueduct(TEXTURE, UV), 1.0);
+		col = vec4(aqueduct(texture(TEXTURE, project_plane(UV, -0.9)).rgb, UV), 1.0);
 	} else if (landscape == 3) {
-		col = vec4(stage_depth(TEXTURE, UV, false), 1.0);
+		col = vec4(stage_depth(texture(TEXTURE, project_plane(UV, -0.82)).rgb, UV, false), 1.0);
 	} else if (landscape == 4) {
-		col = vec4(stage_depth(TEXTURE, UV, true), 1.0);
+		col = vec4(stage_depth(texture(TEXTURE, project_plane(UV, -0.82)).rgb, UV, true), 1.0);
 	} else if (layered) {
 		vec2 uv = (UV - 0.5) * 0.985 + 0.5;
 		vec2 travel = parallax * vec2(0.006, 0.003);

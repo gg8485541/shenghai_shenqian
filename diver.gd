@@ -130,6 +130,11 @@ const V3_GROUPS:={
 const V3_SHOULDER:=Vector2(102,65)
 const V3_ELBOW:=Vector2(71,230)
 const V3_WRIST:=Vector2(94,348)
+# The far glove shows the inside of the hand. Both thumbs point forward.
+const V3_PALM_PATH:=V3_DIR+"arm/palm.png"
+const V3_PALM_WRIST:=Vector2(316,699)
+static var _palm_texture:Texture2D
+static var _palm_checked:=false
 const V3_HIP:=Vector2(66,55)
 const V3_KNEE:=Vector2(63,300)
 const V3_ANKLE:=Vector2(66,437)
@@ -335,15 +340,37 @@ func _v3_segment(key:String,a:Vector2,b:Vector2,u:Vector2,v:Vector2,width:float,
 	canvas.draw_texture(tex,-u,tint)
 	at()
 
+static func _far_palm()->Texture2D:
+	if not _palm_checked:
+		_palm_checked=true
+		if FileAccess.file_exists(V3_PALM_PATH):
+			var img:=Image.new()
+			if img.load_png_from_buffer(FileAccess.get_file_as_bytes(V3_PALM_PATH))==OK and img.detect_alpha()!=Image.ALPHA_NONE:
+				img.resize(187,525,Image.INTERPOLATE_LANCZOS)
+				img.fix_alpha_edges()
+				img.generate_mipmaps()
+				_palm_texture=ImageTexture.create_from_image(img)
+	return _palm_texture
+
 func _v3_arm(p:Vector2,upper:float,lower:float,show_hand:bool,near:bool,hand_flex:float=0.0,scale_mul:float=1.0,skip_forearm:bool=false)->Vector2:
 	var tint:=Color.WHITE if near else Color("ccbeb3")
 	var elbow:=p+Vector2.DOWN.rotated(upper)*(65.0*scale_mul)
 	var wrist:=elbow+Vector2.DOWN.rotated(lower)*(49.0*scale_mul)
+	if state.get("hunter") != null:
+		state.hunter.arm(self,p,elbow,wrist,near,show_hand,skip_forearm)
+		return elbow if skip_forearm else wrist
 	if has_v3_group("arm"):
 		var upper_r:=(V3_ELBOW-V3_SHOULDER).angle_to(elbow-p)
 		var lower_r:=(V3_WRIST-V3_ELBOW).angle_to(wrist-elbow)
 		if show_hand and not skip_forearm:
-			_v3_paint("hand",V3_WRIST,wrist,lower_r+0.09+0.16*hand_flex,Vector2.ONE*(0.398*scale_mul),tint)
+			var hand_angle:=lower_r+0.09+0.16*hand_flex
+			var palm:Texture2D=null if near else _far_palm()
+			if palm!=null:
+				at(wrist,hand_angle,Vector2.ONE*(0.398*scale_mul*0.62))
+				canvas.draw_texture(palm,-V3_PALM_WRIST*0.25,tint)
+				at()
+			else:
+				_v3_paint("hand",V3_WRIST,wrist,hand_angle,Vector2.ONE*(0.398*scale_mul),tint)
 		_v3_segment("upper_arm",p,elbow,V3_SHOULDER,V3_ELBOW,0.391*scale_mul,tint)
 		if not skip_forearm:
 			_v3_segment("forearm",elbow,wrist,V3_ELBOW,V3_WRIST,0.40*scale_mul,tint)
@@ -634,6 +661,8 @@ func _shoulder_plates(waist,bulk_sc,len_sc,side,is_hover:bool=false):
 		_graft("seed_black_carapace",joint+Vector2(side*6,3),86*bulk_sc,side*.12,side<0)
 
 func _compute_main_arm_pose(id:int,shoulder:Vector2,fx:Dictionary,pose_state:Dictionary,t_sec:float,walk_swing:float=0.0)->Dictionary:
+	if pose_state.get("unarmed",false) or pose_state.get("grip_preview") != null:
+		id=-1
 	var reach:=float(pose_state.get("thrust",0.0))
 	var slash:=float(pose_state.get("slash",0.0))
 	var guard:=float(pose_state.get("block",0.0))
@@ -812,17 +841,33 @@ func compute_pose(parts:Array,feet:Vector2,zoom:float,seconds:float,target:Vecto
 	var off_sh_local:=Vector2(-46.0*bulk_sc,-130.0*len_sc) if is_hover else Vector2(-44.0*bulk_sc,-120.0*len_sc)+(z_off_for(yaw_val,22.0) if depth_on else Vector2.ZERO)
 	var shoulder:=body*sh_local
 	var off_shoulder:=body*off_sh_local
+	var hunter=pose.get("hunter")
+	if hunter != null:
+		neck=body*hunter.local("neck",bulk_sc,len_sc)
+		back=body*hunter.local("back",bulk_sc,len_sc)
+		# The source chest mark is the respirator. Seat replacement organs below the collar.
+		chest_mid=body*(hunter.local("chest",bulk_sc,len_sc)+Vector2(c2.y*6,34*len_sc))
+		shoulder=body*hunter.local("far_shoulder",bulk_sc,len_sc)
+		off_shoulder=body*hunter.local("near_shoulder",bulk_sc,len_sc)
 	var head_tilt:=(0.025*breath+0.11*gaze+0.10*wind+0.055*drive-0.14*hurt+0.08*guard) if depth_on else (0.02*sin(seconds*1.6))
 	var back_lag_rot:=tilt-0.13-0.08*drive+0.10*wind+0.09*hurt+0.03*sin(seconds*2.1-0.65)
 	var id0:int=int(parts[0]) if parts.size()>0 else -1
 	var id1:int=int(parts[1]) if parts.size()>1 else -1
 	var main_arm:=_compute_main_arm_pose(id0,shoulder,effects.get(0,{}),pose,seconds,walk_swing)
 	var off_arm:=_compute_off_arm_pose(id1,off_shoulder,pose,seconds,walk_swing)
-	var j0:Vector2=shoulder if bool(pose.get("arm_detached",false)) else (main_arm.elbow if id0==38 else main_arm.wrist)
+	var j0:Vector2=shoulder if bool(pose.get("arm_detached",false)) else (main_arm.elbow if main_arm.is_stitch else main_arm.wrist)
+	if hunter != null and pose.hunter_knife:
+		hunter.knife_pose(main_arm,walk_swing,seconds,pose.grip_preview != null)
+		j0=main_arm.grip
+	elif pose.get("grip_preview") != null:
+		pose.grip_preview.pose(main_arm,seconds)
+		j0=main_arm.grip
 	var j1:Vector2=off_arm.center
 	var j2:Vector2=chest_mid
 	var head_xf:=Transform2D(head_tilt,Vector2((1.0-0.035*absf(gaze))*bulk_sc,bulk_sc),0.0,neck)
 	var j3:Vector2=head_xf*(Vector2(36.0,-50.0)+Vector2(3.55*gaze,2.4*head_pitch))
+	if hunter != null and pose.human_head:
+		j3=head_xf*((hunter.points.eye-hunter.points.neck)*hunter.S)
 	var j4:Vector2=back
 	var local_joints:Array[Vector2]=[j0,j1,j2,j3,j4,j5]
 	var world_joints:Array[Vector2]=[]
@@ -971,7 +1016,9 @@ func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false,solved:Dictionary
 	var tilt:=float(solved.get("tilt",0.0))
 	var mid:Vector2=solved.get("chest_mid",waist+Vector2((14.0 if is_hover else 22.0)*bulk_sc+c2.y*8.0,(-98.0 if is_hover else -84.0)*len_sc)+(_z_off(14.0) if (not is_hover and id==4) else Vector2.ZERO))
 	var frame_seed=str(state.get("gene_seeds",{}).get("frame",""))
-	if is_hover and has_piece("hover_chassis"):
+	if state.get("hunter") != null:
+		state.hunter.torso(self,solved,id)
+	elif is_hover and has_piece("hover_chassis"):
 		piece("hover_chassis",waist+Vector2(2.0*bulk_sc,-94.0*len_sc),0.205*maxf(bulk_sc,lerpf(1.0,len_sc,.55)))
 	elif str(state.get("body","diver"))=="embryo":
 		RibbonDraw.draw_forbidden(canvas,root,"pale_torso",waist+Vector2(6,-84*len_sc),0.0,Vector2(.76*bulk_sc,.76*len_sc),Vector2(.5,.52))
@@ -994,7 +1041,7 @@ func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false,solved:Dictionary
 		else:
 			piece_xy("suit",waist,suit_scale,tilt+yaw*0.04)
 	_shoulder_plates(waist,bulk_sc,len_sc,1,is_hover)
-	var organ_sc:float=0.88 if is_hover else 1.0
+	var organ_sc:float=.79 if state.get("hunter") != null else (0.88 if is_hover else 1.0)
 	if id>=0:
 		# 胸腔器官与躯干之间的接触阴影
 		canvas.glow(mid+Vector2(-4.0,10.0),54.0*bulk_sc*organ_sc,Color(0.0,0.0,0.0,0.42),1.1)
@@ -1041,13 +1088,30 @@ func chest(id,waist,len_sc=1.0,bulk_sc=1.0,is_hover:bool=false,solved:Dictionary
 		at()
 	joints[2]=mid
 
+func _draw_twin_gun(wrist:Vector2,forearm_angle:float,attack:Vector3):
+	# Local pixels in the 895 x 449 crop. Both barrel mouths share the collar transform.
+	var collar:=Vector2(58,300)
+	var size:=0.205*(1.0+0.045*attack.y-0.025*attack.x)
+	var scale_xy:=Vector2(size*(0.94+0.06*cos(yaw)),size)
+	var aim:=clampf(0.29+0.15*(forearm_angle+0.76)-0.18*attack.y+0.08*attack.z,-0.08,0.44)
+	var xf:=Transform2D(aim,scale_xy,0,wrist)
+	var crop:Rect2=PIECES[44][1]
+	var pivot:Vector2=PIECES[44][2]-crop.position
+	piece_xy(44,xf*(pivot-collar),scale_xy,aim)
+	for mouth in [Vector2(845,74),Vector2(854,214)]:
+		PartVfx.draw_muzzle_smoke(canvas,root,xf*(mouth-collar),aim-0.09,float(t),mouth.y*.01,attack.y,.54*_live_boost())
+	at()
+
 func side_arm(id,shoulder,fx,arm_pose:Dictionary={}):
 	var ap:Dictionary=arm_pose if not arm_pose.is_empty() else _compute_off_arm_pose(id,shoulder,state,t)
 	var guard:float=ap.guard
 	var c1:Vector3=ap.c1
 	var show_hand:bool=(id<0)
-	var wrist_lunge:=Vector2.ZERO if id==2 else (Vector2(-14.0*c1.y,-4.0*c1.y) if id==44 else Vector2(22.0*c1.y,12.0*c1.y))
-	var wrist:Vector2=_v3_arm(ap.shoulder,ap.upper,ap.lower,show_hand,true,float(ap.flex),1.0)+wrist_lunge
+	if state.get("hunter") != null:
+		state.hunter.arm(self,ap.shoulder,ap.elbow,ap.wrist,true,show_hand,false)
+	else:
+		_v3_arm(ap.shoulder,ap.upper,ap.lower,show_hand,true,float(ap.flex),1.0)
+	var wrist:Vector2=ap.wrist
 	var angle:float=ap.lower
 	if id>=0 and id!=2:
 		canvas.glow(wrist+Vector2(-4.0,4.0),24.0,Color(0.0,0.0,0.0,0.34),1.0)
@@ -1118,7 +1182,9 @@ func side_arm(id,shoulder,fx,arm_pose:Dictionary={}):
 		if not PartVfx.draw_animated_pliers(canvas,root,p43,.21*(1.0+c1.y*0.14),angle-.20-c1.y*0.24,float(t),0.36,c1.y,_live_boost()):
 			if has_piece(43):piece(43,p43,.20*(1.0+c1.y*0.14),angle-.20-c1.y*0.24)
 		at()
-	elif id in [40,20,44,19,41,21,42] and has_piece(id):
+	elif id==44 and has_piece(id):
+		_draw_twin_gun(wrist,angle,c1)
+	elif id in [40,20,19,41,21,42] and has_piece(id):
 		var off_sc:=.21*(1.0+c1.y*0.14-c1.x*0.05)
 		var off_rot:=angle-.22+0.20*c1.x-c1.y*0.26+0.08*c1.z+0.03*sin(t*2.6)
 		var off_pos:=wrist+Vector2(8.0,10.0 if id in [19,40,41] else 4.0)
@@ -1127,18 +1193,13 @@ func side_arm(id,shoulder,fx,arm_pose:Dictionary={}):
 			off_sc=.23*(1.0+sh_guard*0.14)
 			off_rot=angle-.20+0.12*sin(t*2.1)
 			piece_xy(id,wrist+Vector2(18.0*sh_guard,0.0),Vector2(off_sc*(0.92-0.10*sh_guard+0.06*cos(yaw*1.4)),off_sc),off_rot)
-		elif id==44:
-			piece_xy(id,wrist+Vector2(-10.0*c1.y,-4.0*c1.y),Vector2(off_sc*(0.94+0.06*cos(yaw)),off_sc),angle-.30-0.28*c1.y+0.08*c1.z)
 		elif id==19 and bool(state.get("depth_25d",true)):
 			var sc19:=0.25*(1.0+c1.y*0.14-c1.x*0.05)
 			var p19:=wrist+Vector2(18.0,6.0)
 			_draw_mesh_deform_piece(19,p19,Vector2(sc19*(0.94+0.06*cos(yaw)),sc19),angle-0.05+0.18*c1.x-0.28*c1.y,20.0+c1.y*26.0,5.2,5.2,0,20.0*c1.x-32.0*c1.y)
 		else:
 			piece_xy(id,off_pos,Vector2(off_sc*(0.94+0.06*cos(yaw)),off_sc),off_rot)
-		if id==44:
-			PartVfx.draw_muzzle_smoke(canvas,root,wrist+Vector2.from_angle(angle-.35)*96.0,angle-.35,float(t),0.62,c1.y,0.92*_live_boost())
-		else:
-			PartVfx.draw_player_organ_ambient(canvas,root,1,id,wrist+Vector2.from_angle(angle-.35)*36.0,angle-.35,float(t),(1.0+c1.y*0.6)*_live_boost(),bool(state.get("mild_gore",false)))
+		PartVfx.draw_player_organ_ambient(canvas,root,1,id,wrist+Vector2.from_angle(angle-.35)*36.0,angle-.35,float(t),(1.0+c1.y*0.6)*_live_boost(),bool(state.get("mild_gore",false)))
 		at()
 	joints[1]=wrist
 
@@ -1171,7 +1232,7 @@ func weapon(id,shoulder,fx,arm_pose:Dictionary={}):
 	var is_cannon:bool=ap.is_cannon
 	var is_stitch:bool=ap.is_stitch
 	var bare_hand:bool=bool(state.get("unarmed",false))
-	var skip_fore:bool=(id==38)
+	var skip_fore:bool=is_stitch
 	var hand:Vector2=_v3_arm(ap.shoulder,ap.upper,ap.lower,bare_hand,false,float(state.get("arm_flex",0.0)),1.0,skip_fore)
 	var angle:float=ap.weapon_angle
 	if bare_hand:
@@ -1426,7 +1487,10 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		canvas.glow(Vector2(12.0,4.0),168.0*bulk_sc,Color(0.0,0.03,0.03,0.88),0.12)
 	var waist:Vector2=solved.hip
 	var tilt:float=solved.tilt
-	if is_hover:
+	var hunter=pose.get("hunter")
+	if hunter != null and pose.human_legs:
+		hunter.lower(self,solved)
+	elif is_hover:
 		legs(parts[5],len_sc,bulk_sc,true,Vector2(waist.x,waist.y-float(solved.waist_y)),effects.get(5,{}),solved)
 	elif drider:
 		_draw_drider_lower(parts,len_sc,bulk_sc,pose)
@@ -1449,7 +1513,10 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		]
 		var p_cnt=int(pose.get("pustules",4))
 		_draw_pustules(dorsal_anchors,p_cnt,bool(pose.get("mild_gore",false)))
-	if not is_hover and str(pose.get("body","diver"))!="embryo":
+	if hunter != null:
+		if parts[4]<0:hunter.body_layer(self,"tank",solved)
+		hunter.body_layer(self,"spine",solved)
+	elif not is_hover and str(pose.get("body","diver"))!="embryo":
 		if depth_on and skel=="humanoid":
 			_draw_scarf_mesh(neck,tilt)
 		else:
@@ -1519,12 +1586,17 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		joints[0]=shoulder
 		socket(shoulder,31)
 	else:
-		weapon(parts[0],shoulder,effects.get(0,{}),solved.main_arm)
+		if hunter != null and pose.hunter_knife:
+			hunter.knife(self,solved.main_arm)
+		elif pose.get("grip_preview") != null:
+			pose.grip_preview.draw(self,solved.main_arm)
+		else:
+			weapon(parts[0],shoulder,effects.get(0,{}),solved.main_arm)
 	chest(parts[2],waist,len_sc,bulk_sc,is_hover,solved)
 	# The collar and notched fastener stay attached across torso swaps (hidden for relic heads with own brass collar).
 	var head_kind=str(pose.get("head","helmet"))
 	var has_mutant_collar=(frame_seed in ["seed_fetal_coil","seed_chitin_limb"] and AberrationDraw.has_assets())
-	if not is_hover and head_kind not in ["servo","twin"] and str(pose.get("body","diver"))!="embryo" and not has_mutant_collar:
+	if hunter == null and not is_hover and head_kind not in ["servo","twin"] and str(pose.get("body","diver"))!="embryo" and not has_mutant_collar:
 		var collar_rot:=lerpf(tilt,float(solved.head_tilt),0.35)
 		for band in [[34,"301919",6],[27,"8d261b",6],[5,"c64729",2]]:
 			canvas.ln(neck+Vector2(-42,band[2]).rotated(collar_rot),neck+Vector2(38,band[2]+1).rotated(collar_rot),Color(band[1]),band[0])
@@ -1536,12 +1608,21 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		at()
 	elif parts[3] in [51,33,52,57,53,54,34,55,58,35,56] and has_piece(parts[3]):
 		var h_sc:=.46 if parts[3]==51 else (.14 if parts[3]==58 else .22)
+		if hunter != null:h_sc*=.73
 		var h_gaze:=float(solved.gaze)
 		var h_pos:=neck+Vector2(4.0+3.0*h_gaze,-8.0).rotated(tilt)
+		var h_scale:=Vector2(h_sc*bulk_sc*(0.94+0.06*cos(yaw*1.3)),h_sc*bulk_sc*(1.0+0.015*sin(t*2.4)))
+		if parts[3]==51 and hunter!=null and pose.human_head:
+			# Place the crown opening over the visible eye on the underlying hunter.
+			var aperture:=Vector2(193,251)-(Vector2(PIECES[51][2])-PIECES[51][1].position)
+			h_pos=solved.local_joints[3]-(aperture*h_scale).rotated(solved.head_tilt)
 		canvas.glow(neck+Vector2(0.0,6.0),36.0*bulk_sc,Color(0.0,0.0,0.0,0.34),0.5)
-		piece_xy(parts[3],h_pos,Vector2(h_sc*bulk_sc*(0.94+0.06*cos(yaw*1.3)),h_sc*bulk_sc*(1.0+0.015*sin(t*2.4))),float(solved.head_tilt))
+		piece_xy(parts[3],h_pos,h_scale,float(solved.head_tilt))
 		PartVfx.draw_player_organ_ambient(canvas,root,3,parts[3],h_pos+Vector2(8.0,-46.0).rotated(float(solved.head_tilt)),-PI*0.45+float(solved.head_tilt),t,0.9,bool(state.get("mild_gore",false)))
 		at()
+	elif hunter != null:
+		if parts[3]==6:
+			eye(solved.local_joints[3],7,0.)
 	elif has_v3_group("head"):
 		_v3_head(neck,float(solved.head_tilt),float(solved.gaze),float(solved.head_pitch),parts[3]==6,bulk_sc)
 	else:
@@ -1635,7 +1716,7 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 				var p0=waist+Vector2((-18+li*22)*bulk_sc,(-88+li*18)*len_sc)
 				var wrig=sin(t*5.5+li*1.8)*8.0
 				canvas.ln(p0,p0+Vector2(24*bulk_sc,wrig),DARK,6.5)
-	if not is_hover:
+	if hunter == null and not is_hover:
 		canvas.rivet(neck+Vector2(-31,16),9)
 	var ab_tier:=int(pose.get("aberration_tier",0))
 	var want_seam:=bool(pose.get("seam_bridge",false))

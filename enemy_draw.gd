@@ -77,6 +77,74 @@ const CHAMBER_COURT_RIGS := {
 }
 const ENDLESS_BG := "res://art/endless/abyss_bg.png"
 const SOVEREIGN_ATLAS := "res://art/endless/sovereign.png"
+const VARIANT_BOSS_SPECS := {
+	"abyssal_whale": {
+		"atlas": "res://art/bosses/abyssal_whale.png",
+		"body": Rect2(56, 47, 683, 681),
+		"part4": Rect2(779, 48, 487, 364),
+		"part5": Rect2(758, 451, 246, 270),
+		"stump": Rect2(1029, 395, 267, 323),
+		"scale": 0.68,
+		"p4_off": Vector2(-128, -238),
+		"p5_off": Vector2(42, -315),
+		"color": Color("4ce8e0"),
+	},
+	"iron_lung": {
+		"atlas": "res://art/bosses/iron_lung.png",
+		"body": Rect2(138, 0, 530, 737),
+		"part4": Rect2(679, 73, 587, 262),
+		"part5": Rect2(666, 389, 312, 300),
+		"stump": Rect2(990, 405, 314, 266),
+		"scale": 0.68,
+		"p4_off": Vector2(-118, -285),
+		"p5_off": Vector2(-24, -225),
+		"color": Color("ff7a3c"),
+	},
+	"thousand_eye": {
+		"atlas": "res://art/bosses/thousand_eye.png",
+		"body": Rect2(54, 97, 656, 547),
+		"part4": Rect2(729, 67, 570, 327),
+		"part5": Rect2(709, 392, 318, 314),
+		"stump": Rect2(1063, 440, 237, 268),
+		"scale": 0.72,
+		"p4_off": Vector2(-132, -278),
+		"p5_off": Vector2(18, -252),
+		"color": Color("a6ff5e"),
+	},
+	"janus_split": {
+		"atlas": "res://art/bosses/janus_split.png",
+		"body": Rect2(34, 28, 651, 715),
+		"part4": Rect2(769, 29, 484, 342),
+		"part5": Rect2(685, 413, 349, 305),
+		"stump": Rect2(1027, 435, 285, 288),
+		"scale": 0.68,
+		"p4_off": Vector2(-95, -285),
+		"p5_off": Vector2(88, -250),
+		"color": Color("b88cff"),
+	},
+	"rogue_sculptor": {
+		"atlas": "res://art/bosses/rogue_sculptor.png",
+		"body": Rect2(39, 42, 539, 696),
+		"part4": Rect2(581, 26, 734, 316),
+		"part5": Rect2(634, 400, 291, 326),
+		"stump": Rect2(974, 415, 321, 311),
+		"scale": 0.68,
+		"p4_off": Vector2(-128, -298),
+		"p5_off": Vector2(72, -310),
+		"color": Color("ff5c72"),
+	},
+	"black_lotus": {
+		"atlas": "res://art/bosses/black_lotus.png",
+		"body": Rect2(147, 31, 452, 705),
+		"part4": Rect2(648, 50, 604, 414),
+		"part5": Rect2(634, 367, 348, 355),
+		"stump": Rect2(1044, 412, 225, 307),
+		"scale": 0.68,
+		"p4_off": Vector2(-126, -285),
+		"p5_off": Vector2(-12, -238),
+		"color": Color("5ef0a8"),
+	},
+}
 const SOVEREIGN_LAYERS := ["res://art/endless/depth/mantle.png","res://art/endless/depth/armor.png","res://art/endless/depth/crown.png"]
 const WARDEN_LAYERS := ["res://art/gate/depth/warden_back.png","res://art/gate/depth/warden_carapace.png","res://art/gate/depth/warden_front.png"]
 const OVERSEER_LAYERS := ["res://art/bell/depth/overseer_back.png","res://art/bell/depth/overseer_torso.png","res://art/bell/depth/overseer_front.png"]
@@ -2401,6 +2469,12 @@ func flying_limb_spec(zone: String, species: int, limb_part: String = "") -> Dic
 	# 优先按嫁接件与多部位专用名匹配
 	if limb_part == "shoulder_jaw":
 		return {"path": "sentinel/jaw_upper.png", "region": Rect2(), "scale": 0.24}
+	if limb_part.begins_with("variant:"):
+		var segs := limb_part.split(":")
+		if segs.size() >= 3 and VARIANT_BOSS_SPECS.has(segs[1]):
+			var vspec: Dictionary = VARIANT_BOSS_SPECS[segs[1]]
+			var reg: Rect2 = vspec.part5 if segs[2] == "5" else vspec.part4
+			return {"path": str(vspec.atlas), "region": reg, "scale": float(vspec.scale) * 0.55}
 	if limb_part == "back_hive":
 		return {"path": "crab/hive.png", "region": Rect2(), "scale": 0.17}
 	if limb_part == "arm_drill":
@@ -2480,6 +2554,65 @@ func draw_flying_limb(ci: CanvasItem, fl: Dictionary) -> bool:
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 	return true
 
+func variant_boss_joint_world(variant_id: String, part_id: int, feet: Vector2, sc: float, t: float, hit: float, wind: float) -> Vector2:
+	var vspec: Dictionary = VARIANT_BOSS_SPECS.get(variant_id, {})
+	if vspec.is_empty():
+		return feet + Vector2(-90, -260) * sc
+	var bob := Vector2(0.0, -9.0 * sin(t * 2.2) - wind * 10.0)
+	var off: Vector2 = vspec.p5_off if part_id == 5 else vspec.p4_off
+	var reach := Vector2(-wind * 26.0 + hit * 14.0, 0.0) if part_id == 4 else Vector2(hit * 10.0, 0.0)
+	return feet + (off + bob + reach) * sc
+
+func draw_variant_boss(ci: CanvasItem, variant_id: String, feet: Vector2, sc: float, t: float, opts: Dictionary = {}):
+	var vspec: Dictionary = VARIANT_BOSS_SPECS.get(variant_id, {})
+	if vspec.is_empty():
+		return
+	var sheet := tex(str(vspec.atlas))
+	if sheet == null:
+		return
+	var hit := float(opts.get("hit", 0.0))
+	var wind := float(opts.get("wind", 0.0))
+	var arm_broken := bool(opts.get("arm_broken", false))
+	var core_broken := bool(opts.get("core_broken", false))
+	var side := int(opts.get("side", 4))
+	var miniature := bool(opts.get("miniature", false))
+	var tone: Color = vspec.get("color", Color("8ce8ff"))
+	var bsc := float(vspec.scale) * sc
+	var bob := -9.0 * sin(t * 2.2)
+	var tint := Color.WHITE.lerp(Color(1.45, 0.92, 0.92), hit * 0.65)
+	var body_reg: Rect2 = vspec.body
+	var body_pos := feet + Vector2(hit * 14.0 - wind * 14.0, bob) * sc
+	if not miniature:
+		_draw_contact_shadow(ci, Vector2(0, 10), 215, 24, Color(0.03, 0.02, 0.06, 0.64), Transform2D(0, Vector2.ONE * sc, 0, feet))
+		PartVfx.draw_boss_seal(ci, Transform2D(0, Vector2.ONE * sc, 0, feet), "boss_abyss_vortex", Vector2(0, 6), 230.0, t * 0.38, Color(tone.r, tone.g, tone.b, 0.48 + wind * 0.28), 0.22)
+	# Draw part 5 behind/side if intact (or stump if broken)
+	var j5 := variant_boss_joint_world(variant_id, 5, feet, sc, t, hit, wind)
+	var p5_reg: Rect2 = vspec.stump if core_broken else vspec.part5
+	var p5_tint := tint * (Color(1.18, 1.12, 1.04) if side == 5 and not core_broken else Color.WHITE)
+	ci.draw_set_transform(j5, 0.05 * sin(t * 2.5), Vector2.ONE * (bsc * (0.48 if core_broken else 0.56)))
+	ci.draw_texture_rect_region(sheet, Rect2(-p5_reg.size * 0.5, p5_reg.size), p5_reg, p5_tint)
+	# Draw main body anchored at bottom-center
+	var body_draw_rect := Rect2(Vector2(-body_reg.size.x * 0.5, -body_reg.size.y), body_reg.size)
+	ci.draw_set_transform(body_pos, -wind * 0.04, Vector2.ONE * bsc)
+	ci.draw_texture_rect_region(sheet, body_draw_rect, body_reg, tint)
+	# Draw part 4 in front (or stump if broken)
+	var j4 := variant_boss_joint_world(variant_id, 4, feet, sc, t, hit, wind)
+	var p4_reg: Rect2 = vspec.stump if arm_broken else vspec.part4
+	var p4_tint := tint * (Color(1.22, 1.12, 1.02) if side == 4 and not arm_broken else Color.WHITE)
+	var p4_rot := (-0.18 * wind + 0.04 * sin(t * 2.8)) if not arm_broken else 0.0
+	ci.draw_set_transform(j4, p4_rot, Vector2.ONE * (bsc * (0.50 if arm_broken else 0.64)))
+	ci.draw_texture_rect_region(sheet, Rect2(-p4_reg.size * 0.5, p4_reg.size), p4_reg, p4_tint)
+	ci.draw_set_transform(Vector2.ZERO)
+	# 当前选中未破拆部位的金色锁定提示环
+	if not miniature:
+		var sel_ok := (side == 4 and not arm_broken) or (side == 5 and not core_broken)
+		if sel_ok:
+			var sel_p := j4 if side == 4 else j5
+			var sel_r := (62.0 if side == 4 else 50.0) * sc
+			var pulse := 0.55 + 0.45 * sin(t * 5.0)
+			ci.draw_arc(sel_p, sel_r, 0.0, TAU, 36, Color(1.0, 0.84, 0.36, 0.48 + 0.32 * pulse), 3.0 * sc, true)
+			ci.draw_arc(sel_p, sel_r + 7.0 * sc, 0.0, TAU, 36, Color(1.0, 0.90, 0.55, 0.22 + 0.16 * pulse), 1.6 * sc, true)
+
 func required_pack_paths() -> Array:
 	var out: Array = [
 		"art/reef/enemies.png",
@@ -2489,6 +2622,9 @@ func required_pack_paths() -> Array:
 		CHAMBER_COURT_ATLAS.trim_prefix("res://"),
 		CREATOR_BODY.trim_prefix("res://"), CREATOR_ATLAS.trim_prefix("res://"),
 		ENDLESS_BG.trim_prefix("res://"), SOVEREIGN_ATLAS.trim_prefix("res://"),
+		"art/bosses/abyssal_whale.png", "art/bosses/iron_lung.png",
+		"art/bosses/thousand_eye.png", "art/bosses/janus_split.png",
+		"art/bosses/rogue_sculptor.png", "art/bosses/black_lotus.png",
 		MUTATION_ICONS_A.trim_prefix("res://"), MUTATION_ICONS_B.trim_prefix("res://"),
 		MUTATION_FRAMES.trim_prefix("res://"),
 		SPIRE_BG.trim_prefix("res://"), SPIRE_ATLAS.trim_prefix("res://"),

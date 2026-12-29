@@ -15,3 +15,5 @@ dest_files=["res://docs/balance-20261227/rooms.章节.translation", "res://docs/
 
 compress=true
 delimiter=0
+unescape_keys=false
+unescape_translations=true

@@ -5,7 +5,7 @@ const Preferences=preload("res://preferences.gd")
 const GOLD=Color("efbf73")
 const PAPER=Color("fff1cf")
 const MAIN=["继续深潜","新的实验","实验室","训练靶场","游戏设置","退出游戏"]
-const DEV_ROWS=["2.5D 角色试装测试台","载入满配档 → 3假人测试场","载入满配档 → 实验室","用当前档进 3假人测试场","返回主菜单"]
+const DEV_ROWS=["2.5D 角色试装测试台","载入满配档 → 3假人测试场","载入满配档 → 实验室","用当前档进 3假人测试场","猎人 · 标准人体 V1","返回主菜单"]
 const DEV_BTN=Rect2(1310,822,248,50)
 const OPTIONS=["主音量","全屏显示","战斗震屏","自动急接","低血腥模式","音乐音量","音效音量","血液强度","组织碎片","屏幕强闪","伤害跳字","返回"]
 const ZONE_RESUME={"reef":"继续泄压肉渠","bell":"继续骨钟工坊","furnace":"继续炼血熔炉","spire":"继续灵视菌塔","chamber":"继续造物主心室","endless":"继续无尽深渊"}
@@ -196,7 +196,8 @@ func activate(direction=1):
 				get_tree().set_meta("practice",true)
 				get_tree().set_meta("dev_sandbox",true)
 				go("engine_room")
-			4:back()
+			4:go("body_lab")
+			5:back()
 		return
 	if page=="confirm" and selected==0:
 		back()
@@ -229,7 +230,7 @@ func bounds(i):
 	if page=="settings":
 		return Rect2(63,314+i*37,378,35)
 	if page=="dev":
-		return Rect2(63,328+i*65,388,57)
+		return Rect2(63,326+i*58,388,53)
 	return Rect2(63,328+i*65,345,57)
 
 func _input(event):
@@ -305,7 +306,7 @@ func _draw():
 			if eid in unlocked_endings:
 				e_names.append(str(Lab.ENDINGS[eid].title).replace(" ",""))
 		label("终局收录 %d / 3 · %s"%[unlocked_endings.size()," / ".join(e_names)],76,292,16,Color("7ef2ec"),font)
-	if page!="main":draw_rect(Rect2(46,268,424 if page=="dev" else 412,500 if page=="settings" else 410),Color("082329e8"))
+	if page!="main":draw_rect(Rect2(46,268,424 if page=="dev" else 412,500 if page=="settings" else (428 if page=="dev" else 410)),Color("082329e8"))
 	if page=="confirm":label("新实验将重置当前进度",82,311,23,GOLD,font)
 	if page=="settings":label("游 戏 设 置",82,300,21,GOLD,font)
 	if page=="dev":label("开 发 测 试 台   ·   F9",82,308,22,Color("7ef2ec"),font)

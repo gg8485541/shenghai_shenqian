@@ -108,34 +108,34 @@ static func draw_pierce_cone(canvas, origin: Vector2, dir_angle: float, thrust: 
 static func draw_blast_burst(canvas, pos: Vector2, power: float, tint := Color.WHITE, size := 390.0, with_debris := true, with_flash := true, opacity := 1.0, elem := "fire"):
 	Brush.burst(canvas, pos, power, tint, size, with_debris, with_flash, opacity, elem)
 
-static func draw_aim_beam(canvas, src: Vector2, dst: Vector2, power: float, tint := Color("5df7eb"), time := 0.0, opacity := 1.0):
+static func draw_aim_beam(canvas, src: Vector2, dst: Vector2, power: float, tint := Color("5df7eb"), time := 0.0, opacity := 1.0, detail := true, flash := true):
 	if power <= 0.01:
 		return
 	var p := clampf(power, 0.0, 1.0)
-	# 叠加只压低亮度，避免光束宽度被连带压到一个像素以下。
-	var alpha := p * opacity
+	var alpha := clampf(p * opacity, 0.0, 1.0)
 	if src.distance_squared_to(dst) > 64.0:
-		var width := 2.0 + 3.0 * p
-		canvas.draw_line(src, dst, Color(0.14, 0.07, 0.09, alpha * 0.52), width + 2.4, true)
-		canvas.draw_line(src, dst, Color(tint, alpha * 0.72), width, true)
-		canvas.draw_line(src, dst, Color(0.98, 0.96, 0.88, p * sqrt(opacity) * 0.90), 1.8, true)
-	# 准星中心留空，四片刻度在命中时收拢。
-	var radius := 29.0 + (1.0-p)*13.0
+		motion.beam(canvas, src, dst, time, alpha, tint, 0.92, detail and opacity > 0.45, flash and opacity > 0.45)
+	# 准星中心留空，四片非对称弧刃在命中时收拢
+	var radius := 28.0 + (1.0 - p) * 16.0
+	var edge := Brush.dark_edge_for(tint)
+	var core := Brush.core_for(tint)
 	for k in 4:
-		var a := time*0.95 + k*PI*0.5
-		canvas.arc(dst,radius,a,a+0.62,Color(Brush.INK,alpha*0.75),3.5)
-		canvas.arc(dst,radius,a,a+0.62,Color(tint.lerp(Brush.LIGHT,0.45),alpha),1.65)
+		var a := time * 1.15 + float(k) * PI * 0.5
+		Brush.sweep_crescent(canvas, dst, radius, a, a + 0.68, 5.2, Color(edge, alpha * 0.80), 0.72)
+		Brush.sweep_crescent(canvas, dst, radius, a + 0.04, a + 0.68, 2.8, Color(core, alpha * 0.95), 0.76)
 
 static func draw_bolt(canvas, pos: Vector2, prev_pos: Vector2, is_insect: bool, _time := 0.0, compact := false, mild := false):
 	var vel := pos - prev_pos
 	var ang := vel.angle() if vel.length_squared() > 0.25 else 0.0
-	var tint := element_color("blood",mild) if is_insect else Color("edbb8d")
+	var tint := element_color("blood", mild) if is_insect else Color("edbb8d")
 	var size := 0.78 if compact else 1.0
-	if vel.length_squared()>4.0:
-		Brush.shard(canvas,pos,pos-vel.normalized()*minf(49.0*size,vel.length()*1.9),4*size,Color(tint,0.66))
-	if not compact:canvas.glow(pos,24,Color(tint,0.36))
+	if vel.length_squared() > 4.0:
+		var tail_len := minf(58.0 * size, vel.length() * 2.2)
+		Brush.stroke3(canvas, pos - vel.normalized() * tail_len, pos, 5.0 * size, tint, 0.84)
+	if not compact:
+		canvas.glow(pos, 26.0, Color(tint, 0.42))
 	if not is_insect:
-		_blit(canvas,"ember_bolt",pos,ang,61*size,24*size,Vector2(0.72,0.5),tint)
+		_blit(canvas, "ember_bolt", pos, ang, 64.0 * size, 25.0 * size, Vector2(0.72, 0.5), tint)
 
 static func ward_element_for(sim) -> String:
 	if sim == null or sim.ward_ledger.is_empty():
@@ -182,21 +182,30 @@ static func draw_molt_shell(canvas, center: Vector2, radius: float, time: float)
 		Brush.fragment(canvas,"relic",center+Vector2.from_angle(a)*r,a+2.4,r*0.26,Color(1,1,1,0.84))
 
 static func draw_ground_shock(canvas, hero_pos: Vector2, progress: float, tint := Color("ff9742")):
-	var u := clampf(progress,0.0,1.0)
+	var u := clampf(progress, 0.0, 1.0)
 	if u <= 0.0 or u >= 1.0:
 		return
-	var p := hero_pos + Vector2(64.0+u*860.0,-14.0)
-	_wave(canvas,p,110.0+u*65.0,tint,1.0-u)
-	Brush.fragment(canvas,"smoke",p-Vector2(46,12),-1.1,96.0,Color(1,0.95,0.86,0.62*(1.0-u)))
+	var p := hero_pos + Vector2(64.0 + u * 860.0, -14.0)
+	_wave(canvas, p, 118.0 + u * 70.0, tint, 1.0 - u)
+	Brush.fragment(canvas, "flame", p + Vector2(18.0, -16.0), 0.35, 72.0 * (1.0 - u * 0.4), Color(1, 0.9, 0.75, 0.78 * (1.0 - u)))
+	Brush.fragment(canvas, "smoke", p - Vector2(46.0, 14.0), -1.1, 102.0, Color(1, 0.95, 0.86, 0.65 * (1.0 - u)))
 
 static func _wave(canvas, p: Vector2, radius: float, col: Color, alpha: float):
-	canvas.draw_set_transform(p,0.0,Vector2(1.0,0.26))
-	for k in 5:
-		var a := k*TAU/5.0 + radius*.003
-		var edge := radius + 4.0*sin(k*7.2+radius*.053)
-		Brush.rim(canvas,Vector2.ZERO,edge,a,a+1.10,8,Color(col,alpha))
-		Brush.rim(canvas,Vector2.ZERO,edge+5,a,a+.63+.19*sin(k),3,Color(Brush.LIGHT,alpha))
-		Brush.rim(canvas,Vector2.ZERO,edge*.79,a-.33,a+.37,5,Color(col,alpha*.48))
+	var a_cl := clampf(alpha, 0.0, 1.0)
+	if a_cl <= 0.02 or radius < 6.0:
+		return
+	var edge := Brush.dark_edge_for(col)
+	var core := Brush.core_for(col)
+	canvas.glow(p, radius * 1.18, Color(col, a_cl * 0.34), 0.28)
+	canvas.draw_set_transform(p, 0.0, Vector2(1.0, 0.27))
+	for k in 3:
+		var a := float(k) * TAU / 3.0 + radius * 0.004
+		var span := 1.72
+		var r_edge := radius + 4.0 * sin(float(k) * 5.2 + radius * 0.045)
+		Brush.sweep_crescent(canvas, Vector2.ZERO, r_edge, a, a + span, 22.0, Color(edge, a_cl * 0.84), 0.72)
+		Brush.sweep_crescent(canvas, Vector2.ZERO, r_edge, a + 0.05, a + span, 16.0, Color(col, a_cl * 0.94), 0.74)
+		Brush.sweep_crescent(canvas, Vector2.ZERO, r_edge + 5.0, a + 0.24, a + span, 5.2, Color(core, a_cl), 0.78)
+		Brush.sweep_crescent(canvas, Vector2.ZERO, r_edge * 0.74, a - 0.38, a + 0.85, 10.0, Color(col, a_cl * 0.45), 0.65)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 static func draw_hit_splatter(canvas, pos: Vector2, power: float, tint := Color.WHITE, rot := 0.0, size := 195.0):
@@ -351,22 +360,25 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 				Brush.impact(canvas,center,col,hit,angle,false,flash_on)
 		if enhanced:
 			if not is_ult or style in ["support","summon"]:continue
-			# 保持终极斩击、射线和爆炸的大轮廓，只保留一套碎片。
+			# 保持终极斩击、雷电、射线和爆炸的完整厚涂细节，仅适度收束亮度防止过曝。
 			if style=="ward":
-				Brush.rim(canvas,opts.get("hero_mid",dst_pos),143+23*u,-0.85,0.85,4.2,Color(col,power*alpha_mul))
+				var wm:Vector2=opts.get("hero_mid",dst_pos)
+				Brush.sweep_crescent(canvas,wm,143+23*u,-0.92,0.92,11.0,Color(Brush.dark_edge_for(col),power*alpha_mul*0.75),0.5)
+				Brush.sweep_crescent(canvas,wm,143+23*u,-0.88,0.88,6.5,Color(col,power*alpha_mul),0.5)
 				continue
-			detail=detail and style=="burst"
-			alpha_mul*=0.84
+			alpha_mul*=0.88
 
 		match style:
 			"slash":
-				var slash_sz := (263.0 if meta.get("wide",false) else 220.0)*sc_mul
+				var slash_sz := (268.0 if meta.get("wide",false) else 224.0)*sc_mul
 				if dense and not is_ult:
-					var start:=-1.51+1.54*(1-power*power)
-					var center:=dst_pos-Vector2(38,14)
-					var radius:=clampf(slash_sz*.445,42,129)
-					Brush.rim(canvas,center,radius,start,start+2.35-u*.55,9,Color(col,power*alpha_mul))
-					canvas.draw_arc(center,radius+3,start+.28,start+2.21-u*.55,18,Color(Brush.LIGHT,power*alpha_mul),1.8,true)
+					var start := -1.51 + 1.54 * (1.0 - power * power)
+					var center := dst_pos - Vector2(38, 14)
+					var radius := clampf(slash_sz * 0.445, 44.0, 129.0)
+					var sw := clampf(slash_sz * 0.11, 14.0, 26.0) * (0.6 + 0.4 * power)
+					Brush.sweep_crescent(canvas, center, radius, start, start + 2.38 - u * 0.55, sw * 1.18, Color(Brush.dark_edge_for(col), power * alpha_mul * 0.85), 0.75)
+					Brush.sweep_crescent(canvas, center, radius, start + 0.04, start + 2.38 - u * 0.55, sw * 0.88, Color(col, power * alpha_mul * 0.94), 0.77)
+					Brush.sweep_crescent(canvas, center, radius + sw * 0.22, start + 0.34, start + 2.38 - u * 0.55, 3.0, Color(Brush.core_for(col), power * alpha_mul), 0.82)
 				else:
 					draw_tinted_slash(canvas,dst_pos-Vector2(38,14),power,elem,slash_sz,-0.06,false,mild_gore,alpha_mul)
 				if meta.get("dual",false) and u >= 0.16:
@@ -393,7 +405,7 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 						motion.explosion(canvas,dst_pos+Vector2(0,42),u*1.94,.53*sc_mul,detail and not crowded and overlap<.35,flash_on and not warning,alpha_mul)
 					else:
 						var material := "metal" if mild_gore and elem=="blood" else elem
-						draw_blast_burst(canvas,dst_pos,power,col,254.0*sc_mul,detail,flash_on,alpha_mul,material)
+						draw_blast_burst(canvas,dst_pos,power,col,268.0*sc_mul,detail,flash_on,alpha_mul,material)
 				if layer != "ground":
 					var shell:bool=meta.get("vfx_kind")=="mortar"
 					Brush.impact(canvas,dst_pos,col,hit,-0.7,detail and not shell,flash_on)
@@ -405,24 +417,42 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 
 			"wave":
 				var center := dst_pos+Vector2(0.0,50.0)
-				var r := (78.0+u*(2.0-u)*110.0)*sc_mul
+				var r := (82.0+u*(2.0-u)*116.0)*sc_mul
 				_wave(canvas,center,r,col,power*alpha_mul)
 				if detail:
-					for side in [-1,1]:
-						var key := "ice" if elem=="frost" else ("spores" if elem=="blight" else "metal")
-						Brush.fragment(canvas,key,center+Vector2(side*r*0.86,-20.0*sin(u*PI)),side*0.7,54.0,Color(1,1,1,power*alpha_mul))
+					# 沿扩散波前缘立起元素波峰（冰晶/火舌/雷弧/圣柱/孢雾），保持中心通透
+					var crest_cnt := 4 if not crowded else 2
+					for k in crest_cnt:
+						var ang := lerpf(-0.18, PI + 0.18, float(k) / float(maxi(1, crest_cnt - 1)))
+						var pt := center + Vector2(cos(ang) * r * 0.90, sin(ang) * r * 0.25)
+						var lift_h := (26.0 + 38.0 * sin(u * PI)) * sc_mul
+						if elem == "frost":
+							Brush.fragment(canvas, "ice", pt + Vector2(0.0, -lift_h * 0.5), (float(k) - 1.5) * 0.28, 56.0 * sc_mul, Color(0.86, 0.98, 1.0, power * alpha_mul))
+						elif elem == "fire":
+							Brush.fragment(canvas, "flame", pt + Vector2(0.0, -lift_h * 0.55), 0.15 * sin(float(k) * 3.0), 62.0 * sc_mul, Color(1.0, 0.92, 0.78, power * alpha_mul))
+						elif elem == "arc":
+							motion.bolt(canvas, pt, pt + Vector2(cos(ang) * 18.0, -lift_h * 1.1), time, power * alpha_mul * 0.9, 0.45, t0 + float(k) * 4.3, false, col)
+						elif elem == "blight":
+							Brush.fragment(canvas, "spores", pt + Vector2(0.0, -lift_h * 0.45), float(k) * 0.5, 56.0 * sc_mul, Color(1.0, 1.0, 1.0, power * alpha_mul))
+						else:
+							Brush.stroke3(canvas, pt, pt + Vector2(cos(ang) * 16.0, -lift_h), 6.0 * sc_mul * power, col, power * alpha_mul * 0.9)
 
 			"beam":
-				draw_aim_beam(canvas,src_pos,dst_pos,power,col,time,alpha_mul)
-				if is_ult:
+				draw_aim_beam(canvas,src_pos,dst_pos,power,col,time,alpha_mul,detail and not crowded,flash_on)
+				if is_ult or detail:
 					Brush.impact(canvas,dst_pos,col,hit,(dst_pos-src_pos).angle(),detail,flash_on)
 
 			"arc":
-				if elem=="arc" and src_pos.distance_squared_to(dst_pos)>4:
-					motion.bolt(canvas,src_pos,dst_pos,time,power*sqrt(alpha_mul),clampf(sc_mul*.9,.65,1.1),fmod(t0,23.0),detail and flash_on and not crowded)
-				else:
-					PartVfx.draw_electric_arcs(canvas,Transform2D.IDENTITY,src_pos,dst_pos,time,t0,col,power*sqrt(alpha_mul),sc_mul*0.84,true)
-				Brush.impact(canvas,dst_pos,col,hit,(dst_pos-src_pos).angle(),detail,flash_on)
+				if src_pos.distance_squared_to(dst_pos) > 4.0:
+					var bolt_a := power * sqrt(alpha_mul)
+					var bolt_col: Color = motion.CYAN if elem == "arc" else col
+					motion.bolt(canvas, src_pos, dst_pos, time, bolt_a, clampf(sc_mul * 0.96, 0.68, 1.18), fmod(t0, 23.0), detail and not crowded, bolt_col)
+					if flash_on:
+						motion.star(canvas, src_pos, bolt_col, 24.0 * sc_mul, bolt_a * 0.85, time * 2.5)
+						motion.star(canvas, dst_pos, bolt_col, 36.0 * sc_mul, bolt_a, -time * 2.0)
+					if detail and not crowded:
+						PartVfx.draw_arc_burst(canvas, dst_pos, bolt_col, bolt_a * 0.85, sc_mul * 1.05, t0 * 3.7)
+				Brush.impact(canvas, dst_pos, col, hit, (dst_pos - src_pos).angle(), detail, flash_on)
 
 			"tendril":
 				var grab:bool=meta.get("organ")==3 or meta.get("code")=="tentacle_drag_all" or meta.get("weapon")=="hook"
@@ -431,66 +461,97 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 				if src_pos.distance_squared_to(tip)<1.0:continue
 				var d_vec: Vector2 = tip - src_pos
 				var side: Vector2 = d_vec.normalized().orthogonal() if d_vec.length_squared() > 4.0 else Vector2.UP
+				var segs := 18 if detail else 12
 				var pts := PackedVector2Array()
-				for k in 13:
-					var frac: float = float(k) / 12.0
-					var bend: float = sin(frac * PI) * (34.0 * sin(time * 9.0 + t0 * 5.0 + frac * 3.0))
-					pts.append(src_pos.lerp(tip, frac) + side * bend)
+				pts.resize(segs + 1)
+				var hw := PackedFloat32Array()
+				hw.resize(segs + 1)
+				for k in segs + 1:
+					var frac: float = float(k) / float(segs)
+					var bend: float = sin(frac * PI) * (36.0 * sin(time * 9.5 + t0 * 5.0 + frac * 3.8))
+					pts[k] = src_pos.lerp(tip, frac) + side * bend
+					hw[k] = lerpf(7.8, 1.8, pow(frac, 0.72)) * sc_mul * (0.65 + 0.35 * power)
+				var edge := Brush.dark_edge_for(col)
+				var core := Brush.core_for(col)
+				var al := power * alpha_mul
 				canvas.draw_set_transform(Vector2.ZERO)
-				canvas.draw_polyline(pts, Color(0.14, 0.07, 0.09, power * 0.65 * alpha_mul), 6.0 * sc_mul, true)
-				canvas.draw_polyline(pts, Color(col.r, col.g, col.b, power * 0.95 * alpha_mul), 3.3 * sc_mul, true)
-				canvas.draw_polyline(pts, Color(1.0, 0.96, 0.90, power * 0.75 * alpha_mul), 1.6 * sc_mul, true)
+				var w_buf := PackedFloat32Array()
+				w_buf.resize(segs + 1)
+				for k in segs + 1:
+					w_buf[k] = hw[k] * 1.48
+				Brush.tapered_strip(canvas, pts, w_buf, Color(edge, al * 0.86))
+				Brush.tapered_strip(canvas, pts, hw, Color(col, al * 0.96))
+				for k in segs + 1:
+					w_buf[k] = maxf(0.8, hw[k] * 0.38)
+				Brush.tapered_strip(canvas, pts, w_buf, Color(core, al * 0.82))
 				if detail:
-					# Run a travelling highlight along the actual bent strand.
-					for k in range(1,13):
-						var intensity:=maxf(0.0,1.0-absf(k-14.0*u)*.35)*power*alpha_mul
-						if intensity>.01:
-							canvas.draw_line(pts[k-1],pts[k],Color(col,intensity*.58),7.5*sc_mul,true)
-							Brush.shard(canvas,pts[k-1],pts[k],2,Color(Brush.LIGHT,intensity))
-				if grab and reach>0.88:
-					var ang:=d_vec.angle()
-					Brush.rim(canvas,tip,22,ang-1.6,ang+1.6,4,Color(Brush.BRASS,power*alpha_mul))
-					if meta.get("weapon")=="hook" and not crowded:
-						for k in range(1,12,2):
-							Brush.rim(canvas,pts[k],5.5,ang+0.35,ang+5.4,2.4,Color(Brush.BRASS,power*alpha_mul))
-				if detail and blood_level > 0 and not mild_gore and elem=="blood" and (not grab or reach>0.88):
+					# 沿触须疾驰的高亮能量脉动波
+					var pulse_idx := int(u * float(segs))
+					var p_pts := PackedVector2Array()
+					var p_hw := PackedFloat32Array()
+					for k in range(maxi(0, pulse_idx - 4), mini(segs + 1, pulse_idx + 4)):
+						p_pts.append(pts[k])
+						var fall := maxf(0.0, 1.0 - absf(float(k - pulse_idx)) / 4.2)
+						p_hw.append(hw[k] * (0.65 + 0.85 * fall))
+					if p_pts.size() >= 2:
+						Brush.tapered_strip(canvas, p_pts, p_hw, Color(core, al * 0.88))
+						canvas.glow(pts[clampi(pulse_idx, 0, segs)], 34.0 * sc_mul, Color(col, al * 0.44))
+				if grab and reach > 0.82:
+					var ang := d_vec.angle()
+					Brush.sweep_crescent(canvas, tip, 26.0 * sc_mul, ang - 1.75, ang + 1.75, 8.5 * sc_mul, Color(Brush.BRASS, al), 0.5)
+					Brush.impact(canvas, tip, col, hit, ang, detail, flash_on)
+					if meta.get("weapon") == "hook" and not crowded:
+						for k in range(2, segs, 3):
+							Brush.rim(canvas, pts[k], 6.5 * sc_mul, ang + 0.35, ang + 5.4, 2.8, Color(Brush.BRASS, al))
+				if detail and blood_level > 0 and not mild_gore and elem == "blood" and (not grab or reach > 0.82):
 					draw_hit_splatter(canvas, dst_pos, power * 0.82 * alpha_mul, col, t0 * 2.1, 145.0 * sc_mul)
 
 			"support":
-				# 只在接驳点内侧收束，不挡人物，也不与护盾外沿混淆。
-				var center:Vector2=opts.get("hero_mid",dst_pos)
-				var anchor:Vector2=joints[slot] if slot>=0 and slot<joints.size() else src_pos
-				var knot:=anchor.lerp(center,0.18+0.60*u)
-				var tone:=col.lerp(Brush.LIGHT,0.23)
-				for side in [-1.0,1.0]:
-					var a:float=side*PI*0.5+u*1.6
-					Brush.rim(canvas,knot,14+22*power,a-1.24,a+1.24,3.3,Color(tone,power*alpha_mul))
-					if detail:
-						Brush.fragment(canvas,"relic",knot+Vector2.from_angle(a)*(14+22*power),a,20,Color(1,1,1,power*alpha_mul))
-				Brush.shard(canvas,knot-Vector2(0,16),knot+Vector2(0,16),4,Color(Brush.LIGHT,power*alpha_mul))
+				# 紧致柔顺的螺旋上升光带，留空角色躯干与头部，清晰区分于护膜
+				var center: Vector2 = opts.get("hero_mid", dst_pos)
+				var foot_p := center + Vector2(0.0, 118.0)
+				motion.heal(canvas, foot_p, u * 1.65 + fmod(t0, 4.0), power * alpha_mul * 0.82, true, 0.46 * sc_mul, detail and not crowded, col)
+				var anchor: Vector2 = joints[slot] if slot >= 0 and slot < joints.size() else src_pos
+				var knot := anchor.lerp(center, 0.18 + 0.58 * u)
+				canvas.glow(knot, 34.0 * sc_mul, Color(col, power * alpha_mul * 0.42))
+				Brush.stroke3(canvas, knot + Vector2(0.0, 18.0), knot - Vector2(0.0, 26.0), 5.0 * sc_mul * power, col, power * alpha_mul)
 
 			"ward":
-				dst_pos = opts.get("hero_mid",dst_pos)
-				var foot_pos := dst_pos + Vector2(0,128)
-				PartVfx.draw_boss_seal(canvas,Transform2D.IDENTITY,seal_key,foot_pos,(92+u*56)*sc_mul,time*1.1,Color(col,power*0.52*alpha_mul),0.22)
-				Brush.rim(canvas,dst_pos,145+u*35,-0.93,0.93,5,Color(col,power*alpha_mul))
+				dst_pos = opts.get("hero_mid", dst_pos)
+				var foot_pos := dst_pos + Vector2(0.0, 128.0)
+				var al := power * alpha_mul
+				var r_w := (145.0 + u * 36.0) * sc_mul
+				var edge := Brush.dark_edge_for(col)
+				var core := Brush.core_for(col)
+				PartVfx.draw_boss_seal(canvas, Transform2D.IDENTITY, seal_key, foot_pos, (96.0 + u * 56.0) * sc_mul, time * 1.1, Color(col, al * 0.58), 0.24)
+				canvas.glow(dst_pos + Vector2(r_w * 0.72, 0.0), r_w * 0.55, Color(col, al * 0.34), 1.35)
+				Brush.sweep_crescent(canvas, dst_pos, r_w - 8.0, -1.04, 1.04, 28.0 * sc_mul, Color(col, al * 0.24), 0.5)
+				Brush.sweep_crescent(canvas, dst_pos, r_w, -1.02, 1.02, 14.0 * sc_mul, Color(edge, al * 0.88), 0.5)
+				Brush.sweep_crescent(canvas, dst_pos, r_w, -0.98, 0.98, 8.2 * sc_mul, Color(col.lerp(core, 0.2), al * 0.96), 0.5)
+				Brush.sweep_crescent(canvas, dst_pos, r_w + 4.0, -0.88, 0.88, 3.0 * sc_mul, Color(core, al), 0.5)
 				if detail:
-					Brush.fragment(canvas,"relic",dst_pos+Vector2(150+u*35,0),2.45,34.0,Color(1,1,1,power*alpha_mul))
+					Brush.fragment(canvas, "relic", dst_pos + Vector2(r_w + 4.0, 0.0), 2.45, 38.0 * sc_mul, Color(1, 1, 1, al * 0.94))
 
 			"summon":
-				var mid_p: Vector2 = src_pos.lerp(dst_pos, 0.25 + u * 0.45)
-				canvas.glow(mid_p, 92.0 * sc_mul, Color(col.r, col.g, col.b, power * (0.38 if flash_on else 0.14) * alpha_mul))
-				if detail:
-					for k in 7:
-						var axis:=Vector2.from_angle(2.4*k+u*2.8)
-						var offset:=axis*(12+power*(39+5*(k%3)))*sc_mul
-						Brush.shard(canvas,mid_p+offset,mid_p+offset*.64,2.4,Color(col,alpha_mul*power))
-						if k%2==0:
-							Brush.rim(canvas,mid_p,offset.length(),axis.angle()-.52,axis.angle(),2,Color(Brush.LIGHT,alpha_mul*power*.7))
+				var mid_p: Vector2 = src_pos.lerp(dst_pos, 0.28 + u * 0.44)
+				var al := power * alpha_mul
+				var vort_r := (64.0 + 36.0 * (1.0 - power * 0.5)) * sc_mul
+				canvas.glow(mid_p, vort_r * 1.35, Color(col.r, col.g, col.b, al * (0.46 if flash_on else 0.22)))
+				PartVfx.draw_boss_seal(canvas, Transform2D.IDENTITY, "boss_abyss_vortex" if elem in ["abyss", "blight", "blood"] else seal_key, mid_p + Vector2(0.0, 22.0 * sc_mul), vort_r, time * 1.8 + u * 2.2, Color(col.lerp(Color.WHITE, 0.25), al * 0.72), 0.34)
+				# 3 股向内旋涌的召唤能量丝带
+				for k in 3:
+					var a0 := float(k) * TAU / 3.0 + u * 3.6 + t0
+					var outer_p := mid_p + Vector2(cos(a0) * vort_r * 0.95, sin(a0) * vort_r * 0.55)
+					var inner_p := mid_p + Vector2(cos(a0 + 1.1) * vort_r * 0.18, -22.0 * sc_mul * u)
+					Brush.ribbon(canvas, outer_p, inner_p, 22.0 * sc_mul, 5.2 * sc_mul * power, col, al * 0.88, 12, true)
 				if elem == "blood" and not mild_gore:
-					PartVfx.draw_blood_mist(canvas, Transform2D.IDENTITY, mid_p, time, t0, power * 0.78 * alpha_mul, sc_mul, col)
+					PartVfx.draw_blood_mist(canvas, Transform2D.IDENTITY, mid_p, time, t0, al * 0.92, sc_mul * 1.15, col)
+				elif elem == "sacred":
+					PartVfx.draw_sacred_motes(canvas, Transform2D.IDENTITY, mid_p, time, t0, al * 0.95, sc_mul * 1.15)
+				elif elem == "frost":
+					PartVfx.draw_frost_mist(canvas, Transform2D.IDENTITY, mid_p, time, t0, al * 0.95, sc_mul * 1.15)
 				else:
-					PartVfx.draw_spores(canvas, Transform2D.IDENTITY, mid_p, time, t0, col, power * 0.78 * alpha_mul, sc_mul, mild_gore)
+					PartVfx.draw_spores(canvas, Transform2D.IDENTITY, mid_p, time, t0, col, al * 0.95, sc_mul * 1.18, mild_gore)
 
 			_:
 				Brush.impact(canvas,dst_pos,col,power*alpha_mul,t0*2.0,detail,flash_on)
@@ -553,33 +614,40 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 
 		var dir:=Vector2.from_angle(ang)
 		var normal:=dir.orthogonal()
-		# Tails sample earlier positions on the same arc. Secondary pieces drop first under load.
-		if detail and vk in ["missile","hive_heavy","icicle","slag_shot","prism_split","blood_shot","maggot"]:
-			var tone:=Color("ffae61")
-			if vk in ["icicle","prism_split"]:tone=Color("94e6ff")
-			if vk=="blood_shot":tone=element_color("blood",mild_gore)
-			if vk=="maggot":tone=element_color("blight" if mild_gore else "blood",mild_gore)
-			var last_p:=p
-			for k in range(1,8):
-				var phase:=maxf(0.0,u-.014*k)
-				var past:=from_p.lerp(to_p,phase)+Vector2(0,lift*sin(PI*phase))
-				var fade:=1.0-k/8.0
-				canvas.draw_line(last_p,past,Color(tone,.5*fade),5.2*fade,true)
-				if k%2==1:
-					var off:=normal*sin(k*4.0+u*12.0)*k*1.9
-					Brush.shard(canvas,past+off,past+off-dir*12,1.7,Color(tone,fade*.81))
-				last_p=past
-				if phase<=0:break
+		# 连续变宽能量尾迹（替代分段折线，密集时自动降级）
+		if detail and vk in ["missile", "hive_heavy", "icicle", "slag_shot", "prism_split", "blood_shot", "maggot", "mortar"]:
+			var tone := Color("ffae61")
+			if vk in ["icicle", "prism_split"]:
+				tone = Color("94e6ff")
+			elif vk == "blood_shot":
+				tone = element_color("blood", mild_gore)
+			elif vk == "maggot":
+				tone = element_color("blight" if mild_gore else "blood", mild_gore)
+			var steps := 10 if vk == "mortar" else 8
+			var step_dt := 0.018 if vk == "mortar" else 0.015
+			var t_pts := PackedVector2Array()
+			var t_hw := PackedFloat32Array()
+			var base_tw := (5.8 if vk == "mortar" else 4.2) * size
+			for k in steps:
+				var phase := maxf(0.0, u - step_dt * float(k))
+				var past := from_p.lerp(to_p, phase) + Vector2(0.0, lift * sin(PI * phase))
+				var fade := 1.0 - float(k) / float(steps)
+				t_pts.append(past)
+				t_hw.append(base_tw * fade)
+				if k % 2 == 1 and vk != "mortar":
+					var off := normal * sin(float(k) * 4.0 + u * 12.0) * float(k) * 1.9
+					Brush.shard(canvas, past + off, past + off - dir * 12.0, 1.7, Color(tone, fade * 0.82))
+				if phase <= 0.0:
+					break
+			if t_pts.size() >= 2:
+				Brush.tapered_strip(canvas, t_pts, t_hw, Color(tone, 0.56))
+				var c_hw := PackedFloat32Array()
+				c_hw.resize(t_hw.size())
+				for k in t_hw.size():
+					c_hw[k] = t_hw[k] * 0.42
+				Brush.tapered_strip(canvas, t_pts, c_hw, Color(Brush.core_for(tone), 0.78))
 		match vk:
 			"mortar":
-				if detail:
-					var last:=p
-					for k in range(1,10):
-						var phase:=maxf(0.0,u-.018*k)
-						var q:=from_p.lerp(to_p,phase)+Vector2(0,lift*sin(PI*phase))
-						canvas.draw_line(last,q,Color("ffb55e",.72-.078*k),7.0-.65*k,true)
-						last=q
-						if phase==0: break
 				# 炮弹与敌方危险圈分开，落点只用两枚向内合拢的准星。
 				if not compact:
 					for side in [-1.0,1.0]:
@@ -606,9 +674,7 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 				var w:float=(6.2 if vk=="bone_spear" else (1.7 if vk=="needle" else 3.8))*size
 				var tail:=p-dir*length*0.67
 				var tip:=p+dir*length*0.33
-				Brush.shard(canvas,tail,tip,w+1.7,Brush.INK)
-				Brush.shard(canvas,tail,tip,w,Color("d7bd95"))
-				canvas.draw_line(tail.lerp(tip,0.19),tip,Brush.LIGHT,1.3,true)
+				Brush.stroke3(canvas, tail, tip, w, Color("d7bd95"), 1.0)
 				if vk!="needle":
 					for side in [-1.0,1.0]:
 						Brush.shard(canvas,tail+normal*w*side*1.5,tail.lerp(tip,0.52),w*0.48,Brush.BRASS)
@@ -617,10 +683,9 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 			"blood_shot":
 				var blood:=element_color("blood",mild_gore)
 				if detail and not mild_gore:Brush.fragment(canvas,"drops",p-dir*17,ang,37,Color.WHITE)
-				Brush.shard(canvas,p,p-dir*46*size,6*size,blood)
-				canvas.disk(p,8*size,Brush.INK)
-				canvas.disk(p,6*size,blood)
-				canvas.disk(p+dir*2,2*size,Brush.LIGHT)
+				Brush.stroke3(canvas, p - dir * 48.0 * size, p + dir * 4.0, 6.2 * size, blood, 0.96)
+				canvas.disk(p, 5.5 * size, blood)
+				canvas.disk(p + dir * 2.0, 2.2 * size, Brush.LIGHT)
 
 			"slag_shot":
 				Brush.fragment(canvas,"flame",p-dir*17,ang-PI/2,51*size,Color.WHITE)
@@ -628,24 +693,22 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 				canvas.disk(p,3.5,Brush.LIGHT)
 
 			"sonic_shot":
+				var scol := element_color("arc")
 				for k in (1 if compact else 2):
-					var center:=p-dir*(13*k+9)
-					Brush.rim(canvas,center,15+k*6,ang-1.23,ang+1.23,5,Brush.INK)
-					Brush.rim(canvas,center,15+k*6,ang-1.23,ang+1.23,2.7,element_color("arc"))
+					var center := p - dir * (13.0 * float(k) + 9.0)
+					var sr := 16.0 + float(k) * 7.0
+					Brush.sweep_crescent(canvas, center, sr, ang - 1.32, ang + 1.32, 7.2, Brush.dark_edge_for(scol), 0.5)
+					Brush.sweep_crescent(canvas, center, sr, ang - 1.24, ang + 1.24, 4.2, scol, 0.5)
+					Brush.sweep_crescent(canvas, center, sr + 2.0, ang - 1.0, ang + 1.0, 1.8, Brush.core_for(scol), 0.5)
 
 			"eye_beam":
-				# Preserve actual flight and ricochet endpoints; never paint ahead of the projectile.
-				var tail_p:=from_p
-				var strength:=.6 if compact else 1.0
-				canvas.draw_set_transform(Vector2.ZERO)
-				canvas.draw_line(tail_p,p,Color(motion.HOT,.18*strength),15*size,true)
-				canvas.draw_line(tail_p,p,Color(motion.HOT,.9*strength),5*size,true)
-				canvas.draw_line(tail_p,p,Color("fff6dd",strength),2*size,true)
-				if opts.get("flash_on",true) and not compact:
-					motion.star(canvas,tail_p,motion.HOT,16,strength,ang)
-					motion.star(canvas,p,motion.HOT,19+19*u,strength,ang-.7)
-					if detail and u>.7:
-						motion.sparks(canvas,p,(u-.7)*.68,motion.FLARE,9,strength,ang,3.2,210)
+				# 保留实际弹道与弹射起止点，绝不超前绘制
+				var tail_p := from_p
+				var strength := 0.65 if compact else 1.0
+				var use_flash := bool(opts.get("flash_on", true)) and not compact
+				motion.beam(canvas, tail_p, p, time, strength, motion.HOT, 0.68 * size, detail and not compact, use_flash)
+				if use_flash and detail and u > 0.7:
+					motion.sparks(canvas, p, (u - 0.7) * 0.68, motion.FLARE, 9, strength, ang, 3.2, 210.0)
 
 			"maggot":
 				var mcol2: Color = element_color("blight" if mild_gore else "blood", mild_gore)
@@ -655,10 +718,10 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 				canvas.disk(p + Vector2.from_angle(ang) * 4.0, 2.8, Color("fff2d4"))
 
 			"prism_split":
-				for side in [-1.0,1.0]:
-					var split:Vector2=p-dir*36*size+normal*side*10*size
-					Brush.shard(canvas,split,p+dir*9,3.0,Color("87bdb7"))
-				Brush.shard(canvas,p-dir*24,p+dir*14,2.2,Brush.LIGHT)
+				for side in [-1.0, 1.0]:
+					var split: Vector2 = p - dir * 38.0 * size + normal * side * 11.0 * size
+					Brush.stroke3(canvas, split, p + dir * 10.0, 3.6 * size, Color("87bdb7"), 0.92)
+				Brush.stroke3(canvas, p - dir * 26.0, p + dir * 16.0, 2.8 * size, Color("b8f4ee"), 0.96)
 
 			_:
 				draw_bolt(canvas, p, prev_p, false, time)

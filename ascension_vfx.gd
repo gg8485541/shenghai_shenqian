@@ -138,163 +138,179 @@ static func lift(motion:String,wave:int,base:float)->float:
 		"gear","saw":return 46.0*side
 	return base
 
-static func draw_trail(c,what:String,p:Vector2,ang:float,col:Color,t:float,wave:int):
-	var dir:=Vector2.from_angle(ang)
-	var n:=dir.orthogonal()
-	var strength:=sin(PI*t)
-	var tone:=Color(col,strength*0.78)
+static func draw_trail(c, what: String, p: Vector2, ang: float, col: Color, t: float, wave: int):
+	var dir := Vector2.from_angle(ang)
+	var n := dir.orthogonal()
+	var strength := sin(PI * t)
+	if strength <= 0.02:
+		return
 	match what:
-		"fan","net","prism","pike","echo":
-			for side in [-1.0,1.0]:
-				var off:Vector2=n*side*(5.0+5.0*sin(PI*t))
-				Brush.shard(c,p+off,p+off*1.7-dir*58,1.9,tone)
-		"rain","flock","blast","bloom":
-			Brush.fragment(c,"sparks",p-dir*30,ang+PI,54,tone)
-		"gear","saw","cross","crescent","fang":
-			var a:=ang+(1.0 if wave%2 else -1.0)*t*TAU
-			Brush.rim(c,p,28,a,a+2.8,3.4,tone)
+		"fan", "net", "prism", "pike", "echo":
+			for side in [-1.0, 1.0]:
+				var off: Vector2 = n * side * (6.0 + 6.0 * strength)
+				Brush.stroke3(c, p + off * 1.6 - dir * 64.0, p + off, 2.8 * strength, col, strength * 0.85)
+		"rain", "flock", "blast", "bloom":
+			Brush.fragment(c, "sparks", p - dir * 30.0, ang + PI, 58.0, Color(col.lerp(Color.WHITE, 0.4), strength * 0.82))
+		"gear", "saw", "cross", "crescent", "fang":
+			var a := ang + (1.0 if wave % 2 else -1.0) * t * TAU
+			Brush.sweep_crescent(c, p, 30.0, a, a + 2.9, 7.5 * strength, Color(col, strength * 0.86), 0.76)
+			Brush.sweep_crescent(c, p, 31.0, a + 0.5, a + 2.9, 2.4 * strength, Color(Brush.core_for(col), strength), 0.82)
 		_:
-			Brush.shard(c,p,p-dir*70,2.5,tone)
+			Brush.stroke3(c, p - dir * 74.0, p, 3.6 * strength, col, strength * 0.86)
 
 # 每次只画一个短动作。环刃留空中心，防守动作沿角色外缘收束。
-static func draw(c,what:String,p:Vector2,u:float,r:float,col:Color,alpha:float,angle:float,detail:bool):
-	if what=="" or u>=0.91:return
-	var life:float=(1.0-smoothstep(0.20,0.91,u))*alpha
-	var fast:=1.0-pow(1.0-u,3)
-	var ink:=Color(Brush.INK,life*0.91)
-	var tone:=Color(col.lerp(Brush.LIGHT,0.13),life)
-	var light:=Color(Brush.LIGHT,life)
-	var gold:=Color(Brush.BRASS,life)
-	var dir:=Vector2.from_angle(angle)
-	var normal:=dir.orthogonal()
+static func draw(c, what: String, p: Vector2, u: float, r: float, col: Color, alpha: float, angle: float, detail: bool):
+	if what == "" or u >= 0.91:
+		return
+	var life: float = (1.0 - smoothstep(0.20, 0.91, u)) * alpha
+	if life <= 0.02:
+		return
+	var fast := 1.0 - pow(1.0 - u, 3.0)
+	var edge := Brush.dark_edge_for(col)
+	var core := Brush.core_for(col)
+	var ink := Color(edge, life * 0.90)
+	var tone := Color(col.lerp(core, 0.16), life * 0.96)
+	var light := Color(core, life)
+	var gold := Color(Brush.BRASS, life)
+	var dir := Vector2.from_angle(angle)
 	match what:
-		"saw","gear","rewind":
-			var spin:=fast*(-1.8 if what=="rewind" else 2.4)
-			var rad:=r*(1.18-fast*0.59 if what=="rewind" else 0.66+0.24*fast)
-			var count:=9 if what=="saw" else 6
+		"saw", "gear", "rewind":
+			var spin := fast * (-1.9 if what == "rewind" else 2.5)
+			var rad := r * (1.18 - fast * 0.58 if what == "rewind" else 0.68 + 0.25 * fast)
+			var count := 8 if what == "saw" else 6
+			c.glow(p, rad * 1.15, Color(col, life * 0.22))
 			for k in count:
-				var a:=TAU*k/count+spin
-				var v:=Vector2.from_angle(a)
-				var at:=p+v*rad
-				Brush.shard(c,at,at+v.rotated(1.02 if what=="saw" else -0.3)*r*0.32,4.6,ink)
-				Brush.shard(c,at,at+v.rotated(1.02 if what=="saw" else -0.3)*r*0.30,2.6,light if k%2 else tone)
+				var a := TAU * float(k) / float(count) + spin
+				var v := Vector2.from_angle(a)
+				var at := p + v * rad
+				Brush.stroke3(c, at, at + v.rotated(1.05 if what == "saw" else -0.32) * r * 0.36, 4.4, col if k % 2 == 0 else core, life)
 			for k in 3:
-				var a:=TAU*k/3+spin
-				Brush.rim(c,p,rad,a,a+1.93,5.7,ink)
-				Brush.rim(c,p,rad,a,a+1.91,3.3,gold if what=="gear" else tone)
-		"cross","crescent","fang":
-			for side in [-1.0,1.0]:
-				var axis:Vector2=Vector2.from_angle(angle+side*0.86)
-				if what=="cross":
-					var cut:=p+axis*r*(fast-0.6)
-					Brush.shard(c,cut-axis*r,cut+axis*r,6.2,ink)
-					Brush.shard(c,cut-axis*r,cut+axis*r,4.1,tone)
-					Brush.shard(c,cut-axis*r*0.7,cut+axis*r,1.5,light)
+				var a := TAU * float(k) / 3.0 + spin
+				Brush.sweep_crescent(c, p, rad, a, a + 1.96, 9.5, ink, 0.72)
+				Brush.sweep_crescent(c, p, rad, a + 0.05, a + 1.96, 6.2, gold if what == "gear" else tone, 0.75)
+				Brush.sweep_crescent(c, p, rad + 2.5, a + 0.35, a + 1.96, 2.2, light, 0.80)
+		"cross", "crescent", "fang":
+			c.glow(p, r * 0.95, Color(col, life * 0.28))
+			for side in [-1.0, 1.0]:
+				var axis: Vector2 = Vector2.from_angle(angle + side * 0.86)
+				if what == "cross":
+					var cut := p + axis * r * (fast - 0.55)
+					Brush.ribbon(c, cut - axis * r * 1.05, cut + axis * r * 1.05, side * r * 0.14, 8.5 * (0.6 + 0.4 * life), col, life, 14, true)
 				else:
-					var arc:float=angle+PI*0.5*side+(1.2*fast if what=="crescent" else 0.0)
-					var radius:=r*(1.2-0.64*fast if what=="fang" else 0.7+0.35*fast)
-					Brush.rim(c,p,radius,arc-1.04,arc+1.04,8,ink)
-					Brush.rim(c,p,radius,arc-1.04,arc+1.04,5,tone)
-					Brush.rim(c,p,radius+2,arc-0.85,arc+1.04,1.7,light)
-					if what=="fang":
-						for k in [-1,0,1]:
-							var tooth:=Vector2.from_angle(arc+k*0.51)
-							Brush.shard(c,p+tooth*radius,p+tooth*(radius-r*0.39),3.1,light)
-		"fan","pike","rain","spike":
-			for k in [-1,0,1]:
-				var axis:=dir.rotated(k*0.39 if what=="fan" else 0.0)
-				if what=="rain":axis=Vector2(0.24,0.97)
-				if what=="spike":axis=Vector2.UP.rotated(0.42*k)
-				var off:=float(k)*r*(0.43 if what=="rain" else 0.23)
-				var tip:=p+axis.orthogonal()*off+axis*r*(1.38*fast-0.2-absf(k)*0.22)
-				var end:=tip-axis*r*(1.55 if what=="pike" else 1.13)
-				Brush.shard(c,end,tip,5,ink)
-				Brush.shard(c,end,tip,3.5,tone)
-				Brush.shard(c,end.lerp(tip,0.32),tip,1.4,light)
-				if detail and what=="spike":Brush.fragment(c,"ice" if col==Brush.PALETTE.frost else "metal",end.lerp(tip,0.36),axis.angle()+PI/2,r*0.68,Color(1,1,1,life))
-		"lock","brand","prism":
-			var rad:=r*(1.22-0.72*fast if what!="prism" else 0.49+0.6*fast)
+					var arc_a: float = angle + PI * 0.5 * side + (1.25 * fast if what == "crescent" else 0.0)
+					var radius := r * (1.20 - 0.62 * fast if what == "fang" else 0.72 + 0.36 * fast)
+					var pw := 16.0 if what == "crescent" else 12.5
+					Brush.sweep_crescent(c, p, radius, arc_a - 1.12, arc_a + 1.12, pw * 1.2, ink, 0.74)
+					Brush.sweep_crescent(c, p, radius, arc_a - 1.08, arc_a + 1.12, pw * 0.88, tone, 0.76)
+					Brush.sweep_crescent(c, p, radius + 3.0, arc_a - 0.78, arc_a + 1.12, 3.0, light, 0.82)
+					if what == "fang":
+						for k in [-1, 0, 1]:
+							var tooth := Vector2.from_angle(arc_a + float(k) * 0.52)
+							Brush.stroke3(c, p + tooth * radius, p + tooth * (radius - r * 0.42), 3.8, core, life)
+		"fan", "pike", "rain", "spike":
+			for k in [-1, 0, 1]:
+				var axis := dir.rotated(float(k) * 0.39 if what == "fan" else 0.0)
+				if what == "rain":
+					axis = Vector2(0.24, 0.97)
+				elif what == "spike":
+					axis = Vector2.UP.rotated(0.42 * float(k))
+				var off := float(k) * r * (0.44 if what == "rain" else 0.24)
+				var tip := p + axis.orthogonal() * off + axis * r * (1.40 * fast - 0.18 - absf(float(k)) * 0.20)
+				var end := tip - axis * r * (1.58 if what == "pike" else 1.18)
+				Brush.stroke3(c, end, tip, 6.8 if what == "pike" else 5.6, col, life)
+				if detail and what == "spike":
+					Brush.fragment(c, "ice" if col == Brush.PALETTE.frost else "metal", end.lerp(tip, 0.36), axis.angle() + PI * 0.5, r * 0.70, Color(1, 1, 1, life))
+		"lock", "brand", "prism":
+			var rad := r * (1.22 - 0.70 * fast if what != "prism" else 0.50 + 0.60 * fast)
+			c.glow(p, rad * 0.95, Color(col, life * 0.24))
 			for k in 4:
-				var a:=k*PI/2+(fast*1.1 if what=="prism" else 0.0)
-				var v:=Vector2.from_angle(a)
-				if what=="brand":
-					Brush.shard(c,p+v*rad*0.3,p+v*rad*1.64,4.5,ink)
-					Brush.shard(c,p+v*rad*0.3,p+v*rad*1.64,3.0,light)
-				if what=="prism":
-					Brush.shard(c,p+v*rad,p+v.rotated(PI*0.5)*rad,3.7,tone)
-					Brush.shard(c,p+v*rad,p+v*rad*1.33,1.8,light)
+				var a := float(k) * PI * 0.5 + (fast * 1.15 if what == "prism" else 0.0)
+				var v := Vector2.from_angle(a)
+				if what == "brand":
+					Brush.stroke3(c, p + v * rad * 0.32, p + v * rad * 1.66, 5.2, col, life)
+				if what == "prism":
+					Brush.ribbon(c, p + v * rad, p + v.rotated(PI * 0.5) * rad, r * 0.08, 4.8, col, life * 0.92, 10, true)
+					Brush.stroke3(c, p + v * rad, p + v * rad * 1.38, 2.8, core, life)
 				else:
-					Brush.rim(c,p,rad,a-0.54,a+0.54,5.5,ink)
-					Brush.rim(c,p,rad,a-0.54,a+0.54,2.8,tone)
-					Brush.shard(c,p+v*rad*1.35,p+v*rad*0.8,2,light)
-		"net","stitch":
+					Brush.sweep_crescent(c, p, rad, a - 0.56, a + 0.56, 8.2, ink, 0.5)
+					Brush.sweep_crescent(c, p, rad, a - 0.52, a + 0.52, 4.6, tone, 0.5)
+					Brush.stroke3(c, p + v * rad * 1.38, p + v * rad * 0.78, 3.0, core, life)
+		"net", "stitch":
 			for k in 4:
-				var a:=k*PI/4+fast*0.46
-				if what=="net":
-					var pos:=p+Vector2.from_angle(a)*r*(1.13-0.29*fast)
-					# 电网沿边缘闭合，留出敌人脸部及读条。
-					var next:=p+(pos-p).rotated(PI*0.52)
-					var mid:=pos.lerp(next,0.54)+Vector2.from_angle(a+0.8)*r*0.14
-					for side in [-1.0,1.0]:
-						var elbow:Vector2=p+(mid-p)*side
-						Brush.shard(c,p+(pos-p)*side,elbow,2.3,tone)
-						Brush.shard(c,elbow,p+(next-p)*side,1.4,light)
-					Brush.rim(c,p,r*0.79,a*2-0.44,a*2+0.83,2,tone)
+				var a := float(k) * PI * 0.25 + fast * 0.46
+				if what == "net":
+					var pos := p + Vector2.from_angle(a) * r * (1.14 - 0.28 * fast)
+					var next := p + (pos - p).rotated(PI * 0.52)
+					var mid := pos.lerp(next, 0.52) + Vector2.from_angle(a + 0.85) * r * 0.18
+					for side in [-1.0, 1.0]:
+						var a0: Vector2 = p + (pos - p) * side
+						var e0: Vector2 = p + (mid - p) * side
+						var a1: Vector2 = p + (next - p) * side
+						var z_pts := PackedVector2Array([a0, a0.lerp(e0, 0.5) + Vector2(4.0, -5.0) * side, e0, e0.lerp(a1, 0.5) + Vector2(-4.0, 5.0) * side, a1])
+						var z_hw := PackedFloat32Array([2.6, 3.4, 3.8, 2.8, 1.8])
+						Brush.tapered_strip(c, z_pts, z_hw, tone)
+						var c_hw := PackedFloat32Array([1.1, 1.5, 1.7, 1.2, 0.8])
+						Brush.tapered_strip(c, z_pts, c_hw, light)
+					Brush.sweep_crescent(c, p, r * 0.80, a * 2.0 - 0.48, a * 2.0 + 0.88, 4.6, tone, 0.72)
 				else:
-					var v:=p+Vector2(0,r*(0.45*k-0.65))
-					var d:=Vector2(r*(0.63-0.39*fast),r*0.19)
-					Brush.shard(c,v-d,v+d,2.8,light)
-					Brush.shard(c,v+Vector2(-d.x,d.y),v+Vector2(d.x,-d.y),2.2,tone)
-		"fracture","blast":
+					var v := p + Vector2(0.0, r * (0.45 * float(k) - 0.65))
+					var d := Vector2(r * (0.64 - 0.38 * fast), r * 0.20)
+					Brush.stroke3(c, v - d, v + d, 3.8, core, life)
+					Brush.stroke3(c, v + Vector2(-d.x, d.y), v + Vector2(d.x, -d.y), 3.2, col, life)
+		"fracture", "blast":
+			c.glow(p, r * 1.1, Color(col, life * 0.30))
 			for k in (5 if detail else 3):
-				var axis:=Vector2.from_angle(k*2.4+angle)
-				if what=="fracture":axis.y*=0.41
-				var tip:=p+axis*r*(0.54+fast)
-				var elbow:=p.lerp(tip,0.56)+axis.orthogonal()*12
-				Brush.shard(c,p,elbow,5.6,ink)
-				Brush.shard(c,p,elbow,3.1,tone)
-				Brush.shard(c,elbow,tip,2.1,light)
-				if detail:Brush.fragment(c,"metal" if what=="fracture" else "sparks",tip,axis.angle(),r*0.56,Color(1,1,1,life))
-		"drain","flock","bloom","cleanse":
-			var inward:=what=="drain"
+				var axis := Vector2.from_angle(float(k) * 2.4 + angle)
+				if what == "fracture":
+					axis.y *= 0.42
+				var tip := p + axis * r * (0.58 + fast)
+				var elbow := p.lerp(tip, 0.54) + axis.orthogonal() * 14.0
+				Brush.stroke3(c, p, elbow, 6.2, col, life)
+				Brush.stroke3(c, elbow, tip, 4.0, core, life)
+				if detail:
+					Brush.fragment(c, "metal" if what == "fracture" else "sparks", tip, axis.angle(), r * 0.58, Color(1, 1, 1, life))
+		"drain", "flock", "bloom", "cleanse":
+			var inward := what == "drain"
 			for k in (6 if detail else 4):
-				var axis:=Vector2.from_angle(k*2.4+fast*(1.5 if inward else -0.86))
-				var rad:=r*(1.22-fast if inward else 0.41+fast*(0.6+0.14*(k%3)))
-				var pos:=p+axis*rad
-				if what=="cleanse":pos=p+Vector2(axis.x*r,(0.64-1.96*u)*r+axis.y*14)
-				if what=="flock":pos.y+=r*0.2*sin(14*u+k)
-				var tip:=Vector2.UP if what=="cleanse" else axis.rotated(-0.53)
-				Brush.shard(c,pos-tip*13,pos+tip*10,4.5,ink)
-				Brush.shard(c,pos-tip*12,pos+tip*9,2.9,light if k%2 else tone)
-				if detail and k%2==0:
-					var key:="spores" if what=="bloom" else ("relic" if what=="cleanse" else "sparks")
-					Brush.fragment(c,key,pos,axis.angle(),r*0.63,Color(1,1,1,life*0.86))
-		"echo","spring","reload":
+				var axis := Vector2.from_angle(float(k) * 2.4 + fast * (1.55 if inward else -0.90))
+				var rad := r * (1.24 - fast if inward else 0.42 + fast * (0.62 + 0.14 * float(k % 3)))
+				var pos := p + axis * rad
+				if what == "cleanse":
+					pos = p + Vector2(axis.x * r, (0.64 - 1.96 * u) * r + axis.y * 14.0)
+				elif what == "flock":
+					pos.y += r * 0.22 * sin(14.0 * u + float(k))
+				var tip_d := Vector2.UP if what == "cleanse" else axis.rotated(-0.53)
+				Brush.ribbon(c, pos - tip_d * 20.0, pos + tip_d * 14.0, 7.0 * (1.0 if k % 2 == 0 else -1.0), 4.6, col if k % 2 == 0 else core, life, 10, true)
+				if detail and k % 2 == 0:
+					var key := "spores" if what == "bloom" else ("relic" if what == "cleanse" else "sparks")
+					Brush.fragment(c, key, pos, axis.angle(), r * 0.64, Color(1, 1, 1, life * 0.88))
+		"echo", "spring", "reload":
 			for k in 3:
-				var phase:=clampf((u-0.085*k)*1.83,0.0,1.0)
-				if phase<=0.0:continue
-				var rad:=r*(0.30+0.81*phase)
-				var pos:=p
-				if what!="echo":
-					pos+=Vector2(0,(0.47*k-0.54)*r)
-					rad=r*(1.22-phase*0.53)
-				var a:float=0.2 if what=="echo" else (-PI/2 if what=="spring" else PI/2)
-				Brush.rim(c,pos,rad,a-0.81,a+0.81,6,ink)
-				Brush.rim(c,pos,rad,a-0.81,a+0.81,3,light if k==1 else tone)
-		"forge","wings","shell":
-			for side in [-1.0,1.0]:
-				var a:float=side*(0.36+0.44*fast)
-				if what=="wings":
+				var phase := clampf((u - 0.085 * float(k)) * 1.83, 0.0, 1.0)
+				if phase <= 0.0:
+					continue
+				var rad := r * (0.32 + 0.82 * phase)
+				var pos := p
+				if what != "echo":
+					pos += Vector2(0.0, (0.47 * float(k) - 0.54) * r)
+					rad = r * (1.22 - phase * 0.52)
+				var a: float = 0.2 if what == "echo" else (-PI * 0.5 if what == "spring" else PI * 0.5)
+				Brush.sweep_crescent(c, pos, rad, a - 0.88, a + 0.88, 9.5, ink, 0.5)
+				Brush.sweep_crescent(c, pos, rad, a - 0.84, a + 0.84, 5.4, light if k == 1 else tone, 0.5)
+		"forge", "wings", "shell":
+			for side in [-1.0, 1.0]:
+				var a: float = side * (0.36 + 0.44 * fast)
+				if what == "wings":
 					for k in 4:
-						var axis:=Vector2.from_angle(-PI/2+side*(0.37+0.22*k+0.48*fast))
-						var at:=p+Vector2(side*0.36*r,0.22*r)
-						var tip:=at+axis*r*(1.16-0.14*k)
-						Brush.shard(c,at,tip,6.1,ink)
-						Brush.shard(c,at,tip,3.7,light if k==0 else tone)
+						var axis := Vector2.from_angle(-PI * 0.5 + side * (0.37 + 0.22 * float(k) + 0.48 * fast))
+						var at := p + Vector2(side * 0.36 * r, 0.22 * r)
+						var tip := at + axis * r * (1.18 - 0.14 * float(k))
+						Brush.ribbon(c, at, tip, side * r * 0.14, 7.2 - float(k) * 0.8, core if k == 0 else col, life, 12, true)
 				else:
-					var rad:=r*(0.61+0.42*fast if what=="shell" else 1.32-0.55*fast)
-					var start:float=side*PI/2+a*0.54
-					Brush.rim(c,p,rad,start-1.28,start+1.28,9.2,ink)
-					Brush.rim(c,p,rad,start-1.28,start+1.28,5.6,tone)
-					Brush.rim(c,p,rad+3,start-1.28,start+1.28,1.8,light)
-					if detail:Brush.fragment(c,"metal" if what=="forge" else "relic",p+Vector2.from_angle(start)*rad,a,r*0.69,Color(1,1,1,life))
+					var rad := r * (0.62 + 0.42 * fast if what == "shell" else 1.32 - 0.54 * fast)
+					var start: float = side * PI * 0.5 + a * 0.54
+					Brush.sweep_crescent(c, p, rad, start - 1.32, start + 1.32, 13.5, ink, 0.5)
+					Brush.sweep_crescent(c, p, rad, start - 1.28, start + 1.28, 8.6, tone, 0.5)
+					Brush.sweep_crescent(c, p, rad + 3.0, start - 1.15, start + 1.15, 2.8, light, 0.5)
+					if detail:
+						Brush.fragment(c, "metal" if what == "forge" else "relic", p + Vector2.from_angle(start) * rad, a, r * 0.70, Color(1, 1, 1, life))

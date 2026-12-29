@@ -13,6 +13,9 @@ const FURNACE_ROOMS={"A":"心泵闸口","B":"沸血浅池","C":"熔丝巢穴","D
 const SPIRE_ROOMS={"A":"灵视门廊","B":"白骨圣廊","C":"深海菌池","D":"神经汇井","E":"净蚀圣龛","F":"双波菌庭","G":"神经菌坛","H":"盲眼司祭"}
 const CHAMBER_ROOMS={"A":"失重门厅","B":"黄金齿廊","C":"裂变圣阶","D":"心室汇轴","E":"静默胚胎龛","F":"双波拟态庭","G":"造躯圣坛","H":"半苏醒造物主"}
 const ENDLESS_ROOMS={"A":"深渊断层","B":"变体猎场","C":"异端裂隙","D":"回响汇井","E":"余烬静室","F":"双波深渊","G":"契约精英","H":"深渊主宰"}
+const ZONE_VARIANT_BOSS={"reef":"abyssal_whale","bell":"janus_split","furnace":"iron_lung","spire":"thousand_eye","chamber":"rogue_sculptor"}
+const ENDLESS_EARLY_BOSSES=["abyssal_whale","iron_lung","janus_split"]
+const ENDLESS_FULL_BOSSES=["abyssal_whale","iron_lung","janus_split","thousand_eye","rogue_sculptor","black_lotus"]
 const MAX_EXTRA_SAMPLES=2
 const GRAFT_WHITELIST={
 	"back_socket":[
@@ -105,6 +108,12 @@ func zone_id()->String:
 
 func room_name(key:String)->String:
 	if key=="X":return "章节裂隙"
+	if key=="H":
+		if bool(r.get("boss_blind",false)) and str(r.get("phase",""))!="fight":
+			return "未知首领（盲盒）"
+		var bv:String=str(r.get("boss_variant",""))
+		if bv!="":
+			return Fight.variant_boss_name(bv)
 	if zone_id()=="endless":return ENDLESS_ROOMS[key]
 	if zone_id()=="chamber":return CHAMBER_ROOMS[key]
 	if zone_id()=="spire":return SPIRE_ROOMS[key]
@@ -257,6 +266,54 @@ func start_room(key):
 
 func is_tutorial_segment()->bool:
 	return zone_id()=="reef" and int(r.depth)==1 and int(lab.data.get("boss_wins",0))==0
+
+func _pick_segment_boss(z:String, depth:int)->Dictionary:
+	# 1. 定向追猎保护：追猎本章原版 BOSS 专属部位时，锁定原版首领且明牌，绝不卡 72 件器官收集
+	var hunt_id:int=int(lab.data.get("hunt",-1))
+	if z!="endless" and hunt_id>=0:
+		var zparts:Array=Fight.part_table_for(z)
+		if zparts.size()>=6 and (hunt_id==int(zparts[4]) or hunt_id==int(zparts[5])):
+			return {"variant":"","blind":false}
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,depth,"H","",1,"","boss_variant")
+	var last_v:String=str(lab.data.get("last_boss_variant",""))
+	# 2. 主线五章难度分层开放：常压固定原版；加压/超压 50/50 盲盒；禁忌 70% 新首领高权重盲盒
+	if z!="endless":
+		if depth<=1:
+			return {"variant":"","blind":false}
+		var alt:String=str(ZONE_VARIANT_BOSS.get(z,""))
+		if z=="chamber":
+			var ch_alts:=["rogue_sculptor","black_lotus"]
+			alt=str(ch_alts[rng.randi_range(0,ch_alts.size()-1)])
+			if alt==last_v:
+				alt="black_lotus" if alt=="rogue_sculptor" else "rogue_sculptor"
+		if alt=="":
+			return {"variant":"","blind":false}
+		var alt_pct:int=70 if depth>=4 else 50
+		var roll:int=rng.randi_range(0,99)
+		var chosen:String=alt if roll<alt_pct else ""
+		# 防连抽微调（禁忌保持高权重偏向）
+		if depth<4:
+			if chosen==alt and last_v==alt:
+				chosen=""
+			elif chosen=="" and last_v==("native:"+z):
+				chosen=alt
+		return {"variant":chosen,"blind":true}
+	# 3. 无尽深渊递进式洗牌池：每逢第 5/10/15… 层固定深渊主宰；1-2 层基础 3 只，3+ 层解禁全部 5 只，防连抽
+	if depth%5==0:
+		return {"variant":"","blind":true}
+	var pool:Array=ENDLESS_EARLY_BOSSES if depth<=2 else ENDLESS_FULL_BOSSES
+	var bag:Array=lab.data.get("endless_boss_bag",[])
+	var cands:Array=[]
+	for bid in pool:
+		if not (bid in bag):
+			cands.append(bid)
+	if cands.is_empty():
+		cands=pool.duplicate()
+	if cands.size()>1 and last_v in cands:
+		cands.erase(last_v)
+	var pick:String=str(cands[rng.randi_range(0,cands.size()-1)])
+	return {"variant":pick,"blind":true}
 
 func _segment_key()->String:
 	return "%d/%s/%d"%[int(r.seed),zone_id(),int(r.depth)]
@@ -701,6 +758,9 @@ func freeze_segment(force:bool=false):
 	r["hunt_uid"]=hunt_uid
 	r["hunt_rooms"]=hunt_rooms
 	r["hunt_warning"]=hunt_warning
+	var bv_pick:Dictionary=_pick_segment_boss(z,depth)
+	r["boss_variant"]=str(bv_pick.variant)
+	r["boss_blind"]=bool(bv_pick.blind)
 
 func room_preview(rm_key:String)->Dictionary:
 	ensure_segment_frozen()
@@ -1351,6 +1411,23 @@ func settle(f,retreat:bool=false):
 		_record_battle_loot({"kind":"catalyst","catalyst_id":"mutagen_enzyme","rarity":"special","amount":enz_gain,"reason":"诱变酶收获","source":"深层首领/精英","title":"诱变酶","full_name":"诱变酶","outcome":"诱变酶 ×%d"%enz_gain})
 	if r.room=="H":
 		var z=zone_id()
+		if win:
+			var fought_v:String=str(f.boss_variant)
+			lab.data["last_boss_variant"]=fought_v if fought_v!="" else ("native:"+z)
+			if is_endless and fought_v!="":
+				var bag:Array=(lab.data.get("endless_boss_bag",[]) as Array).duplicate()
+				if not (fought_v in bag):bag.append(fought_v)
+				var cur_pool:Array=ENDLESS_EARLY_BOSSES if int(r.depth)<=2 else ENDLESS_FULL_BOSSES
+				var all_seen:=true
+				for pid in cur_pool:
+					if not (pid in bag):
+						all_seen=false
+						break
+				if all_seen:bag.clear()
+				lab.data["endless_boss_bag"]=bag
+			if fought_v!="" and bool(r.get("boss_blind",false)):
+				lab.data["mutagen_enzyme"]=int(lab.data.get("mutagen_enzyme",0))+1
+				r.log.push_front("盲盒首领讨伐奖励 · 诱变酶 +1")
 		lab.data.boss_fights+=1
 		var boss_cands=_collect_candidates(f,true)
 		var b_key=str(f.get("boss_native_broken_key")) if f.get("boss_native_broken_key")!=null else ""

@@ -11,6 +11,7 @@ func _init():
 	paths.append_array(["diver.gd","art/rig/workbench.png","art/rig/base.png","art/rig/organs.png","art/rig/batch1a_organs.png","art/rig/crawler_body.png","art/rig/crawler_parts.png","art/rig/mutant_frames.png","art/rig/batch1b_organs_a.png","art/rig/batch1b_organs_b.png","art/rig/batch1b_blueprints.png","art/rig/batch2_organs_a.png","art/rig/batch2_organs_b.png","art/rig/batch2_blueprints.png","art/rig/batch3_organs_a.png","art/rig/batch3_organs_b.png","art/rig/batch3_blueprints_hover.png","art/rig/batch4_organs_a.png","art/rig/batch4_organs_b.png","art/rig/batch4_organs_c.png","art/lab/specimens.png","art/reef/enemies.png","art/bell/workshop_bg.png","art/bell/split.png","art/bell/overseer.png","art/culture/jaw_parts.png","art/culture/micro_organs.png","art/culture/forbidden_parts.png","art/culture/aberration_parts.png","art/culture/ribbon_flesh.png","art/culture/ribbon_insect.png","art/culture/ribbon_sacred.png","art/culture/ribbon_demon.png","art/culture/ribbon_biomech.png","art/culture/ribbon_spine.png"])
 	paths.append_array([
 		"art/rig/diver_layers/arm/hand.png",
+		"art/rig/diver_layers/arm/palm.png",
 		"art/rig/diver_layers/arm/upper_arm.png",
 		"art/rig/diver_layers/arm/forearm.png",
 		"art/rig/diver_layers/arm/shoulder_cap.png",
@@ -35,6 +36,7 @@ func _init():
 	for layer in renderer.CREATOR_LAYERS+renderer.CHAMBER_LAYERS:
 		paths.append(renderer.DEPTH_DIR.trim_prefix("res://")+layer+".png")
 	paths.append_array(["art/endless/abyss_bg.png","art/endless/sovereign.png"])
+	paths.append_array(["art/bosses/abyssal_whale.png","art/bosses/iron_lung.png","art/bosses/thousand_eye.png","art/bosses/janus_split.png","art/bosses/rogue_sculptor.png","art/bosses/black_lotus.png"])
 	paths.append_array(["art/mutations/icons_a.png","art/mutations/icons_b.png","art/mutations/card_frames.png"])
 	# 模块化拆件美术（crab / sentinel / hound / matron / shared-kit）
 	for sub in ["crab","sentinel","hound","matron","spider","shared"]:

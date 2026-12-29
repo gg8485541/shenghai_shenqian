@@ -415,36 +415,93 @@ static func draw_steam_vent(ci: CanvasItem, base_xf: Transform2D, pos: Vector2, 
 			ci.draw_circle(pos + drift, sz * 0.34, Color(0.86, 0.84, 0.80, a * 0.7))
 	ci.draw_set_transform_matrix(base_xf)
 
+static func draw_arc_burst(ci: CanvasItem, pos: Vector2, col: Color, alpha: float, scale := 1.0, rot := 0.0):
+	_ensure_loaded()
+	var a := clampf(alpha, 0.0, 1.0)
+	if a <= 0.03 or _vfx_tex == null:
+		return
+	var tint := Color(col.lerp(Color.WHITE, 0.42), a)
+	var sz := 66.0 * scale
+	_blit_vfx(ci, Transform2D.IDENTITY, "arc_spark", pos, rot, sz, sz, Vector2(0.5, 0.5), tint)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
 static func draw_electric_arcs(ci: CanvasItem, base_xf: Transform2D, p0: Vector2, p1: Vector2, t: float, phase: float, col := Color("6ef8ff"), intensity := 1.0, scale := 1.0, skill := false):
 	_ensure_loaded()
 	var span := p1 - p0
 	var dist := maxf(18.0, span.length())
 	var live := skill or dist > 150.0
-	var str_v := clampf(intensity,0.0,2.5)
-	var u := fposmod(t + phase*1.45,1.45)
-	var surge := 1.0 if live or u<0.78 else (0.52 if str_v>1.05 else 0.0)
-	var flicker := 0.55+0.45*sin(t*48.0+phase*19.0)
-	var vis := clampf(surge*str_v*(0.68+0.32*flicker if live else flicker),0.0,1.0)
+	var str_v := clampf(intensity, 0.0, 2.5)
+	var u := fposmod(t + phase * 1.45, 1.45)
+	var surge := 1.0 if live or u < 0.78 else (0.52 if str_v > 1.05 else 0.0)
+	var flicker := 0.55 + 0.45 * sin(t * 48.0 + phase * 19.0)
+	var vis := clampf(surge * str_v * (0.72 + 0.28 * flicker if live else flicker), 0.0, 1.0)
 	if vis <= 0.05 or span.length_squared() < 4.0:
 		return
-	var perp := span.normalized().orthogonal()
-	var segs := clampi(ceili(dist/25.0),5,44)
+	var dir := span / dist
+	var perp := dir.orthogonal()
+	# 2 的幂次段数做中点位移，18Hz 跳变呈现利落的高压折角而非平直折线
+	var segs := 16 if live else 8
+	var tick := floorf(t * 18.0 + phase * 9.0)
+	var amp := minf(20.0, dist * 0.16) * scale
+	var disp := PackedFloat32Array()
+	disp.resize(segs + 1)
+	disp[0] = 0.0
+	disp[segs] = 0.0
+	var stride := segs
+	var s_amp := amp
+	var oct := 0
+	while stride >= 2:
+		var half := stride >> 1
+		for i in range(half, segs, stride):
+			var r := _hash1(tick * 17.3 + float(i) * 6.7 + phase * 11.1 + float(oct) * 41.0) * 2.0 - 1.0
+			disp[i] = (disp[i - half] + disp[i + half]) * 0.5 + signf(r) * pow(absf(r), 0.74) * s_amp
+		stride = half
+		s_amp *= 0.55
+		oct += 1
 	var pts := PackedVector2Array()
-	var tick := floorf(t*18.0+phase*9.0)
-	for i in segs+1:
-		var f := float(i)/segs
-		var noise := _hash1(tick*13.7+i*5.3+phase*3.1)*2.0-1.0
-		var v := p0.lerp(p1,f)+perp*noise*minf(15.0,dist*0.14)*sin(f*PI)*scale
-		pts.append(v)
-		if live and i%7==3:
-			var branch := span.normalized()*minf(35,dist*0.16)
-			ci.draw_set_transform_matrix(base_xf)
-			ci.draw_polyline(PackedVector2Array([v,v+branch*0.28+perp*14.0,v+branch*0.63+perp*11.0,v+branch+perp*23.0]),Color(col,vis*0.64),1.25,true)
-			_draw_glow(ci,base_xf,v,32.0,Color(col,vis*0.20))
+	pts.resize(segs + 1)
+	var hw := PackedFloat32Array()
+	hw.resize(segs + 1)
+	var base_w := (3.1 if live else 2.2) * scale
+	for i in segs + 1:
+		var f := float(i) / float(segs)
+		var env := pow(maxf(0.0, sin(f * PI)), 0.55)
+		pts[i] = p0.lerp(p1, f) + perp * (disp[i] * env)
+		hw[i] = base_w * (0.38 + 0.62 * env) * (0.78 + 0.36 * _hash1(float(i) * 4.3 + tick))
+	var edge := Brush.dark_edge_for(col)
+	var core := Brush.core_for(col)
+	if live:
+		_draw_glow(ci, base_xf, p0.lerp(p1, 0.5), minf(68.0, dist * 0.32) * scale, Color(col.r, col.g, col.b, vis * 0.24))
+		if _vfx_tex != null and vis > 0.52:
+			_blit_vfx(ci, base_xf, "arc_bolt", p0.lerp(p1, 0.5), dir.angle(), minf(dist * 0.82, 160.0) * scale, 48.0 * scale, Vector2(0.5, 0.5), Color(col.lerp(Color.WHITE, 0.3), vis * 0.32))
 	ci.draw_set_transform_matrix(base_xf)
-	ci.draw_polyline(pts, Color(INK.r, INK.g, INK.b, vis * 0.75), 5.0 * scale, true)
-	ci.draw_polyline(pts, Color(col.r, col.g, col.b, vis * 0.95), 3.0 * scale, true)
-	ci.draw_polyline(pts, Color(0.95, 0.99, 1.0, vis), 1.4 * scale, true)
+	var w_buf := PackedFloat32Array()
+	w_buf.resize(segs + 1)
+	for i in segs + 1:
+		w_buf[i] = hw[i] * 2.1
+	Brush.tapered_strip(ci, pts, w_buf, Color(col.r, col.g, col.b, vis * 0.24))
+	for i in segs + 1:
+		w_buf[i] = hw[i] * 1.45
+	Brush.tapered_strip(ci, pts, w_buf, Color(edge.r, edge.g, edge.b, vis * 0.72))
+	Brush.tapered_strip(ci, pts, hw, Color(col.r, col.g, col.b, vis * 0.96))
+	for i in segs + 1:
+		w_buf[i] = maxf(0.65, hw[i] * 0.46)
+	Brush.tapered_strip(ci, pts, w_buf, Color(core.r, core.g, core.b, vis))
+	# 高压收锋分叉
+	if live:
+		for idx in [5, 11]:
+			var root: Vector2 = pts[idx]
+			var b_side := 1.0 if int(idx + int(tick)) % 2 == 0 else -1.0
+			var b_dir := (dir * 0.65 + perp * b_side * 0.76).normalized()
+			var b_len := minf(44.0, dist * 0.20) * scale
+			var b_mid := root + b_dir * (b_len * 0.52) + perp * (b_side * 7.0 * scale)
+			var b_tip := root + b_dir * b_len
+			var b_pts := PackedVector2Array([root, b_mid, b_tip])
+			var b_hw := PackedFloat32Array([base_w * 0.62, base_w * 0.34, 0.4])
+			Brush.tapered_strip(ci, b_pts, b_hw, Color(col.r, col.g, col.b, vis * 0.80))
+			b_hw = PackedFloat32Array([base_w * 0.28, base_w * 0.16, 0.25])
+			Brush.tapered_strip(ci, b_pts, b_hw, Color(core.r, core.g, core.b, vis * 0.92))
+			_draw_glow(ci, base_xf, root, 26.0 * scale, Color(col.r, col.g, col.b, vis * 0.22))
 	ci.draw_set_transform_matrix(base_xf)
 
 static func draw_drill_rev(ci: CanvasItem, base_xf: Transform2D, origin: Vector2, axis_ang: float, length: float, rev: float, t: float, phase: float, scale := 1.0, hot := false):

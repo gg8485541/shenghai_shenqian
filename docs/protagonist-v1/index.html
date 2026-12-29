@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圣骸深潜 · 活脊髓的三具躯体</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080e10;color:#f6ead2;display:grid;place-items:center;min-height:100svh;font-family:"Microsoft YaHei",sans-serif}
+main{position:relative;isolation:isolate;overflow:hidden;width:min(100vw,177.7778svh);aspect-ratio:16/9;container-type:inline-size;background:#122427}
+.scene,.scene img,main:before,.shade{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.scene{z-index:-3;filter:saturate(.78) brightness(.84)}
+main:before{content:"";z-index:-2;background:linear-gradient(#050c10f0,transparent 35%,transparent 76%,#080f12b0 94%),radial-gradient(ellipse,#16363914 47%,#060c1066 93%)}
+.shade{background:linear-gradient(transparent 80%,#070c0ef0 98%);z-index:-1}
+header{position:absolute;left:4%;top:5%;pointer-events:none}
+small{font-size:1.02cqw;letter-spacing:.27em;color:#d4b483;font-weight:500}
+h1{font-family:SimSun,serif;font-size:2.6cqw;margin:.65cqw 0;letter-spacing:.09em;text-shadow:0 2px 4px #000}
+nav{display:flex;gap:.5cqw;position:absolute;right:4%;top:6%;z-index:4}
+button{color:inherit;background:none;border:0;cursor:pointer;font:inherit}
+nav button{font-size:1cqw;letter-spacing:.08em;border:1px solid #b7ad8b66;padding:.55cqw 1.12cqw;background:#0a171bd9}
+nav button:hover,nav button[aria-pressed=true]{background:#d4b483;color:#11191d;border-color:#efd5ae}
+figure{position:absolute;margin:0;left:var(--x);transform:translateX(-50%);bottom:18.5%;height:51%;width:max-content}
+figure:before{content:"";inset:-15% -11% -4% -20%;position:absolute;background:radial-gradient(ellipse,#a1e4d133,transparent 65%);pointer-events:none}
+figure:after{content:"";position:absolute;left:var(--feet);bottom:-3%;width:73%;height:8%;transform:translateX(-50%);background:radial-gradient(ellipse,#010202eb 0%,#01050699 34%,transparent 72%);pointer-events:none;z-index:-1}
+figure button{padding:0;height:100%;display:block;filter:drop-shadow(0 .18cqw .18cqw #020810ac);cursor:zoom-in}
+figure img{display:block;width:auto;height:100%}
+figcaption{position:absolute;z-index:2;top:106%;left:50%;transform:translateX(-50%);white-space:nowrap;text-align:center;text-shadow:0 .1em .25em black;pointer-events:none}
+b{font-family:SimSun,serif;letter-spacing:.12em;font-size:1.88cqw}
+i{font:.8em Georgia;color:#e8ba7d;padding-right:.55em}
+span{display:block;margin-top:.46cqw;font-size:1.04cqw;letter-spacing:.14em;color:#ded9c9}
+[data-view=small] figure{height:35%}
+[data-view=small] figcaption{top:109%}
+[data-view=solo] figure{height:75%;left:50%;bottom:12%}
+[data-view=solo] figure button{cursor:zoom-out}
+[data-view=solo] figcaption{top:101.5%}
+[data-view=solo] .shade{background:linear-gradient(transparent 86%,#070c0efa 100%)}
+[data-plain=true] .scene{display:none}
+[data-plain=true]{background:#344148}
+</style>
+<main data-view="all">
+<div class="scene"><img alt="" src="../../art/bell/depth/far.png"><img alt="" src="../../art/bell/depth/mid.png"><img alt="" src="../../art/bell/depth/front.png"></div>
+<div class="shade"></div>
+<header><small>圣骸深潜　/　主角概念　01</small><h1>活脊髓的三具躯体</h1></header>
+<nav><button id="all" aria-pressed="true">并排对比</button><button id="small" aria-pressed="false">近似战斗尺寸</button><button id="plain" aria-pressed="false">纯色背景</button></nav>
+<figure style="--x:18%;--feet:34%"><button aria-label="放大或收起借骨人"><img src="a.png" alt="借骨人"></button><figcaption><b><i>A</i>借骨人</b><span>外露心脏 · 鲸骨斩刀</span></figcaption></figure>
+<figure style="--x:50%;--feet:40%"><button aria-label="放大或收起沉钟刑徒"><img src="b.png" alt="沉钟刑徒"></button><figcaption><b><i>B</i>沉钟刑徒</b><span>沉钟背架 · 铆钉炮臂</span></figcaption></figure>
+<figure style="--x:82%;--feet:39%"><button aria-label="放大或收起渊鳃客"><img src="c.png" alt="渊鳃客"></button><figcaption><b><i>C</i>渊鳃客</b><span>深渊鳃膜 · 倒刺骨矛</span></figcaption></figure>
+</main>
+<script>
+const stage=document.querySelector('main'), figures=[...document.querySelectorAll('figure')];
+const plain=document.getElementById('plain');
+let last='all';
+function show(mode,selected){
+  stage.dataset.view=mode;
+  if(mode!=='solo') last=mode;
+  figures.forEach(f=>f.hidden=!!selected&&f!==selected);
+  for(const id of ['all','small']) document.getElementById(id).setAttribute('aria-pressed',mode===id);
+}
+for(const id of ['all','small']) document.getElementById(id).onclick=()=>show(id);
+figures.forEach(f=>f.querySelector('button').onclick=()=>stage.dataset.view==='solo'?show(last):show('solo',f));
+plain.onclick=()=>{const on=stage.dataset.plain!=='true';stage.dataset.plain=on;plain.setAttribute('aria-pressed',on)};
+document.onkeydown=e=>{if(e.key==='Escape')show(last);if(['1','2','3'].includes(e.key))show('solo',figures[Number(e.key)-1])};
+</script>
+</html>

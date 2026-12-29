@@ -22,11 +22,8 @@ static func texture(key:String)->Texture2D:
 		if img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))!=OK:
 			push_error("无法读取 "+path)
 			return null
-		var xs:Array={"bows":[0,480,986,1536],"guns":[0,482,1002,1536]}.get(sheet,[0,512,1024,1536])
-		var mid:=473 if sheet=="shields" else 512
 		for i in 6:
-			var x:=i%3
-			var tile:=img.get_region(Rect2i(xs[x],0 if i<3 else mid,xs[x+1]-xs[x],mid if i<3 else 1024-mid))
+			var tile:=img.get_region(Rect2i((i%3)*512,0 if i<3 else 512,512,512))
 			var bounds:=tile.get_used_rect()
 			if not bounds.has_area():continue
 			tile=tile.get_region(bounds)
