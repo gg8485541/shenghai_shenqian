@@ -63,7 +63,7 @@ void fragment() {
 		vec3 mid_org = vec3(1.0, 0.56, 0.10);
 		vec3 hot_wht = vec3(1.0, 0.96, 0.76);
 		vec3 fire_c = mix(deep_red, mid_org, smoothstep(0.12, 0.62, heat));
-		fire_c = mix(fire_c, hot_wht, smoothstep(0.58, 1.05, heat));
+		fire_c = mix(fire_c, hot_wht, smoothstep(0.82, 1.25, heat) * (0.32 + 0.40 * n));
 		rgb = fire_c * rgb;
 		alpha *= clamp(body * 1.05 + core * 0.45, 0.0, 1.0);
 	} else if (mode < 1.5) {
@@ -91,7 +91,7 @@ void fragment() {
 		float energy = (arc1 + arc2 + mist) * ends;
 		rgb = mix(rgb, vec3(0.94, 0.99, 1.0), smoothstep(0.38, 0.92, arc1 + arc2));
 		alpha *= clamp(energy * 1.15, 0.0, 1.0);
-	} else {
+	} else if (mode < 3.5) {
 		// Mode 3: AERODYNAMIC / SEISMIC / BRIAR FLOW — feathery directional streaks & glowing ridge.
 		float n = fbm(vec2(u * 5.2 - clock_sec * 14.0, v * 5.0));
 		float streak = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.70, 1.0, u));
@@ -100,6 +100,18 @@ void fragment() {
 		float energy = (ridge + wisp) * streak;
 		rgb = mix(rgb, vec3(1.0, 0.96, 0.86), smoothstep(0.55, 1.05, ridge));
 		alpha *= clamp(energy, 0.0, 1.0);
+	} else {
+		// Mode 4: ORGANIC BIO-SURGE / SIPHON — peristaltic pulse beads & soft living vein filament.
+		vec2 q = vec2(u * 4.0 - clock_sec * 6.2, (v - 0.5) * 3.4);
+		float warp = fbm(q + vec2(0.0, clock_sec * 1.4));
+		float n = fbm(q * 1.5 + vec2(warp * 1.1, (warp - 0.5) * 1.3));
+		float bead = exp(-pow(fract(u * 2.2 - clock_sec * 3.8) - 0.5, 2.0) * 18.0);
+		float ends = smoothstep(0.0, 0.09, u) * (1.0 - smoothstep(0.82, 1.0, u));
+		float vein = exp(-dist_c * dist_c * 5.2) * (0.52 + 0.48 * n + 0.55 * bead);
+		float halo = exp(-dist_c * dist_c * 1.9) * (0.24 + 0.34 * n) * (0.7 + 0.3 * bead);
+		float energy = (vein + halo) * ends;
+		rgb = mix(rgb * 0.88, mix(rgb, vec3(1.0, 0.92, 0.88), 0.55), smoothstep(0.45, 1.05, vein));
+		alpha *= clamp(energy * 1.08, 0.0, 1.0);
 	}
 
 	COLOR = vec4(rgb, clamp(alpha, 0.0, 1.0));

@@ -831,15 +831,19 @@ func compute_pose(parts:Array,feet:Vector2,zoom:float,seconds:float,target:Vecto
 	var thrust:=float(pose.get("thrust",0.0))
 	var stomp:=float(pose.get("stomp",0.0))
 	var body_atk:=_attack_curve_static(float(pose.get("slot0_age",-1.0)),0.48)
-	var wind:=body_atk.x
-	var drive:=maxf(body_atk.y,thrust*0.85)
-	var recoil:=body_atk.z
+	var wep_w:=float(pose.get("wep_wind",0.0))
+	var wep_d:=float(pose.get("wep_drive",0.0))
+	var wep_r:=float(pose.get("wep_recoil",0.0))
+	var wep_h:=float(pose.get("wep_heavy",0.0))
+	var wind:=maxf(body_atk.x,wep_w*(0.65+0.45*wep_h))
+	var drive:=maxf(maxf(body_atk.y,thrust*0.85),wep_d*(0.60+0.45*wep_h))
+	var recoil:=maxf(body_atk.z,wep_r*(0.60+0.40*wep_h))
 	var walk_swing:=cos(wp)*walk
 	var breath:=sin(seconds*2.3)
 	var leg_id:int=int(parts[5]) if parts.size()>5 else -1
 	var has_custom_leg:bool=leg_id in [8,9,64,65,37,36,66,71,67,68,69,70] and has_piece(leg_id)
 	var waist_y:float=-186.0*len_sc if is_hover else (-146.0*len_sc if (frame_seed=="seed_fetal_coil" and not has_custom_leg) else (-212.0*len_sc if (frame_seed=="seed_chitin_limb" and not has_custom_leg) else -184.0*len_sc))
-	var atk_shift:=Vector2(-15.0*wind+28.0*drive-6.0*recoil,10.0*wind+7.0*drive-3.0*recoil) if combat else Vector2.ZERO
+	var atk_shift:=Vector2(-15.0*wind+28.0*drive-6.0*recoil,10.0*wind+7.0*drive-3.0*recoil+6.0*wep_h*wep_w) if combat else Vector2.ZERO
 	var hip:Vector2
 	var tilt:=0.0
 	var j5:Vector2

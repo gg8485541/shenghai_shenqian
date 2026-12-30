@@ -392,6 +392,11 @@ func receive(kind,src,dst,value,label):
 		burst(where,10,col,305,.2)
 		return
 	if kind=="weapon":
+		var target_slot:int=d.rear() if value==0 and d.effects.get(src,{}).get("weapon","") in ["rail","repeater","hook","frost"] else dst
+		var target_key:="fusion_target"+str(src)
+		events.erase(target_key)
+		if target_slot>=0 and target_slot<d.targets.size():
+			events[target_key]={"index":target_slot,"hit":value>0,"point":point(target_slot)}
 		events["weapon_start"+str(src)]=d.clock
 		events["weapon_flash"+str(src)]=time
 		events["weapon_counter"+str(src)]=value>0
@@ -529,6 +534,11 @@ func _vfx_opts() -> Dictionary:
 
 func receive_vfx(archetype:String, element:String, src:int, dst:int, tier:int, meta:Dictionary):
 	if d==null:return
+	if meta.has("weapon") and meta.has("wave") and dst>=0 and dst<d.targets.size():
+		var lock:Dictionary=events.get("fusion_target"+str(src),{})
+		if not lock.is_empty() and meta.weapon==d.effects.get(src,{}).get("weapon","") and int(meta.wave)==0:
+			lock.hit=true
+			lock.point=point(dst)
 	if archetype=="pull":
 		if dst>=0 and dst<d.targets.size():
 			events["pull_"+str(dst)]={"unit":d.targets[dst],"at":time,"start":_pull_weight(dst)}
@@ -1041,7 +1051,7 @@ func _status_tags_for(u:Dictionary)->Array:
 
 func _ensure_combat_rig()->Node2D:
 	if combat_rig==null:
-		combat_rig=AberrationRig.new(Vector2i(960,780),Vector2(380.0,640.0),true)
+		combat_rig=AberrationRig.new(Vector2i(1536,780),Vector2(380.0,640.0),true)
 		add_child(combat_rig)
 	return combat_rig
 

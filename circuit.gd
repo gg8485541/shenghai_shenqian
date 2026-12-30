@@ -101,6 +101,7 @@ var pressure_fraction=0
 var boiler_bonus=0
 
 # --- docs/08 新增：分层护膜、我方 5 增益/筹码、基因种子与防膨胀参数 ---
+var porcelain_hit_tick:=-1000
 var ward_ledger:Array=[]
 var ward:float=0.0
 var ward_cap_ratio:float=1.5
@@ -1631,6 +1632,9 @@ func add_ward(amount:float, source:String="", duration_cs:int=0, dr:float=0.0, c
 		_trigger_ward_echo()
 	return float(res.added)
 
+func porcelain_ward()->float:
+	return WardLayers.source_total(ward_ledger,"porcelain_buckler",clock)+WardLayers.source_total(ward_ledger,"aegis1",clock)
+
 func sync_ward():
 	WardLayers.prune(ward_ledger,clock)
 	ward=WardLayers.total(ward_ledger,clock)
@@ -1953,7 +1957,9 @@ func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0
 			if active(tj):total_bl+=int(targets[tj].get("blight",0))
 		if total_bl>0:dmg*=(1.0-minf(0.18,0.03*float(total_bl)))
 	var eff_vs_ward=dmg*ward_mult
+	var shell_before:=porcelain_ward() if ids[1]==21 else 0.
 	var wres=WardLayers.consume(ward_ledger,eff_vs_ward,clock)
+	if shell_before>0. and porcelain_ward()<shell_before:porcelain_hit_tick=clock
 	ward=float(wres.total)
 	var absorbed=float(wres.absorbed)
 	blocked_total+=maxf(0.0,absorbed)

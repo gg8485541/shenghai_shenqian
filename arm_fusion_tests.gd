@@ -98,6 +98,24 @@ func test_profiles():
 	var fr_rest:Dictionary=Fusion.profile(0,0,"cleaver","冷兵器",-1.0,-100)
 	check(fr_peak.rotor and fr_peak.split>0.9 and fr_rest.split==0.0,"metal rotor")
 
+	# Batch 4: force_style covers all 48 weapons & heavy melee kinematics peak at expected ticks.
+	for id in Weapons.LIST:
+		var st:String=Fusion.force_style(id,Weapons.family_of(id))
+		check(st!="","force_style non-empty "+id)
+	var maul_wind:Dictionary=Fusion.profile(0,10,"maul","冷兵器",-1.0,10)
+	var maul_hit:Dictionary=Fusion.profile(0,10,"maul","冷兵器",-1.0,26)
+	var maul_rec:Dictionary=Fusion.profile(0,10,"maul","冷兵器",-1.0,42)
+	check(maul_wind.wep_wind>0.5 and maul_hit.wep_drive>0.8 and maul_rec.wep_recoil>0.2,"maul heavy weight curve")
+	var scythe_wind:Dictionary=Fusion.profile(1,22,"scythe","冷兵器",-1.0,8)
+	var scythe_reap:Dictionary=Fusion.profile(1,22,"scythe","冷兵器",-1.0,19)
+	check(scythe_wind.kin.shift.x>10. and scythe_reap.kin.shift.x<0.,"scythe inward reap shift")
+	check(Fusion.handles_flight(maul_hit,{"weapon":"maul","index":0}),"maul suppresses floating icon")
+	check(not Fusion.handles_flight(maul_hit,{"weapon":"maul","index":0,"evolution":"x"}),"evo flight not suppressed")
+	var ven_f:Dictionary=Fusion.profile(0,12,"venom","魔法",-1.0,15)
+	check(not Fusion.handles_flight(ven_f,{"weapon":"venom","index":0}),"venom keeps InkFX Trio")
+	var storm_f:Dictionary=Fusion.profile(0,12,"storm","魔法",-1.0,15)
+	check(Fusion.handles_flight(storm_f,{"weapon":"storm","index":0}),"storm uses sky-strike manifestation")
+
 func test_live_room():
 	var gpu:=DisplayServer.get_name()!="headless"
 	var room=load("res://engine_room.tscn").instantiate()
@@ -143,6 +161,8 @@ func test_live_room():
 					check(has_pts,"finite draw pts %s s=%d t=%d"%[name,slot,tick])
 					if name in ["bore","torch","press","carapace","volt","porcelain","optic","briar"]:
 						check(f.coupled and f.binding.visual==name and f.port.x>f.anchor.x,"coupled outlet "+name)
+					if name=="press" and tick==26:check(f.wave_tip.distance_to(f.target)<.1,"press arrival at maul impact")
+					if name=="b3_mix" and slot==4:check(f.eye_port.y<room.diver.joints[4].y-70.,"back eye above spine")
 					if name=="volt":
 						check(f.get("ports",PackedVector2Array()).size()==2 and f.ports[0].distance_to(f.ports[1])>5.,"volt dual rails")
 					if name=="optic":
@@ -175,6 +195,17 @@ func test_live_room():
 		room.use_loadout(lab_s)
 		room.reset()
 		room.body_install.advance(3.)
+		if special[0]=="porcelain":
+			room.d.add_ward(5.,"unrelated",300)
+			room.d.dummy=false
+			room.d.take_player_damage(2.)
+			room.d.dummy=true
+			room.events.guard=room.time
+			room.queue_redraw()
+			if gpu:await RenderingServer.frame_post_draw
+			else:await process_frame
+			var idle_guard:Dictionary=room.arm_frames.get(1,{})
+			check(not idle_guard.get("ward_active",true) and idle_guard.get("block_flash",1.)==0.,"unrelated barrier must not flash F10")
 		var ctx_s=room.d.root_event(1)
 		room.d.begin(1,Circuit.NORMAL,ctx_s)
 		room.d.perform(1,ctx_s)
@@ -190,6 +221,7 @@ func test_live_room():
 		else:await process_frame
 		var fs:Dictionary=room.arm_frames.get(1,{})
 		check(fs.get("coupled",false) and fs.get("port",Vector2.INF).is_finite(),"real event "+special[0])
+		if special[0]=="porcelain":check(fs.get("block_flash",0.)>.5,"porcelain actual ward absorption")
 		if special[0]=="briar":check(bool(fs.get("counter",false)),"briar real guard counter")
 
 	# Verify rear-target alignment in multi-enemy training=3 for F09 volt and F11 optic.
@@ -207,6 +239,21 @@ func test_live_room():
 		else:await process_frame
 		var fr:Dictionary=room.arm_frames.get(rear_case[0],{})
 		check(fr.get("coupled",false) and fr.target.distance_to(room.point(room.d.rear()))<1.,"rear target "+rear_case[2])
+		# A rear target can die before the projectile arrives. Follow the fallback,
+		# then keep the actual contact point through the recovery.
+		Weapons.fire(room.d,rear_case[0])
+		var first:int=room.d.rear()
+		room.d.targets[first].hp=0
+		room.d.focus=0
+		var impact_tick:=20 if rear_case[2]=="rail" else 30
+		# Dummy tick restores defeated dummies. Resolve the queued impact directly.
+		room.d.clock=impact_tick
+		room.d.impacts()
+		room.d.focus=1
+		room.queue_redraw()
+		if gpu:await RenderingServer.frame_post_draw
+		else:await process_frame
+		check(room.arm_frames[rear_case[0]].target.distance_to(room.point(0))<1.,"retargeted shot "+rear_case[2])
 	room.training=1
 
 	# Verify mild_gore path renders cleanly on vine, bio, Batch 2 & Batch 3.
@@ -236,6 +283,57 @@ func test_live_room():
 		for slot in [0,1,4]:
 			if room.parts[slot]>=0:
 				check(room.arm_frames.has(slot) and room.arm_frames[slot].get("port",Vector2.INF).is_finite(),"mild_gore %s s=%d"%[name,slot])
+
+	# Batch 4: multi-arm hierarchy (primary / secondary / support) & bio deformation live room checks.
+	var lab_m=Lab.new("",false)
+	lab_m.equip(lab_m.add_organ(32))
+	lab_m.equip_to_slot(lab_m.add_organ(10),0)
+	lab_m.set_weapon(0,"evo_magma_axe")
+	lab_m.equip_to_slot(lab_m.add_organ(22),1)
+	lab_m.set_weapon(1,"scythe")
+	lab_m.equip_to_slot(lab_m.add_organ(12),4)
+	lab_m.set_weapon(4,"storm")
+	room.use_loadout(lab_m)
+	room.reset()
+	room.body_install.advance(3.)
+	room.mild_gore=false
+	for slot in [0,1,4]:
+		var ctx_m=room.d.root_event(slot)
+		room.d.begin(slot,Circuit.NORMAL,ctx_m)
+		room.d.perform(slot,ctx_m)
+	while room.d.clock<16:room.d.tick()
+	room.time=1.16
+	room.queue_redraw()
+	if gpu:await RenderingServer.frame_post_draw
+	else:await process_frame
+	var roles:={}
+	for slot in [0,1,4]:
+		var fm:Dictionary=room.arm_frames.get(slot,{})
+		check(not fm.is_empty() and fm.get("port",Vector2.INF).is_finite(),"b4 3-arm finite s=%d"%slot)
+		roles[fm.get("role","")]=slot
+	check(roles.has("primary") and roles.has("secondary") and roles.has("support"),"b4 3-arm distinct roles "+str(roles))
+	var p_slot:int=int(roles.get("primary",0))
+	var s_slot:int=int(roles.get("secondary",1))
+	var u_slot:int=int(roles.get("support",4))
+	check(room.arm_frames[p_slot].vfx_gain>room.arm_frames[s_slot].vfx_gain and room.arm_frames[s_slot].vfx_gain>room.arm_frames[u_slot].vfx_gain,"b4 monotonic vfx_gain")
+	check(room.arm_frames[p_slot].depth_order>room.arm_frames[s_slot].depth_order and room.arm_frames[s_slot].depth_order>=room.arm_frames[u_slot].depth_order,"b4 monotonic depth_order")
+
+	# Single active off-hand bio arm becomes primary when slot 0 is idle.
+	var lab_o=Lab.new("",false)
+	lab_o.equip_to_slot(lab_o.add_organ(18),1)
+	lab_o.set_weapon(1,"blood")
+	room.use_loadout(lab_o)
+	room.reset()
+	room.body_install.advance(3.)
+	var ctx_o=room.d.root_event(1)
+	room.d.begin(1,Circuit.NORMAL,ctx_o)
+	room.d.perform(1,ctx_o)
+	while room.d.clock<18:room.d.tick()
+	room.time=1.18
+	room.queue_redraw()
+	if gpu:await RenderingServer.frame_post_draw
+	else:await process_frame
+	check(room.arm_frames.get(1,{}).get("role","")=="primary","single active off-hand is primary")
 
 	# Verify modern room stage & targets in training=1, 3, and 0 modes.
 	check(room._room_enemy!=null and room._room_stage!=null,"room enemy & stage initialized")

@@ -718,13 +718,13 @@ func _test_phase2_zones_statuses_and_wards():
 	check("hot_zone_pop" in z_events and "frost_rail_pop" in z_events, "displacement triggers hot_zone_pop and frost_rail_pop VFX")
 
 func _test_phase3_weapons_evos_and_rig_crowns():
-	# 1. All 36 weapons map to valid VFX styles & elements
+	# 1. All registered weapons map to valid VFX styles & elements
 	var w_ok := 0
 	for wid in ArmWeapons.LIST:
 		var sp: Array = ArmWeapons.vfx_spec(wid)
 		if sp.size() == 2 and str(sp[0]) in VALID_STYLES and str(sp[1]) in VALID_ELEMS:
 			w_ok += 1
-	check(w_ok == 36, "all 36 weapons map to valid vfx_spec (got %d)" % w_ok)
+	check(w_ok == ArmWeapons.LIST.size() and w_ok >= 48, "valid vfx_spec %d/%d" % [w_ok, ArmWeapons.LIST.size()])
 
 	# 2. Weapon fire (ward) + impact (coil chain) + guard (mirror) emit weapon VFX without polluting history
 	var dw = _make_circuit(0, {"part": 0, "tier": 8, "innate": "", "instinct": "", "branch": "", "branch5": "", "branch8": "drill_detonate", "weapon": "coil", "weapon_quality": "purple", "weapon_level": 5, "weapon_picks": {"3": "a", "5": "a"}}, 0)

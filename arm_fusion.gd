@@ -16,6 +16,8 @@ const AUGER_ROWS:=14
 const Catalog=preload("res://arm_mount_catalog.gd")
 const CoupledVfx=preload("res://arm_fusion_vfx.gd")
 const COUPLED=["bore","torch","press","carapace","volt","porcelain","optic","briar"]
+const DIRECT_FORCE_STYLES:=["heavy_slam","reap_hook","lunge_thrust","twin_jab","tether_yank","maw_chomp","shield_ram","flame_channel","arc_chain","ritual_manifest"]
+const INK_IDS:=["gun","cleaver","volley","venom","swords","aegis"]
 static var _auger_idx:=PackedInt32Array()
 
 static func mode(part:int)->String:
@@ -23,6 +25,207 @@ static func mode(part:int)->String:
 	if part in BIOLOGICAL:return "bio"
 	if part in VINE:return "vine"
 	return ""
+
+static func force_style(id:String,family:String)->String:
+	match id:
+		"maul","evo_magma_axe":return "heavy_slam"
+		"cleaver":return "heavy_cleave"
+		"scythe":return "reap_hook"
+		"lance":return "lunge_thrust"
+		"twin":return "twin_jab"
+		"hook":return "tether_yank"
+		"evo_flesh_maw":return "maw_chomp"
+		"ram":return "shield_ram"
+		"disc":return "shield_throw"
+		"tower","aegis","thorn","mirror","evo_superconduct_wall","evo_carapace_shield":return "shield_brace"
+		"scatter":return "buckshot"
+		"mortar":return "mortar_lob"
+		"flamer":return "flame_channel"
+		"coil","evo_jellyfish":return "arc_chain"
+		"gun","rail","evo_ocular_rifle":return "ballistic"
+	match family:
+		"弓弩":return "bow_draw"
+		"魔法":return "ritual_manifest"
+		"飞剑":return "sword_orbit"
+		"盾牌":return "shield_brace"
+		"冷兵器":return "heavy_cleave"
+	return "ballistic"
+
+static func _force_kinematics(style:String,id:String,wt:float)->Dictionary:
+	var wind:=0.
+	var strike:=0.
+	var hold:=0.
+	var rebound:=0.
+	var surge:=0.
+	var bow_draw:=0.
+	var shift:=Vector2.ZERO
+	var rot:=0.
+	var stretch:=0.
+	var weight:=0.45
+	if wt<0. or wt>0.72:
+		return {"wind":0.,"strike":0.,"hold":0.,"rebound":0.,"active":0.,"surge":0.,"bow_draw":0.,
+			"shift":Vector2.ZERO,"rot":0.,"stretch":0.,"weight":weight}
+	match style:
+		"heavy_slam":
+			weight=1.0
+			var hit_t:=0.26 if id=="maul" else 0.15
+			var w_end:=hit_t-0.03
+			wind=smoothstep(0.,w_end*.68,wt)*(1.-smoothstep(w_end*.78,hit_t,wt))
+			strike=smoothstep(w_end*.62,hit_t,wt)*(1.-smoothstep(hit_t+.06,hit_t+.26,wt))
+			hold=smoothstep(hit_t-.015,hit_t+.005,wt)*(1.-smoothstep(hit_t+.035,hit_t+.08,wt))
+			rebound=sin(PI*clampf((wt-(hit_t+.08))/0.22,0.,1.))*(1. if wt>=hit_t+.08 and wt<=hit_t+.30 else 0.)
+			surge=clampf((wt-w_end*.45)/(hit_t+.04-w_end*.45),0.,1.) if wt>=w_end*.45 and wt<=hit_t+.12 else 0.
+			shift=Vector2(-16.*wind+42.*strike-12.*rebound,-24.*wind+12.*strike-6.*rebound)
+			rot=-0.96*wind+1.06*strike-0.28*rebound
+			stretch=0.14*strike-0.06*wind
+		"heavy_cleave":
+			weight=0.85
+			wind=smoothstep(0.,0.08,wt)*(1.-smoothstep(0.09,0.145,wt))
+			strike=smoothstep(0.085,0.155,wt)*(1.-smoothstep(0.21,0.40,wt))
+			hold=smoothstep(0.14,0.16,wt)*(1.-smoothstep(0.185,0.23,wt))
+			rebound=sin(PI*clampf((wt-0.22)/0.20,0.,1.))*(1. if wt>=0.22 and wt<=0.42 else 0.)
+			surge=clampf((wt-0.04)/0.18,0.,1.) if wt>=0.04 and wt<=0.26 else 0.
+			shift=Vector2(-14.*wind+36.*strike-9.*rebound,-10.*wind+4.*strike)
+			rot=-0.82*wind+1.16*strike-0.22*rebound
+			stretch=0.12*strike-0.05*wind
+		"reap_hook":
+			weight=0.78
+			# Reach outward low, then snap sharply inward/upward to reap toward the diver.
+			wind=smoothstep(0.,0.09,wt)*(1.-smoothstep(0.11,0.175,wt))
+			strike=smoothstep(0.11,0.19,wt)*(1.-smoothstep(0.24,0.42,wt))
+			rebound=sin(PI*clampf((wt-0.25)/0.18,0.,1.))*(1. if wt>=0.25 and wt<=0.43 else 0.)
+			surge=clampf((wt-0.06)/0.20,0.,1.) if wt>=0.06 and wt<=0.30 else 0.
+			shift=Vector2(28.*wind-18.*strike+6.*rebound,14.*wind-16.*strike)
+			rot=0.52*wind-1.08*strike+0.20*rebound
+			stretch=0.10*strike
+		"lunge_thrust":
+			weight=0.85
+			wind=smoothstep(0.,0.095,wt)*(1.-smoothstep(0.11,0.17,wt))
+			strike=smoothstep(0.105,0.185,wt)*(1.-smoothstep(0.24,0.43,wt))
+			hold=smoothstep(0.17,0.19,wt)*(1.-smoothstep(0.215,0.26,wt))
+			rebound=sin(PI*clampf((wt-0.24)/0.18,0.,1.))*(1. if wt>=0.24 and wt<=0.42 else 0.)
+			surge=clampf((wt-0.06)/0.19,0.,1.) if wt>=0.06 and wt<=0.28 else 0.
+			shift=Vector2(-18.*wind+50.*strike-8.*rebound,-3.*strike)
+			rot=-0.12*wind+0.06*strike
+			stretch=0.16*strike-0.06*wind
+		"twin_jab":
+			weight=0.65
+			var s0:=smoothstep(0.03,0.11,wt)*(1.-smoothstep(0.13,0.23,wt))
+			var s1:=smoothstep(0.16,0.25,wt)*(1.-smoothstep(0.27,0.39,wt))
+			wind=smoothstep(0.,0.04,wt)*(1.-smoothstep(0.04,0.10,wt))
+			strike=maxf(s0,s1)
+			rebound=sin(PI*clampf((wt-0.30)/0.14,0.,1.))*(1. if wt>=0.30 and wt<=0.44 else 0.)
+			surge=clampf(wt/0.28,0.,1.) if wt<=0.32 else 0.
+			shift=Vector2(-10.*wind+34.*s0+38.*s1-6.*rebound,-10.*s0+10.*s1)
+			rot=-0.18*s0+0.20*s1-0.08*wind
+			stretch=0.10*strike
+		"tether_yank":
+			weight=0.78
+			wind=smoothstep(0.,0.07,wt)*(1.-smoothstep(0.08,0.14,wt))
+			var cast_ext:=smoothstep(0.06,0.18,wt)*(1.-smoothstep(0.24,0.34,wt))
+			var yank:=smoothstep(0.27,0.35,wt)*(1.-smoothstep(0.39,0.54,wt))
+			strike=maxf(cast_ext*0.75,yank)
+			rebound=sin(PI*clampf((wt-0.40)/0.16,0.,1.))*(1. if wt>=0.40 and wt<=0.56 else 0.)
+			surge=clampf((wt-0.22)/0.18,0.,1.) if wt>=0.22 and wt<=0.44 else 0.
+			shift=Vector2(-12.*wind+26.*cast_ext-24.*yank,-6.*wind-10.*yank)
+			rot=-0.42*wind+0.34*cast_ext-0.36*yank
+			stretch=0.12*yank
+		"maw_chomp":
+			weight=0.82
+			wind=smoothstep(0.,0.075,wt)*(1.-smoothstep(0.09,0.15,wt))
+			strike=smoothstep(0.085,0.165,wt)*(1.-smoothstep(0.22,0.40,wt))
+			rebound=sin(PI*clampf((wt-0.24)/0.18,0.,1.))*(1. if wt>=0.24 and wt<=0.42 else 0.)
+			surge=clampf((wt-0.04)/0.18,0.,1.) if wt>=0.04 and wt<=0.28 else 0.
+			shift=Vector2(-14.*wind+38.*strike-10.*rebound,-8.*wind+6.*strike)
+			rot=-0.38*wind+0.32*strike+0.18*sin(wt*44.)*strike
+			stretch=0.16*strike-0.05*wind
+		"shield_ram":
+			weight=0.80
+			wind=smoothstep(0.,0.06,wt)*(1.-smoothstep(0.07,0.13,wt))
+			strike=smoothstep(0.065,0.15,wt)*(1.-smoothstep(0.20,0.38,wt))
+			rebound=sin(PI*clampf((wt-0.22)/0.18,0.,1.))*(1. if wt>=0.22 and wt<=0.40 else 0.)
+			surge=clampf((wt-0.03)/0.18,0.,1.) if wt>=0.03 and wt<=0.26 else 0.
+			shift=Vector2(-10.*wind+40.*strike-8.*rebound,4.*wind-4.*strike)
+			rot=-0.14*wind+0.22*strike
+			stretch=0.08*strike
+		"shield_brace":
+			weight=0.55
+			strike=smoothstep(0.,0.09,wt)*(1.-smoothstep(0.24,0.48,wt))
+			shift=Vector2(14.*strike,6.*strike)
+			rot=0.08*strike
+		"shield_throw":
+			weight=0.60
+			wind=smoothstep(0.,0.06,wt)*(1.-smoothstep(0.07,0.13,wt))
+			strike=smoothstep(0.06,0.14,wt)*(1.-smoothstep(0.18,0.34,wt))
+			shift=Vector2(-10.*wind+24.*strike,-6.*strike)
+			rot=-0.45*wind+0.68*strike
+		"mortar_lob":
+			weight=0.72
+			wind=smoothstep(0.,0.10,wt)*(1.-smoothstep(0.14,0.22,wt))
+			strike=smoothstep(0.12,0.18,wt)*(1.-smoothstep(0.22,0.40,wt))
+			rebound=sin(PI*clampf((wt-0.20)/0.22,0.,1.))*(1. if wt>=0.20 and wt<=0.42 else 0.)
+			shift=Vector2(-14.*strike+4.*rebound,-6.*wind+12.*strike)
+			rot=-0.78*maxf(wind,strike*0.85)-0.16*strike
+		"buckshot":
+			weight=0.75
+			strike=smoothstep(0.,0.04,wt)*(1.-smoothstep(0.06,0.26,wt))
+			rebound=sin(PI*clampf((wt-0.08)/0.22,0.,1.))*(1. if wt>=0.08 and wt<=0.30 else 0.)
+			shift=Vector2(-20.*strike+6.*rebound,-8.*strike)
+			rot=-0.42*strike+0.10*rebound
+		"flame_channel":
+			weight=0.60
+			strike=smoothstep(0.03,0.10,wt)*(1.-smoothstep(0.26,0.40,wt))
+			shift=Vector2(12.*strike+sin(wt*62.)*2.2*strike,cos(wt*51.)*1.6*strike)
+			rot=0.04*strike
+		"arc_chain":
+			weight=0.55
+			wind=smoothstep(0.,0.07,wt)*(1.-smoothstep(0.08,0.14,wt))
+			strike=smoothstep(0.08,0.16,wt)*(1.-smoothstep(0.22,0.38,wt))
+			shift=Vector2(sin(wt*75.)*2.5*wind+10.*strike,0.)
+			rot=-0.08*strike
+		"bow_draw":
+			weight=0.62
+			bow_draw=smoothstep(0.,0.11,wt)*(1.-smoothstep(0.13,0.20,wt))
+			wind=bow_draw
+			strike=smoothstep(0.12,0.17,wt)*(1.-smoothstep(0.22,0.38,wt))
+			var twang:=(sin((wt-0.14)*52.)*exp(-(wt-0.14)*11.)) if wt>=0.14 and wt<=0.42 else 0.
+			rebound=absf(twang)*0.5
+			shift=Vector2(-14.*bow_draw+10.*strike+twang*3.5,0.)
+			rot=-0.16*bow_draw+0.08*strike+twang*0.05
+		"ritual_manifest":
+			weight=0.50
+			wind=smoothstep(0.,0.14,wt)*(1.-smoothstep(0.22,0.34,wt))
+			strike=smoothstep(0.16,0.28,wt)*(1.-smoothstep(0.36,0.56,wt))
+			surge=clampf(wt/0.30,0.,1.) if wt<=0.34 else 0.
+			shift=Vector2(6.*strike,-16.*maxf(wind,strike*0.85))
+			rot=-0.30*maxf(wind,strike*0.8)
+		"sword_orbit":
+			weight=0.45
+			wind=smoothstep(0.,0.08,wt)*(1.-smoothstep(0.10,0.18,wt))
+			strike=smoothstep(0.10,0.20,wt)*(1.-smoothstep(0.28,0.44,wt))
+			shift=Vector2(-8.*wind+18.*strike,-12.*strike)
+			rot=-0.36*wind+0.44*strike
+		_:
+			weight=0.52
+			strike=smoothstep(0.,0.03,wt)*(1.-smoothstep(0.05,0.20,wt))
+			shift=Vector2(-12.*strike,0.)
+			rot=-0.14*strike
+	var act:=clampf(maxf(maxf(wind,strike),maxf(hold,rebound*0.6)),0.,1.)
+	return {"wind":wind,"strike":strike,"hold":hold,"rebound":rebound,"active":act,"surge":surge,
+		"bow_draw":bow_draw,"shift":shift,"rot":rot,"stretch":stretch,"weight":weight}
+
+static func handles_flight(held:Dictionary,m:Dictionary)->bool:
+	if held.is_empty() or m.has("evolution") or m.has("mastery"):return false
+	var wid:=str(m.get("weapon",""))
+	if wid!=str(held.get("id","")):return false
+	if held.get("coupled",false):
+		return int(m.get("index",0))<(2 if wid=="repeater" else 1)
+	if held.has("action"):return false
+	if wid in INK_IDS:return false
+	var style:=str(held.get("force_style",""))
+	if style not in DIRECT_FORCE_STYLES:return false
+	var max_idx:=2 if wid in ["twin","evo_jellyfish"] else 1
+	return int(m.get("index",0))<max_idx
 
 static func _ensure_auger_idx()->PackedInt32Array:
 	if _auger_idx.is_empty():
@@ -43,6 +246,8 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 	var active:=smoothstep(0.,.075,age)*(1.-smoothstep(.22,life,age))
 	var stroke:=smoothstep(.045,.145,age)*(1.-smoothstep(.19,.37,age))
 	var wt:=elapsed*.01
+	var fstyle:=force_style(id,family)
+	var kin:=_force_kinematics(fstyle,id,wt)
 	var punch:=smoothstep(0.,.11,wt)*(1.-smoothstep(.14,.36,wt))
 	var kick:=0.
 	for j in (3 if id=="gun" else 1):
@@ -68,11 +273,13 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 	var growth:=0.
 	var flare:=0.
 	var independent:=punch*(1.-active)
+	var kin_mul:=1.-active
 	if system=="bio":
 		tuck=smoothstep(0.,.075,age)*(1.-smoothstep(.24,life,age))
 		aim=clampf(punch*(1.-tuck),0.,1.)
 		stow=tuck
 		independent=punch*(1.-tuck)
+		kin_mul=1.-tuck
 		scale=lerpf(1.,.84,tuck)
 		if back:
 			offset=Vector2(8.+aim*12.-tuck*18.-kick*8.,-16.+tuck*6.)
@@ -80,28 +287,10 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 			offset=Vector2(14.+aim*14.-tuck*26.-kick*9.,14.+tuck*6.)
 		else:
 			offset=Vector2(-10.+aim*18.-tuck*34.-kick*10.,-24.-aim*8.+tuck*10.)
-		match family:
-			"冷兵器":
-				if id in ["lance","hook"]:
-					offset.x+=independent*22.
-					turn=-.08+.18*tuck
-				else:
-					turn=-.28+independent*1.05+.22*tuck
-					offset.x+=14.*independent
-			"热武器":
-				turn=lerpf(-.06,.04,aim)-.18*kick+.18*tuck
-			"弓弩":
-				turn=lerpf(-.08,.02,aim)-.11*kick+.16*tuck
-			"魔法":
-				turn=-.10-independent*.24+.16*tuck
-				offset+=Vector2(6.,-8.)*independent
-			"飞剑":
-				turn=-.26+.38*independent+.16*tuck
-				offset.y-=9.*independent
-			"盾牌":
-				length=61.
-				turn=.08*independent+.12*tuck
-				offset.x+=12.*independent
+		if family=="盾牌":length=61.
+		offset+=kin.shift*kin_mul
+		turn+=-.12*tuck+kin.rot*kin_mul+.18*tuck
+		if family in ["热武器","弓弩"]:turn-=(.16 if family=="热武器" else .10)*kick*kin_mul
 	elif system=="vine":
 		tension=smoothstep(0.,.075,age)*(1.-smoothstep(.11,.21,age))
 		pull=smoothstep(.24,.44,age)*(1.-smoothstep(.46,.66,age))
@@ -117,62 +306,33 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 		else:
 			stow=active
 			scale=1.-.16*stow
-		independent=punch*(1.-maxf(launch,cover))
+		kin_mul=1.-maxf(launch,cover)
+		independent=punch*kin_mul
 		offset=Vector2(14.,-18.) if back else (Vector2(24.,12.) if side else Vector2(24.,-10.))
 		turn=-.14 if not side else .06
-		match family:
-			"冷兵器":
-				if id in ["lance","hook"]:
-					offset.x+=independent*20.
-				else:
-					turn+=-.26+independent*.95
-					offset.x+=12.*independent
-			"热武器":
-				turn=.0-.12*kick
-				offset.x-=9.*kick
-			"弓弩":
-				turn=-.04-.08*kick
-				offset.x+=independent*8.-5.*kick
-			"魔法":
-				turn-=independent*.22
-				offset+=Vector2(6.,-8.)*independent
-			"飞剑":
-				turn+=-.24+.36*independent
-				offset.y-=9.*independent
-			"盾牌":
-				length=61.
-				turn=.06*independent
-				offset.x+=12.*independent
+		if family=="盾牌":length=61.
+		offset+=kin.shift*kin_mul
+		turn+=kin.rot*kin_mul
+		if family in ["热武器","弓弩"]:
+			turn-=(.12 if family=="热武器" else .08)*kick*kin_mul
+			offset.x-=(8. if family=="热武器" else 5.)*kick*kin_mul
 	else:
 		var guard:=part in [2,21]
 		if guard:offset=Vector2(40.,15.)
 		if back:offset=Vector2(6.,-21.)
+		if family=="盾牌":
+			length=61.
+			if guard:offset=Vector2(3.+5.*punch,0.)
 		# A skill owns the pivot during contact. A coincident shot may still kick
 		# on the rail, but a second full swing cannot fight the joint.
-		match family:
-			"冷兵器":
-				if id in ["lance","hook"]:
-					offset.x+=independent*27.+13.*stroke
-				else:
-					turn+=-.36+independent*1.13-.22*active
-					offset.x+=17.*independent
-			"热武器":
-				turn=.02-.12*kick
-				offset.x-=11.*kick
-			"弓弩":
-				turn=-.04-.085*kick
-				offset.x+=punch*9.-6.*kick
-			"魔法":
-				turn-=punch*.26
-				offset+=Vector2(7.,-10.)*punch
-			"飞剑":
-				turn+=-.32+.41*punch
-				offset.y-=11.*punch
-			"盾牌":
-				length=61.
-				turn=.08*independent
-				offset.x+=15.*punch
-				if guard:offset=Vector2(3.+5.*punch,0.)
+		offset+=kin.shift*kin_mul
+		turn+=kin.rot*kin_mul
+		if family=="冷兵器":
+			if id in ["lance","hook"]:offset.x+=13.*stroke
+			else:turn-=.22*active
+		elif family in ["热武器","弓弩"]:
+			turn-=(.12 if family=="热武器" else .085)*kick*kin_mul
+			offset.x-=(10. if family=="热武器" else 5.)*kick*kin_mul
 		if part in [11,15]:offset.x+=stroke*29.
 		if part==0 and not rotor:offset.y-=11.+19.*stroke
 		if part in [10,39]:offset.y-=10.*stroke
@@ -246,6 +406,9 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 		"offset":offset,"angle":turn,"length":length,"stow":stow,"scale":scale,
 		"tuck":tuck,"aim":aim,"pierce":pierce,"launch":launch,"pull":pull,
 		"tension":tension,"beat":beat,"cover":cover,"growth":growth,"flare":flare,
+		"force_style":fstyle,"kin":kin,"wep_wind":kin.wind*kin_mul,"wep_drive":kin.strike*kin_mul,
+		"wep_recoil":kin.rebound*kin_mul,"wep_weight":kin.weight,"bow_draw":kin.bow_draw*kin_mul,
+		"role":"primary","visual_weight":1.,"vfx_gain":1.,"depth_order":1,"hierarchy_fan":Vector2.ZERO,
 		"time":0.,"target":Vector2(1050.,440.),"mild":false}
 
 static func prepare(room,pose:Dictionary,weapons)->Dictionary:
@@ -274,10 +437,17 @@ static func prepare(room,pose:Dictionary,weapons)->Dictionary:
 		if f.is_empty():continue
 		f.time=float(room.time)
 		f.cast_time=cast_tick
-		f.target=rear_target if id in ["repeater","rail"] else target
+		f.target=rear_target if id in ["repeater","rail","hook","frost"] else target
 		f.mild=bool(pose.get("mild_gore",false))
 		if pose.has("install"):
 			f.scale*=smoothstep(.52,.86,pose.install.progress[slot])
+		var lock:Dictionary=room.events.get("fusion_target"+str(slot),{})
+		if not lock.is_empty() and elapsed>=0 and elapsed<85:
+			if not lock.get("hit",false):
+				# Mirror Circuit.impacts while the primary shot is in flight.
+				var index:int=lock.index if room.d.active(lock.index) else room.d.victim()
+				if room.d.active(index):lock.point=room.point(index)
+			f.target=lock.point
 		if part==0 and slot==0:
 			# Match the actuator and its chuck to the same stroke. Limit travel
 			# to the processed character viewport, including crawler zoom.
@@ -289,8 +459,10 @@ static func prepare(room,pose:Dictionary,weapons)->Dictionary:
 			var w:=elapsed*.01
 			var drive:=maxf(f.stroke,smoothstep(.06,.16,w)*(1.-smoothstep(.2,.4,w)))
 			f.drive=drive
-			f.ward_active=room.d!=null and float(room.d.ward)>0.0
-			f.block_flash=maxf(room.flash("guard",.36),room.flash("ward_break",.36))
+			if f.binding.visual=="porcelain":
+				f.ward_active=room.d.porcelain_ward()>0.
+				var since:int=room.d.clock-room.d.porcelain_hit_tick
+				f.block_flash=1.-smoothstep(0.,36.,since) if since>=0 else 0.
 			f.guard_live=room.d!=null and room.d.thorn_guards.has(slot)
 			f.counter=bool(room.events.get("weapon_counter"+str(slot),false))
 			if f.binding.visual=="bore":
@@ -301,7 +473,69 @@ static func prepare(room,pose:Dictionary,weapons)->Dictionary:
 			elif f.binding.visual=="porcelain":pose.porcelain=true
 			elif f.binding.visual=="optic":pose.optic=true
 		frames[slot]=f
+	_assign_hierarchy(frames,pose)
 	return frames
+
+static func _assign_hierarchy(frames:Dictionary,pose:Dictionary):
+	if frames.is_empty():return
+	var active_list:Array=[]
+	var heavy_styles:=["heavy_slam","heavy_cleave","lunge_thrust","reap_hook","maw_chomp","shield_ram"]
+	for slot in [0,1,4]:
+		if not frames.has(slot):continue
+		var f:Dictionary=frames[slot]
+		var w_act:float=float(f.kin.active)
+		var o_act:float=maxf(float(f.active),maxf(float(f.launch),float(f.split)))
+		var act:=maxf(w_act,o_act)
+		var score:=act*100.
+		if act>0.08:
+			if f.binding.visual!="":score+=28.
+			if str(f.force_style) in heavy_styles:score+=22.
+			elif str(f.force_style)!="shield_brace":score+=12.
+			else:score+=4.
+		score+=6. if slot==0 else (3. if slot==1 else 0.)
+		if act>0.08:
+			active_list.append({"slot":slot,"score":score})
+	active_list.sort_custom(func(a,b):return a.score>b.score)
+	var rank_map:Dictionary={}
+	for i in active_list.size():
+		rank_map[active_list[i].slot]=i
+	var any_active:=not active_list.is_empty()
+	for slot in frames:
+		var f:Dictionary=frames[slot]
+		if rank_map.has(slot):
+			var rk:int=rank_map[slot]
+			if rk==0:
+				f.role="primary"
+				f.visual_weight=1.0
+				f.vfx_gain=1.0
+				f.depth_order=2
+				f.hierarchy_fan=Vector2.ZERO
+			elif rk==1:
+				f.role="secondary"
+				f.visual_weight=0.78
+				f.vfx_gain=0.58
+				f.depth_order=1
+				f.hierarchy_fan=Vector2(-10.,22. if slot==1 else -24.)
+			else:
+				f.role="support"
+				f.visual_weight=0.62
+				f.vfx_gain=0.40
+				f.depth_order=0
+				f.hierarchy_fan=Vector2(-16.,-34.)
+		else:
+			f.role="idle"
+			f.visual_weight=0.85 if any_active else 1.0
+			f.vfx_gain=0.55 if any_active else 1.0
+			f.depth_order=0 if slot==4 else 1
+			f.hierarchy_fan=Vector2.ZERO
+	if not active_list.is_empty():
+		var primary_slot:int=active_list[0].slot
+		var pf:Dictionary=frames[primary_slot]
+		if primary_slot in [0,1] and pf.binding.visual!="mantis":
+			pose.wep_wind=float(pf.wep_wind)
+			pose.wep_drive=float(pf.wep_drive)
+			pose.wep_recoil=float(pf.wep_recoil)
+			pose.wep_heavy=float(pf.wep_weight) if str(pf.force_style) in heavy_styles else 0.0
 
 static func image_frame(f:Dictionary,p:Vector2)->Transform2D:
 	var a:float=f.angle
@@ -376,14 +610,17 @@ static func outlet(f:Dictionary,xf:Transform2D,dims:Vector2)->Vector2:
 		f.ports=ports
 	return xf*((f.binding.tip-f.grip)*dims)
 
-static func floating(c,f:Dictionary,origin:Vector2,dims:Vector2)->bool:
+static func floating(c,f:Dictionary,origin:Vector2,dims:Vector2,opts:Dictionary={})->bool:
 	if f.binding.socket!="levitate":return false
-	var p:Vector2=origin+f.offset+Vector2(0.,3.*sin(f.time*3.+f.slot))
+	var fan:Vector2=f.get("hierarchy_fan",Vector2.ZERO)*0.45
+	var p:Vector2=origin+f.offset+fan+Vector2(0.,3.*sin(f.time*3.+f.slot))
 	var xf:=image_frame(f,p)
 	f.anchor=origin
 	f.mount=p
 	f.port=outlet(f,xf,dims)
-	if f.scale>.01:draw_sprite(c,f,xf,dims)
+	if f.scale>.01:
+		draw_sprite(c,f,xf,dims)
+		CoupledVfx.draw_force_vfx(c,f,origin,xf,dims,opts)
 	return true
 
 # The barrel and cable share a texture. Keep the end caps round when the arm recoils.
@@ -435,22 +672,113 @@ static func jaws(c,f:Dictionary,xf:Transform2D,dims:Vector2):
 		c.draw_texture_rect_region(piston_tex,Rect2(base-Vector2(5.,5.),Vector2(10.,10.)),Rect2(1076.,116.,168.,168.),Color(1.3,1.3,1.22))
 	c.draw_set_transform_matrix(Transform2D.IDENTITY)
 
-static func draw_bio(c,f:Dictionary,origin:Vector2,_opts:Dictionary,dims:Vector2):
+static func _draw_bio_sheath(c,f:Dictionary,origin:Vector2,p:Vector2,mount_fwd:Vector2,xf:Transform2D,style:String,t_sec:float,bunch:float,strike:float,surge_u:float,opts:Dictionary):
+	Ribbon._ensure_loaded()
+	var tex:Texture2D=Ribbon._ribbons.get(style,Ribbon._ribbons.get("flesh",null))
+	var spine_tex:Texture2D=Ribbon._ribbons.get("spine",null)
+	var span:=p-origin
+	var dist:=span.length()
+	var curve:=span.orthogonal().normalized() if dist>1e-3 else Vector2.UP
+	var tint:=Color("7cc2bc") if f.mild else (Color("f4e7d2") if style=="sacred" else (Color("d49a6a") if style=="insect" else Color(1.08,.76,.74)))
+	if tex!=null and dist>2.:
+		var steps:=16
+		var mid:=PackedVector2Array()
+		var ws:=PackedFloat32Array()
+		var breath:=sin(t_sec*3.8+float(f.slot)*1.4)
+		var arch:=(6.5+9.0*bunch-4.5*strike)*(1. if f.slot!=1 else -1.)
+		for i in steps+1:
+			var u:=float(i)/steps
+			var bell:=sin(PI*u)
+			var flex:=sin(u*5.2-t_sec*4.4+float(f.slot))*2.2*(1.0+bunch*0.9)
+			var pt:=origin.lerp(p,u)+curve*(bell*arch+flex*bell)
+			mid.append(pt)
+			# Root bunches thick during anticipation; peristaltic contraction bulge travels toward hilt on strike.
+			var root_swell:=bunch*6.5*exp(-pow((u-0.28)*3.8,2.0))
+			var pulse_bulge:=strike*6.2*exp(-pow((u-surge_u)*4.8,2.0)) if surge_u>0.01 else 0.
+			var base_w:=lerpf(10.5,7.2,u)+bell*(2.6+0.9*breath)+root_swell+pulse_bulge-strike*1.8*(1.0-bell)
+			ws.append(maxf(3.2,base_w*minf(f.scale,1.)))
+		c.draw_set_transform_matrix(Transform2D.IDENTITY)
+		skin(c,tex,mid,ws,1.25,tint)
+		# Subcutaneous dorsal sinew ridge / chitin spine along the outer curve.
+		if spine_tex!=null and style in ["flesh","insect","biomech"]:
+			var ridge:=PackedVector2Array()
+			var rws:=PackedFloat32Array()
+			for i in steps+1:
+				var u:=float(i)/steps
+				ridge.append(mid[i]+curve*ws[i]*0.46*(1. if f.slot!=1 else -1.))
+				rws.append(ws[i]*(0.36+0.18*bunch))
+			skin(c,spine_tex,ridge,rws,1.8,tint.lightened(0.12),0.48,0.98)
+		# Subtle GPU shader living subsurface surge along the tissue during active strike.
+		var quiet:bool=opts.get("warning",false) or not opts.get("flash_on",true)
+		if strike>0.12 and not quiet and str(f.get("role","primary"))!="support":
+			var pulse_col:=Color("72e8d8") if f.mild else (Color("ffe098") if style=="sacred" else (Color("f09648") if style=="insect" else Color("ff566a")))
+			var pws:=PackedFloat32Array()
+			for i in steps+1:pws.append(ws[i]*0.72)
+			CoupledVfx._flow_strip(c,mid,pws,CoupledVfx.MODE_BIO_SURGE,pulse_col,0.42*strike*float(f.get("vfx_gain",1.0)))
+	# Secondary anchoring tendon to forward weapon seat.
+	var fore_anchor:=origin+Vector2(-3.,1.)
+	var bow:=5.0+6.0*bunch-2.5*strike
+	_bio_tendon(c,fore_anchor,fore_anchor.lerp(mount_fwd,.38)-curve*bow,p-curve*(bow*0.75),mount_fwd,4.8+1.6*bunch,style,t_sec,3)
+	# Lineage-specific organic anatomical seat at the wrist-to-hilt graft.
+	var atlas:=Bone._get_atlas()
+	if atlas!=null:
+		var ang:float=(p-origin).angle() if dist>2. else float(f.angle)
+		var sc_base:float=0.092*(1.0+0.16*bunch+0.10*strike)*minf(float(f.scale),1.)
+		if style=="insect":
+			# Articulating chitin carapace plates that flare on windup and lock on strike.
+			for sgn in [-1.,1.]:
+				var sgn_f:float=float(sgn)
+				var flare:float=sgn_f*(0.24+0.26*bunch-0.18*strike)
+				Bone._blit(c,atlas,"crab_shell",Transform2D.IDENTITY,p-curve*sgn_f*4.,ang+flare,Vector2(sc_base*1.15,sgn_f*sc_base*0.78),Vector2(0.32,0.5),tint.lightened(0.1))
+		elif style=="sacred":
+			Bone._blit(c,atlas,"porcelain_bloom",Transform2D.IDENTITY,p,ang,Vector2(sc_base*1.12,sc_base*0.95),Vector2(0.35,0.5),Color("fff7e6"))
+		else:
+			var sac_col:=Color("7cc2bc") if f.mild else Color("c94c5a")
+			Bone._blit(c,atlas,"sac_base",Transform2D.IDENTITY,origin.lerp(p,0.68),ang,Vector2(sc_base*1.05,sc_base*(0.88+0.22*bunch)),Vector2(0.5,0.5),sac_col)
+			Bone._blit(c,atlas,"toxic_veins",Transform2D.IDENTITY,origin.lerp(p,0.74),ang,Vector2(sc_base*0.92,sc_base*0.80),Vector2(0.5,0.5),Color(tint,0.76))
+		c.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+static func _draw_bio_clasp(c,f:Dictionary,xf:Transform2D,dims:Vector2,style:String,bunch:float,strike:float):
+	# Organic chitin pincer or curved flesh suture clasp — NEVER mechanical steel jaws on bio organs.
+	var gap:float=clampf(dims.y*.20,4.,8.)+2.5*bunch-2.0*strike
+	var spread:=0.22*bunch-0.18*strike
+	var tint:=Color("8ad8d0") if f.mild else (Color("e8b272") if style=="insect" else Color("e07e84"))
+	var atlas:=Bone._get_atlas()
+	if style=="insect":
+		Parts._ensure_loaded()
+		if Parts._claw_tex!=null:
+			var sc:=Vector2.ONE*0.044*minf(f.scale,1.)
+			Parts._blit_claw(c,xf,"pincer_body",Vector2(-8.,-gap),-0.18-spread,sc,Vector2(0.24,0.60),tint)
+			Parts._blit_claw(c,xf,"pincer_lower",Vector2(-6.,gap),0.18+spread,sc*Vector2(1.0,-1.0),Vector2(0.24,0.45),tint.darkened(0.12))
+			c.draw_set_transform_matrix(Transform2D.IDENTITY)
+			return
+	if atlas!=null:
+		var sc_c:=0.088*minf(f.scale,1.)
+		for sgn in [-1.,1.]:
+			var key:="crab_shell" if style=="insect" else "hooked_asym"
+			Bone._blit(c,atlas,key,xf,Vector2(-6.,sgn*gap),sgn*(0.16+spread),Vector2(sc_c,sgn*sc_c*0.82),Vector2(0.22,0.5),tint)
+		c.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+static func draw_bio(c,f:Dictionary,origin:Vector2,opts:Dictionary,dims:Vector2):
 	var style:="biomech" if f.mild else ("sacred" if f.part in [17,42] else ("insect" if f.part in [1,22] else "flesh"))
 	var t_sec:float=f.time
+	var kin:Dictionary=f.get("kin",{})
+	var bunch:=clampf(float(kin.get("wind",0.))*0.9+float(f.tuck)*0.6+float(f.active)*0.4,0.,1.)
+	var strike:=clampf(maxf(float(kin.get("strike",0.)),float(f.stroke)),0.,1.)
+	var surge_u:=float(kin.get("surge",0.))
 	if f.slot==4:
 		var socket:=origin+Vector2(-38.,-78.)
 		var wrist:=socket+Vector2(30.+24.*f.stroke,-20.-6.*f.active)
-		_bio_tendon(c,origin,origin+Vector2(-18.,-32.),socket+Vector2(-14.,14.),socket,6.5,style,t_sec,1)
-		_bio_tendon(c,socket,socket+Vector2(14.,-22.),wrist+Vector2(-12.,-6.),wrist,7.2,style,t_sec,2)
-		c.rivet(socket,4.5)
+		_bio_tendon(c,origin,origin+Vector2(-18.,-32.),socket+Vector2(-14.,14.),socket,6.5+1.5*bunch,style,t_sec,1)
+		_bio_tendon(c,socket,socket+Vector2(14.,-22.),wrist+Vector2(-12.,-6.),wrist,7.2+1.8*bunch,style,t_sec,2)
 		if c.diver.has_piece(f.part):
 			var box:Rect2=c.diver.PIECES[f.part][1]
 			var turn:float=-.46-.52*f.stroke
 			c.diver.projectile(c,f.part,wrist,66./maxf(box.size.x,box.size.y),turn,f.time,f.age)
 		origin=wrist
-	if floating(c,f,origin,dims):return
-	var p:Vector2=origin+f.offset
+	if floating(c,f,origin,dims,opts):return
+	var fan:Vector2=f.get("hierarchy_fan",Vector2.ZERO)*0.35
+	var p:Vector2=origin+f.offset+fan
 	var xf:=image_frame(f,p)
 	f.anchor=origin
 	f.mount=p
@@ -458,24 +786,22 @@ static func draw_bio(c,f:Dictionary,origin:Vector2,_opts:Dictionary,dims:Vector2
 	if f.scale<.01 or f.thrown:
 		c.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
-	var fore_anchor:=origin+Vector2(-3.,1.)
 	var mount_fwd:Vector2=xf*Vector2(dims.x*.22,4.)
 	c.draw_set_transform_matrix(Transform2D.IDENTITY)
-	# Seat the receiver between two curved, textured tendons.
-	var curve:=(p-origin).orthogonal().normalized()
-	_bio_tendon(c,fore_anchor,fore_anchor.lerp(p,.32)+curve*7.,p+curve*5.,p,7.,style,t_sec,2)
-	_bio_tendon(c,origin,origin.lerp(mount_fwd,.4)-curve*8.,p-curve*6.,mount_fwd,5.4,style,t_sec,3)
+	_draw_bio_sheath(c,f,origin,p,mount_fwd,xf,style,t_sec,bunch,strike,surge_u,opts)
 	draw_sprite(c,f,xf,dims)
 	if f.binding.socket=="clamp":
-		jaws(c,f,xf,dims)
-		return
-	var fingers:=3 if f.binding.socket=="grip" else 2
-	for j in fingers:
-		var x:float=-6.+j*(5. if fingers==3 else 10.)
-		var h:=clampf(dims.y*.27,4.,9.)
-		var a:=xf*Vector2(x-2.,h)
-		var b:=xf*Vector2(x+2.,-h)
-		_bio_tendon(c,a,xf*Vector2(x+4.,h*.63),xf*Vector2(x+6.,-h*.6),b,3.6,style,t_sec,4+j)
+		_draw_bio_clasp(c,f,xf,dims,style,bunch,strike)
+	else:
+		var fingers:=3 if f.binding.socket=="grip" else 2
+		var cinch:=1.0-0.18*strike+0.12*bunch
+		for j in fingers:
+			var x:float=-6.+j*(5. if fingers==3 else 10.)
+			var h:=clampf(dims.y*.27,4.,9.)*cinch
+			var a:=xf*Vector2(x-2.,h)
+			var b:=xf*Vector2(x+2.,-h)
+			_bio_tendon(c,a,xf*Vector2(x+4.+2.*strike,h*.63),xf*Vector2(x+6.+2.*strike,-h*.6),b,3.6+0.8*bunch,style,t_sec,4+j)
+	CoupledVfx.draw_force_vfx(c,f,origin,xf,dims,opts)
 
 # Send individual tendrils around the back of the handle, then across the front.
 # The two halves meet at the same edge under any weapon transform.
@@ -488,24 +814,27 @@ static func draw_branches(c,f:Dictionary,axis:Transform2D,dims:Vector2,flesh:Tex
 	if f.part==14:col=Color(.97,1.20,.58)
 	if f.part==19:col=Color(.53,1.05,1.32)
 	if f.mild:col=Color("99dad1")
-	var h:=clampf(dims.y*.23,3.8,8.5)
-	if f.family=="盾牌":h=12.
+	var kin:Dictionary=f.get("kin",{})
+	var w_wind:=float(kin.get("wind",0.))
+	var w_stk:=float(kin.get("strike",0.))
+	var h:=clampf(dims.y*.23,3.8,8.5)*(1.0-0.14*w_stk+0.10*w_wind)
+	if f.family=="盾牌":h=12.*(1.0-0.10*w_stk)
 	for i in 3:
 		var sign_y:=-1. if i==1 else 1.
 		var x:=float(i-1)*8.5
-		var flex:=sin(float(f.time)*3.6+float(i)*2.1)*(1.-.8*float(f.active))
+		var flex:=sin(float(f.time)*3.6+float(i)*2.1)*(1.-.8*maxf(float(f.active),w_stk))
 		var lip:=axis*Vector2(x,sign_y*(h+1.5))
 		var path:PackedVector2Array
 		var radii:=PackedFloat32Array()
 		if front:
-			path=_bezier_path(lip,axis*Vector2(x+5.+flex,sign_y*h*.7),axis*Vector2(x+6.,-sign_y*h*.85),axis*Vector2(x+1.,-sign_y*(h+.8)),12)
+			path=_bezier_path(lip,axis*Vector2(x+5.+flex+2.2*w_stk,sign_y*h*.7),axis*Vector2(x+6.+2.2*w_stk,-sign_y*h*.85),axis*Vector2(x+1.,-sign_y*(h+.8)),12)
 		else:
-			var bend:=sign_y*(h+3.+i*2.+flex*1.4)
+			var bend:=sign_y*(h+3.+i*2.+flex*1.4+3.2*w_wind)
 			var branch_root:=root.lerp(grip,.18*i)
 			path=_bezier_path(branch_root,branch_root.lerp(grip,.38)+axis.y*bend*.64,axis*Vector2(x-6.,bend),lip,12)
 		for j in 13:
 			var u:=j/12.
-			radii.append((lerpf(2.85,.95,u)+sin(PI*u)*.65 if front else lerpf(4.3,2.85,u))*minf(f.scale,1.))
+			radii.append((lerpf(2.85,.95,u)+sin(PI*u)*(.65+0.45*w_wind) if front else lerpf(4.3+1.2*w_wind,2.85,u))*minf(f.scale,1.))
 		skin(c,flesh,path,radii,1.,col if front else col.darkened(.12))
 
 static func draw_mantle(c,axis:Transform2D,mantle_len:float,cover:float,growth:float,swell:float,t_sec:float,flesh:Texture2D,mild:bool):
@@ -614,7 +943,7 @@ static func draw_auger(c,axis:Transform2D,reach:float,f:Dictionary):
 	c.glow(Vector2(reach-3.,0.),18.,Color(1.,.53,.15,.52*growth))
 	c.draw_set_transform_matrix(Transform2D.IDENTITY)
 
-static func draw_vine(c,f:Dictionary,origin:Vector2,_opts:Dictionary,dims:Vector2):
+static func draw_vine(c,f:Dictionary,origin:Vector2,opts:Dictionary,dims:Vector2):
 	Ribbon._ensure_loaded()
 	var flesh:Texture2D=Ribbon._ribbons.get("biomech" if f.mild else "flesh",Ribbon._ribbons.get("flesh",null))
 	var spine:Texture2D=Ribbon._ribbons.get("spine",null)
@@ -649,8 +978,9 @@ static func draw_vine(c,f:Dictionary,origin:Vector2,_opts:Dictionary,dims:Vector
 			var box:Rect2=c.diver.PIECES[f.part][1]
 			c.diver.projectile(c,f.part,wrist,62./maxf(box.size.x,box.size.y),-.45-.38*launch)
 		origin=wrist
-	if floating(c,f,origin,dims):return
-	var grip_rest:Vector2=origin+f.offset
+	if floating(c,f,origin,dims,opts):return
+	var h_fan:Vector2=f.get("hierarchy_fan",Vector2.ZERO)*0.35
+	var grip_rest:Vector2=origin+f.offset+h_fan
 	var fan:=Vector2(28.,-14.) if f.slot==0 else (Vector2(18.,18.) if f.slot==1 else Vector2(8.,-36.))
 	var goal_tip:=Vector2(clampf(f.target.x+fan.x,origin.x+120.,1480.),f.target.y+fan.y)
 	var tip_len:float=(1.-f.grip.x)*dims.x*(1.+.28*launch) if f.pierce else 118.*maxf(.22,growth)
@@ -721,14 +1051,19 @@ static func draw_vine(c,f:Dictionary,origin:Vector2,_opts:Dictionary,dims:Vector
 			skin(c,flesh,coil,vein,2.+3.*swell,coil_a if band==0 else coil_b)
 			c.draw_polyline(shine,Color(shine_col.r,shine_col.g,shine_col.b,shine_col.a*strength),1.3,true)
 	elif flesh!=null and length0>2.:
+		var kin:Dictionary=f.get("kin",{})
+		var w_wind:=float(kin.get("wind",0.))
+		var w_stk:=float(kin.get("strike",0.))
+		var w_surge:=float(kin.get("surge",0.))
 		var tether:=PackedVector2Array()
 		var tw:=PackedFloat32Array()
-		for i in 13:
-			var u:=float(i)/12.
-			var bend:=sin(PI*u)*(3.5+3.*sin(t_sec*4.2+u*4.+float(f.slot)))
+		for i in 15:
+			var u:=float(i)/14.
+			var bend:=sin(PI*u)*(3.5+6.5*w_wind-2.5*w_stk+3.*sin(t_sec*4.2+u*4.+float(f.slot)))
 			tether.append(origin+span*u+side*bend)
-			tw.append(lerpf(6.5,4.8,u)+sin(PI*u)*1.4)
-		skin(c,flesh,tether,tw,1.1,trunk_col)
+			var bulge:=(5.2*w_stk*exp(-pow((u-w_surge)*4.5,2.0))) if w_surge>0.01 else 0.
+			tw.append(lerpf(6.5+2.2*w_wind,4.8,u)+sin(PI*u)*1.4+bulge)
+		skin(c,flesh,tether,tw,1.15,trunk_col)
 	if f.pierce:
 		if not f.thrown:
 			var p_xf:=Transform2D(angle,Vector2.ONE*maxf(.001,f.scale)*(1.+.28*launch),0.,grip_pos)
@@ -755,6 +1090,8 @@ static func draw_vine(c,f:Dictionary,origin:Vector2,_opts:Dictionary,dims:Vector
 		if cover<.30 and not f.thrown:
 			draw_branches(c,f,axis,dims,flesh,true)
 	c.draw_set_transform_matrix(Transform2D.IDENTITY)
+	if launch<=.08 and cover<=.08:
+		CoupledVfx.draw_force_vfx(c,f,origin,axis,dims,opts)
 
 static func draw_rotor(c,f:Dictionary,p:Vector2,axis:float,dims:Vector2):
 	var base:=Transform2D(axis,p)
@@ -805,13 +1142,15 @@ static func draw_mount(c,f:Dictionary,origin:Vector2,opts:Dictionary):
 			var box:Rect2=c.diver.PIECES[f.part][1]
 			var turn:float=PI-.16 if f.part==0 else -.51-.54*f.stroke
 			c.diver.projectile(c,f.part,wrist,68./maxf(box.size.x,box.size.y),turn,f.time,f.age)
+			if f.part==12:f.eye_port=wrist+Vector2.from_angle(turn+.36)*48.
 		origin=wrist
-	if floating(c,f,origin,dims):return
-	var p:Vector2=origin+f.offset
+	if floating(c,f,origin,dims,opts):return
+	var fan:Vector2=f.get("hierarchy_fan",Vector2.ZERO)*0.35
+	var p:Vector2=origin+f.offset+fan
 	var axis:float=opts.get("chuck_angle",-.16) if f.slot==0 else -.16
 	if f.part==0 and f.slot==0:
 		origin+=Vector2.from_angle(axis)*maxf(8.,f.stroke*opts.extension)*opts.zoom
-		p=origin+f.offset
+		p=origin+f.offset+fan
 	f.anchor=origin
 	f.mount=p
 	f.port=p
@@ -832,6 +1171,7 @@ static func draw_mount(c,f:Dictionary,origin:Vector2,opts:Dictionary):
 	bracket(c,seat,xf)
 	draw_sprite(c,f,xf,dims)
 	if f.family!="盾牌":jaws(c,f,xf,dims)
+	CoupledVfx.draw_force_vfx(c,f,origin,xf,dims,opts)
 
 # Batch 2 (F05-F08) and Batch 3 (F09-F12) keep the native wrist solve. Long strokes render in room space.
 static func draw_coupled(c,f:Dictionary,root:Vector2,opts:Dictionary,dims:Vector2):
@@ -906,7 +1246,7 @@ static func draw_coupled(c,f:Dictionary,root:Vector2,opts:Dictionary,dims:Vector
 		"carapace":
 			var snap:=smoothstep(.035,.15,w)*(1.-smoothstep(.19,.38,w))
 			seat+=Vector2(28.,17.-15.*d)
-			p=seat+Vector2(62.+33.*snap,15.-28.*snap)
+			p=seat+Vector2(62.+62.*snap,15.-28.*snap)
 			f.angle=.23-.49*snap
 			dims*=1.12+.18*snap
 			var shell:float=c.flash("molt",.32)
@@ -985,6 +1325,7 @@ static func draw_coupled(c,f:Dictionary,root:Vector2,opts:Dictionary,dims:Vector
 				seat+Vector2(42.,18.),
 				seat+Vector2(56.,12.)
 			])
+			f.eye_port=eye_ports[1]
 			CoupledVfx.draw_optic_vfx(c,f,eye_ports,w,quiet,debris)
 			return
 		"briar":

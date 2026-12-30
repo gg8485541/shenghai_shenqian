@@ -2420,6 +2420,7 @@ func _draw():
 		txt(store.save_error+" · 离开时将重试",800,846,20,R,1)
 
 func _draw_page():
+	if page!="fight":ArmFusion.CoupledVfx.begin_frame(self)
 	if ward_edge!=null:ward_edge.visible=false
 	if page=="":
 		if bg_layer!=null:bg_layer.visible=false

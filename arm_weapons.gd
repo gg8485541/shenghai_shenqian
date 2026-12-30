@@ -436,7 +436,13 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 	var mounts:Dictionary=opts.get("arm_frames",{})
 	var compact:=bool(opts.get("crowded",false))
 	var mild:=bool(opts.get("mild_gore",false)) or int(opts.get("blood_level",2))<=0
-	for slot in [0,1,4]:
+	var draw_slots:Array=[0,1,4]
+	if not mounts.is_empty():
+		draw_slots.sort_custom(func(a,b):
+			var da:int=int(mounts.get(a,{}).get("depth_order",0 if a==4 else 1))
+			var db:int=int(mounts.get(b,{}).get("depth_order",0 if b==4 else 1))
+			return da<db if da!=db else a<b)
+	for slot in draw_slots:
 		if not sim.effects.has(slot) or sim.locked_slots.get(slot,false):continue
 		var id:=str(sim.effects[slot].get("weapon",""))
 		if not LIST.has(id):continue
@@ -541,7 +547,7 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		var m:Dictionary=row[4]
 		if mounts.get(row[2],{}).has("action") and m.weapon!="gun" and not m.has("evolution") and not m.has("mastery"):continue
 		var held:Dictionary=mounts.get(row[2],{})
-		if held.get("coupled",false) and m.weapon==held.id and not m.has("evolution") and not m.has("mastery"):continue
+		if Fusion.handles_flight(held,m):continue
 		if m.get("fixed",false) and not sim.active(row[1]):continue
 		if m.get("cancelled",false) or (m.has("bound_unit") and not is_same(m.bound_unit,sim.targets[row[1]])):continue
 		var id:=str(m.weapon)
@@ -609,15 +615,18 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			"冷兵器":lift=-54.0 if m.index==0 else 54.0
 		if m.has("evolution"):lift=36.0+22.0*m.wave
 		if m.has("turn"):lift=66.0
+		var fan:Vector2=held.get("hierarchy_fan",Vector2.ZERO)
+		if fan.length_squared()>1.0:lift+=fan.y*0.65
+		var sub_compact:bool=compact or str(held.get("role","primary"))=="support"
 		var motion:=str(m.get("motion",""))
 		if motion!="":
 			lift=Ascension.lift(motion,index,lift)
 			lift=clampf(lift,164.0-minf(from.y,to.y),670.0-maxf(from.y,to.y))
 		var p:=from.lerp(to,t)+Vector2(0,lift*sin(PI*t))
 		var angle:=(to-from+Vector2(0,lift*PI*cos(PI*t))).angle()
-		if motion!="" and not compact and int(m.get("vfx_tier",0))>=5:
+		if motion!="" and not sub_compact and int(m.get("vfx_tier",0))>=5:
 			var tint:Color=Ascension.Brush.PALETTE[elem] if not (mild and elem=="blood") else Color("91bcb4")
 			Ascension.draw_trail(canvas,motion,p,angle,tint,t,index)
 		if id=="disc":angle=sim.clock*0.35
-		Art.draw_projectile(canvas,id,family,index,p,angle,elem,compact,mild)
+		Art.draw_projectile(canvas,id,family,index,p,angle,elem,sub_compact,mild)
 	if opts.has("arm_frames"):canvas.events.flight_ports=live_ports

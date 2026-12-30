@@ -616,6 +616,7 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 			var src_s: int = int(row[2])
 			if src_s >= 0 and src_s < joints.size() and joints[src_s].length_squared() > 1.0:
 				from_p = joints[src_s]
+				if vk=="eye_beam":from_p=opts.get("arm_frames",{}).get(src_s,{}).get("eye_port",from_p)
 
 		var lift: float = -36.0
 		match vk:
