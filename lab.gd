@@ -494,6 +494,11 @@ func run_action(code):
 		_show_equipped_family()
 	elif code=="weapon_upgrade" and tab=="weapons":
 		action_ok=lab.upgrade_weapon(lab.weapon_at(weapon_slot))
+	elif code=="weapon_promote" and tab=="weapons":
+		action_ok=lab.promote_weapon(lab.weapon_at(weapon_slot))
+	elif code=="arm_visual" and tab=="weapons":
+		action_ok=lab.toggle_arm_visual(weapon_slot)
+		notice=lab.message
 	elif code.begins_with("wset_"):
 		if lab.set_weapon(weapon_slot,code.substr(5)):_show_equipped_family()
 		notice=lab.message
@@ -1724,26 +1729,28 @@ func draw_weapons():
 		if label==ArmWeapons.family_of(equipped):label="◆ "+label
 		action("wfamily_"+str(i),830+115*i,276,110,37,label,i==weapon_family,16)
 	var n:=0
+	var q_ring:={"white":Color("f3deac"),"green":Color("6fd68a"),"blue":Color("68d6ff"),"purple":Color("e0a2ff"),"gold":Color("ffbe42"),"crimson":Color("ff3b5c")}
+	var q_txt:={"white":NOTE,"green":Color("1f6f3c"),"blue":Color("135681"),"purple":Color("75317c"),"gold":Color("8c5a08"),"crimson":Color("9e1c34")}
 	for id in ArmWeapons.LIST:
 		var item:Array=ArmWeapons.LIST[id]
 		if item[0]!=ArmWeapons.FAMILIES[weapon_family]:continue
 		var x:=830+(n%2)*348
-		var y:=323+(n/2)*85
-		var rect:=Rect2(x,y,337,76)
+		var y:=318+(n/2)*64
+		var rect:=Rect2(x,y,337,58)
 		buttons["wset_"+id]=rect
 		var chosen:bool=id==equipped
 		var over:=rect.has_point(mouse)
-		_panel(x,y,337,76,TEAL if chosen else Color("fff0c9") if over else Color("f6dfb7"),Color("123837") if chosen else Color("e8bb7c"),G if chosen else NOTE,8)
-		var center:=Vector2(x+37,y+38)
+		_panel(x,y,337,58,TEAL if chosen else Color("fff0c9") if over else Color("f6dfb7"),Color("123837") if chosen else Color("e8bb7c"),G if chosen else NOTE,7)
+		var center:=Vector2(x+32,y+29)
 		var info:=lab.weapon_info(id)
-		var grade_color:Color={"white":Color("f3deac"),"blue":Color("68d6ff"),"purple":Color("e0a2ff")}[info.quality]
-		disk(center,28,INK)
-		ring(center,27,grade_color,2.5)
-		ArmWeapons.draw_icon(self,id,center,0.94,-0.56)
-		write(item[1]+" · %.1fs"%info.cd,x+74,y+31,19,H if chosen else INK,0,true)
-		var grade_text:Color=grade_color if chosen else {"white":NOTE,"blue":Color("135681"),"purple":Color("75317c")}[info.quality]
-		write(("已装 · " if chosen else "")+LabStore.RARITY_NAME[info.quality]+" +%d"%info.level,x+324,y+30,15,grade_text,2)
-		write(info.description,x+74,y+58,15,P if chosen else NOTE,0,false,250)
+		var grade_color:Color=q_ring.get(info.quality,Color("f3deac"))
+		disk(center,23,INK)
+		ring(center,22,grade_color,2.4)
+		ArmWeapons.draw_icon(self,id,center,0.76,-0.56)
+		write(item[1],x+64,y+22,15,H if chosen else INK,0,true,146)
+		var grade_text:Color=grade_color if chosen else q_txt.get(info.quality,NOTE)
+		write(("已装·" if chosen else "")+LabStore.RARITY_NAME.get(info.quality,info.quality)+" +%d/%d"%[info.level,info.cap],x+327,y+22,12,grade_text,2)
+		write("%.1fs · %s"%[info.cd,info.description],x+64,y+46,12,P if chosen else NOTE,0,false,262)
 		n+=1
 	_plaque(830,582,685,73)
 	write("锻材  %d"%lab.data.weapon_scrap,850,611,19,GOLD,0,true)
@@ -1751,18 +1758,22 @@ func draw_weapons():
 	if equipped!="":
 		var current:=lab.weapon_info(equipped)
 		var item:Array=ArmWeapons.LIST[equipped]
-		write("%s · %s +%d · 冷却 %.1f 秒"%[item[0],item[1],current.level,current.cd],995,611,17,H,0,true,290)
+		write("%s · %s +%d/%d · %.1fs"%[item[0],item[1],current.level,current.cap,current.cd],985,611,16,H,0,true,275)
 		var stat:="基础直伤"
 		if ArmWeapons.is_ward(equipped):stat="基础护膜"
-		elif equipped in ["mirror","thorn"]:stat="反击伤害"
-		elif equipped in ["cleaver","mortar","volley","coil"]:stat="主目标伤害"
+		elif equipped in ["mirror","thorn","evo_carapace_shield"]:stat="反击伤害"
+		elif equipped in ["cleaver","mortar","volley","coil","evo_magma_axe"]:stat="主目标伤害"
 		if current.cost>0:
-			write("%s  %s → %s"%[stat,String.num(current.power,1),String.num(current.next_power,1)],995,637,16,P)
+			write("%s  %s → %s"%[stat,String.num(current.power,1),String.num(current.next_power,1)],985,637,15,P)
 			var can_pay:bool=lab.data.weapon_scrap>=current.cost
-			action("weapon_upgrade",1290,596,208,44,"强化 +%d  ·  %d 锻材"%[current.level+1,current.cost],can_pay,17)
+			var up_w:=128 if current.promote_cost>0 else 208
+			action("weapon_upgrade",1268,596,up_w,44,"强化 +%d · %d"%[current.level+1,current.cost] if current.promote_cost>0 else "强化 +%d  ·  %d 锻材"%[current.level+1,current.cost],can_pay,15 if current.promote_cost>0 else 17)
 		else:
-			write("%s  %s"%[stat,String.num(current.power,1)],995,637,16,P)
-			write("强化已满",1392,626,20,GOLD,1,true)
+			write("%s  %s"%[stat,String.num(current.power,1)],985,637,15,P)
+			write("强化已满",1330 if current.promote_cost>0 else 1392,626,18,GOLD,1,true)
+		if current.promote_cost>0:
+			var can_pro:bool=lab.data.weapon_scrap>=current.promote_cost
+			action("weapon_promote",1402,596,104,44,"升品 · %d"%current.promote_cost,can_pro,15)
 	else:
 		write("点选上方武器装备，可在此强化",1010,626,19,P)
 	action("wset_",830,669,160,48,"卸下武器" if equipped!="" else "未装武器",false,17)
@@ -1773,7 +1784,17 @@ func draw_weapons():
 		action("tab_bench",1184,669,160,48,"武器对照",false,17)
 	else:write("装上武器后可查看质变和对照",1170,701,17,NOTE,1)
 	action("tab_bag",1354,669,160,48,"返回仓库",true,17)
-	write("精英必掉，首领和裂隙保底蓝品。高品质自动替换，旧件和重复件回收为锻材。",1174,748,16,NOTE,1,false,686)
+	var mount:Dictionary=lab.mount_info(weapon_slot)
+	if not mount.is_empty():
+		var label:String=LabStore.MountCatalog.LABELS[mount.socket]+" · "+mount.pose
+		if mount.ready:
+			var name_text:String="共用动作" if mount.code=="" else mount.code+" "+mount.title
+			write(label+"   "+name_text,834,750,17,INK,0,true,450)
+			action("arm_visual",1290,722,224,37,"通用演出  ·  恢复" if mount.visual=="" else "切换通用  ·  仅演出",false,16)
+		else:
+			write(label+"   ·   通用演出",1174,748,17,NOTE,1)
+	else:
+		write("精英必掉，首领和裂隙保底蓝品。高品质自动替换，旧件和重复件回收为锻材。",1174,748,16,NOTE,1,false,686)
 
 func draw_weapon_evolution(id:String):
 	var info:=lab.weapon_info(id)
@@ -1783,7 +1804,7 @@ func draw_weapon_evolution(id:String):
 	disk(Vector2(878,270),28,INK)
 	ring(Vector2(878,270),27,Color(item[3]),2.0)
 	ArmWeapons.draw_icon(self,id,Vector2(878,270),0.95,-0.56)
-	write("%s  ·  %s +%d  ·  冷却 %.1f 秒"%[item[1],LabStore.RARITY_NAME[info.quality],info.level,info.cd],921,263,20,H,0,true)
+	write("%s  ·  %s +%d/%d  ·  冷却 %.1f 秒"%[item[1],LabStore.RARITY_NAME.get(info.quality,info.quality),info.level,info.cap,info.cd],921,263,20,H,0,true)
 	write(info.description,921,290,16,P,0,false,550)
 	for tier in WeaponEvolution.TIERS:
 		var y:=352 if tier==3 else 513

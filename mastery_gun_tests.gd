@@ -67,7 +67,7 @@ func _init():
 	for id in W.LIST:
 		for q in ["white","blue","purple"]:
 			for lv in 6:
-				check(W.power(id,q,lv)==W.LIST[id][2]+(lv+W.QUALITIES.find(q))*(0.5 if W.is_ward(id) else 1.0),"legacy "+id)
+				check(W.power(id,q,lv)==W.LIST[id][2]+(lv+["white","blue","purple"].find(q))*(0.5 if W.is_ward(id) else 1.0),"legacy "+id)
 	for b in ["a","b"]:
 		for lv in [10,15]:
 			for three in ["a","b"]:

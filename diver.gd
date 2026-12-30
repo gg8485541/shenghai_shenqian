@@ -295,14 +295,57 @@ func icon(host,id,p,size):
 	var dim=r.size*size/maxf(r.size.x,r.size.y)
 	host.draw_texture_rect_region(tex,Rect2(p-dim*.5,dim),r)
 
-func projectile(host,id,p,size,angle):
+# Local pixels of batch2_a piece 10. Keep the housing, trim baked teeth off
+# the bar, and feed a riveted cutter sampled from the same sheet around it.
+const SAW_AXIS:=Vector2(.905,.425)
+const SAW_NOSE:=Vector2(636,551)
+const SAW_RADIUS:=59.
+const SAW_PITCH:=PI*SAW_RADIUS/5.
+
+static func _saw_path(distance:float,depth:float)->Vector2:
+	var theta:=clampf(distance/SAW_RADIUS,0.,PI)
+	var along:=distance-theta*SAW_RADIUS
+	return SAW_NOSE+Vector2(along,depth-SAW_RADIUS).rotated(SAW_AXIS.angle()+theta)
+
+static func _draw_saw(host:CanvasItem,tex:Texture2D,offset:Vector2,seconds:float,age:float):
+	var atlas:Vector2=PIECES[10][1].position
+	var dims:=tex.get_size()
+	var core:=PackedVector2Array([Vector2.ZERO,Vector2(730,0),Vector2(730,338),Vector2(392,338),Vector2(349,344),Vector2(346,366)])
+	for k in 13:core.append(_saw_path(PI*SAW_RADIUS*k/12.,8.))
+	core.append_array(PackedVector2Array([Vector2(305,444),Vector2(320,476),Vector2(315,510),Vector2(346,543),Vector2(0,543)]))
+	var uv:=PackedVector2Array()
+	for i in core.size():
+		uv.append((atlas+core[i])/dims)
+		core[i]+=offset
+	var body_uv:=uv.duplicate()
+	# Advance two complete groups of four links per attack. Returning to idle
+	# keeps the master link in phase, including during slow motion.
+	var travel:=fposmod(seconds*3.4+8.*smoothstep(.015,.42,age),4.)
+	for i in range(-14,16):
+		var d:float=(i+travel)*SAW_PITCH
+		if d <= -370.5 or d >= PI*SAW_RADIUS+370.5:continue
+		var points:=PackedVector2Array()
+		uv.clear()
+		for corner in [Vector2(-19,-34),Vector2(19,-34),Vector2(19,10),Vector2(-19,10)]:
+			var dist:=clampf(d+corner.x,-352.,PI*SAW_RADIUS+352.)
+			points.append(offset+_saw_path(dist,corner.y))
+			uv.append((atlas+Vector2(421,386)+Vector2(dist-d,corner.y).rotated(SAW_AXIS.angle()))/dims)
+		var shade:=Color(1.,.84,.55) if i%4==0 else (Color(.66,.61,.6) if i%2 else Color.WHITE)
+		host.draw_colored_polygon(points,shade,uv,tex)
+	# Hide both ends under the gearbox lip.
+	host.draw_colored_polygon(core,Color.WHITE,body_uv,tex)
+
+func projectile(host,id,p,size,angle,seconds:=0.,age:=-1.):
 	if not PIECES.has(id):return
 	var data=PIECES[id]
 	var tex:=_sheet_of(data[0])
 	if tex==null:return
 	var r=data[1]
 	host.draw_set_transform(p,angle,Vector2.ONE*size)
-	host.draw_texture_rect_region(tex,Rect2(r.position-data[2],r.size),r)
+	if id==10:
+		_draw_saw(host,tex,r.position-data[2],seconds,age)
+	else:
+		host.draw_texture_rect_region(tex,Rect2(r.position-data[2],r.size),r)
 	host.draw_set_transform(Vector2.ZERO)
 
 func at(pos=Vector2.ZERO,angle=0.0,factor=Vector2.ONE):
@@ -864,6 +907,13 @@ func compute_pose(parts:Array,feet:Vector2,zoom:float,seconds:float,target:Vecto
 		pose.grip_preview.pose(main_arm,seconds)
 		j0=main_arm.grip
 	var j1:Vector2=off_arm.center
+	var actions:Dictionary=pose.get("arm_actions",{})
+	for slot in actions:
+		var arm:Dictionary=main_arm if slot==0 else off_arm
+		if slot==1:arm.c0=arm.c1
+		actions[slot].knife_pose(arm,walk_swing,seconds,false)
+		if slot==0:j0=arm.wrist
+		else:j1=arm.wrist
 	var j2:Vector2=chest_mid
 	var head_xf:=Transform2D(head_tilt,Vector2((1.0-0.035*absf(gaze))*bulk_sc,bulk_sc),0.0,neck)
 	var j3:Vector2=head_xf*(Vector2(36.0,-50.0)+Vector2(3.55*gaze,2.4*head_pitch))
@@ -1201,17 +1251,19 @@ func side_arm(id,shoulder,fx,arm_pose:Dictionary={}):
 		var off_rot:=angle-.22+0.20*c1.x-c1.y*0.26+0.08*c1.z+0.03*sin(t*2.6)
 		var off_pos:=wrist+Vector2(8.0,10.0 if id in [19,40,41] else 4.0)
 		if id==21:
-			var sh_guard:=maxf(guard,c1.y*0.85)
-			off_sc=.23*(1.0+sh_guard*0.14)
-			off_rot=angle-.20+0.12*sin(t*2.1)
-			piece_xy(id,wrist+Vector2(18.0*sh_guard,0.0),Vector2(off_sc*(0.92-0.10*sh_guard+0.06*cos(yaw*1.4)),off_sc),off_rot)
+			if not state.get("porcelain",false):
+				var sh_guard:=maxf(guard,c1.y*0.85)
+				off_sc=.23*(1.0+sh_guard*0.14)
+				off_rot=angle-.20+0.12*sin(t*2.1)
+				piece_xy(id,wrist+Vector2(18.0*sh_guard,0.0),Vector2(off_sc*(0.92-0.10*sh_guard+0.06*cos(yaw*1.4)),off_sc),off_rot)
 		elif id==19 and bool(state.get("depth_25d",true)):
 			var sc19:=0.25*(1.0+c1.y*0.14-c1.x*0.05)
 			var p19:=wrist+Vector2(18.0,6.0)
 			_draw_mesh_deform_piece(19,p19,Vector2(sc19*(0.94+0.06*cos(yaw)),sc19),angle-0.05+0.18*c1.x-0.28*c1.y,20.0+c1.y*26.0,5.2,5.2,0,20.0*c1.x-32.0*c1.y)
 		else:
 			piece_xy(id,off_pos,Vector2(off_sc*(0.94+0.06*cos(yaw)),off_sc),off_rot)
-		PartVfx.draw_player_organ_ambient(canvas,root,1,id,wrist+Vector2.from_angle(angle-.35)*36.0,angle-.35,float(t),(1.0+c1.y*0.6)*_live_boost(),bool(state.get("mild_gore",false)))
+		if not (id==21 and state.get("porcelain",false)):
+			PartVfx.draw_player_organ_ambient(canvas,root,1,id,wrist+Vector2.from_angle(angle-.35)*36.0,angle-.35,float(t),(1.0+c1.y*0.6)*_live_boost(),bool(state.get("mild_gore",false)))
 		at()
 	if state.has("install"):
 		root=arm_root
@@ -1250,7 +1302,7 @@ func weapon(id,shoulder,fx,arm_pose:Dictionary={}):
 	var skip_fore:bool=is_stitch
 	var hand:Vector2=_v3_arm(ap.shoulder,ap.upper,ap.lower,bare_hand,false,float(state.get("arm_flex",0.0)),1.0,skip_fore)
 	var angle:float=ap.weapon_angle
-	if bare_hand:
+	if bare_hand or (id==0 and state.get("bore",false)):
 		joints[0]=hand
 		return
 	var wep_root:=root
@@ -1355,15 +1407,18 @@ func weapon(id,shoulder,fx,arm_pose:Dictionary={}):
 		var w_sc:=(.24+reach*.08)*extra_sc
 		if id==14 and bool(state.get("depth_25d",true)):
 			_draw_mesh_deform_piece(14,hand+extra_off,Vector2(w_sc*(0.94+0.06*cos(yaw)),w_sc),angle-.28+extra_rot,42.0+c0.y*52.0,4.6,5.8,0,42.0*c0.x-58.0*c0.y)
+		elif id==10:
+			if state.get("torch",false):extra_rot=clampf(extra_rot,-.28,.18)
+			at(hand+extra_off,angle-.28+extra_rot,Vector2(w_sc*(.94+.06*cos(yaw)),w_sc))
+			var saw=PIECES[id]
+			_draw_saw(canvas,_sheet_of(saw[0]),saw[1].position-saw[2],float(t),float(state.get("slot0_age",-1.)))
 		else:
+			if id==12 and state.get("optic",false):extra_rot=clampf(extra_rot,-.18,.12)
 			piece_xy(id,hand+extra_off,Vector2(w_sc*(0.94+0.06*cos(yaw)),w_sc),angle-.28+extra_rot)
-		if id == 10:
-			var cs_ang: float = angle - 0.28 + extra_rot + 0.42
-			PartVfx.draw_chainsaw_blur(canvas,root,hand+extra_off+Vector2.from_angle(cs_ang)*12.0,cs_ang,156.0,cs_rev,float(t),0.18,0.92*lbw)
-		elif id in [12, 16]:
+		if id in [12, 16]:
 			PartVfx.draw_muzzle_smoke(canvas,root,hand+extra_off+Vector2.from_angle(angle-.28+extra_rot)*92.0,angle-.28+extra_rot,float(t),0.44,c0.y,0.96*lbw)
 			PartVfx.draw_player_organ_ambient(canvas,root,0,id,hand+extra_off+Vector2.from_angle(angle)*58.0,angle,float(t),(0.85+c0.y*0.6)*lbw,bool(state.get("mild_gore",false)))
-		else:
+		elif id!=10:
 			PartVfx.draw_player_organ_ambient(canvas,root,0,id,hand+extra_off+Vector2.from_angle(angle)*58.0,angle,float(t),(1.0+c0.y*0.6)*lbw,bool(state.get("mild_gore",false)))
 		at()
 	else:
@@ -1622,7 +1677,12 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		joints[0]=shoulder
 		socket(shoulder,31)
 	else:
-		if hunter != null and pose.hunter_knife:
+		if pose.get("arm_actions",{}).has(0):
+			var ap:Dictionary=solved.main_arm
+			pose.arm_actions[0].graft_arm(self,shoulder,ap.elbow,ap.wrist,parts[0]==0,Color.WHITE,0)
+			joints[0]=ap.wrist
+			at()
+		elif hunter != null and pose.hunter_knife:
 			hunter.knife(self,solved.main_arm)
 		elif pose.get("grip_preview") != null:
 			pose.grip_preview.draw(self,solved.main_arm)
@@ -1679,7 +1739,13 @@ func draw(host,parts,feet,zoom,seconds,target,pose={},effects={}):
 		root=actor_root
 		at()
 	joints[3]=solved.local_joints[3]
-	side_arm(parts[1],off_shoulder,effects.get(1,{}),solved.off_arm)
+	if pose.get("arm_actions",{}).has(1):
+		var ap:Dictionary=solved.off_arm
+		pose.arm_actions[1].graft_arm(self,off_shoulder,ap.elbow,ap.wrist,false,Color.WHITE,1)
+		joints[1]=ap.wrist
+		at()
+	else:
+		side_arm(parts[1],off_shoulder,effects.get(1,{}),solved.off_arm)
 	_shoulder_plates(waist,bulk_sc,len_sc,-1,is_hover)
 	# Phase C2 & C3 基因种子活体演出（12/12 全面升级为原生透明手绘厚涂切片）
 	if dermal_seed=="seed_magma_hide":

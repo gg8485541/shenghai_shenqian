@@ -1,6 +1,13 @@
 extends "res://arena.gd"
 const ArmFusion=preload("res://arm_fusion.gd")
+const RoomEnemyDraw=preload("res://enemy_draw.gd")
+const RoomDepthStage=preload("res://depth_stage.gd")
 var arm_frames:Dictionary={}
+var arm_actions=preload("res://arm_actions.gd").new()
+var _room_enemy=null
+var _room_stage=null
+var _room_bg:Sprite2D=null
+var _room_bg_mat:ShaderMaterial=null
 const Circuit=preload("res://circuit.gd")
 const BenchCompare=preload("res://bench_compare.gd")
 const EMBER=Color("ff9742")
@@ -149,8 +156,42 @@ func step_model():
 	d.tick()
 
 
+func _setup_room_stage():
+	_room_enemy=RoomEnemyDraw.new()
+	_room_stage=RoomDepthStage.new()
+	if DisplayServer.get_name()=="headless":
+		return
+	if _room_stage.load_planes(RoomDepthStage.BELL):
+		_room_bg=Sprite2D.new()
+		_room_bg.centered=false
+		_room_bg.show_behind_parent=true
+		_room_bg.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_room_bg_mat=ShaderMaterial.new()
+		_room_bg_mat.shader=RoomDepthStage.SHADER
+		_room_stage.bind_planes(_room_bg_mat,_room_stage.planes[0],3)
+		_room_bg_mat.set_shader_parameter("grade",true)
+		_room_bg_mat.set_shader_parameter("layered",false)
+		_room_bg_mat.set_shader_parameter("exposure",0.88)
+		_room_bg_mat.set_shader_parameter("shadow_lift",0.05)
+		_room_bg_mat.set_shader_parameter("contrast",1.06)
+		_room_bg_mat.set_shader_parameter("saturation",0.84)
+		_room_bg_mat.set_shader_parameter("haze_color",Vector3(0.11,0.16,0.17))
+		_room_bg_mat.set_shader_parameter("haze_strength",0.18)
+		_room_bg_mat.set_shader_parameter("vignette",0.30)
+		_room_bg_mat.set_shader_parameter("top_hud_dim",0.34)
+		_room_stage.animate(_room_bg_mat,0.0,true)
+		_room_bg.texture=_room_stage.planes[0]
+		_room_bg.scale=Vector2(1600.0,900.0)/_room_bg.texture.get_size()
+		_room_bg.material=_room_bg_mat
+		add_child(_room_bg)
+	else:
+		var env=Vault.new()
+		add_child(env)
+		env.show_behind_parent=true
+
 func _ready():
-	setup_stage()
+	setup_stage(false)
+	_setup_room_stage()
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	practice_session=get_tree().get_meta("practice",false)
 	get_tree().remove_meta("practice")
@@ -224,6 +265,8 @@ func reset():
 	accent=EMBER if parts[2]==4 else (ROSE if parts[2]==5 else G)
 	custom=parts!=Circuit.FIRE and parts!=Circuit.BROOD
 	events.clear()
+	arm_frames.clear()
+	arm_actions.released=false
 	sparks.clear()
 	feed.clear()
 	trails.clear()
@@ -316,7 +359,16 @@ func callout(message,weight):
 func damage_offset(_target,index):
 	return Vector2(-90+78*index,-98-32*index)
 
+const CultureFx=preload("res://culture_attachment.gd")
+
+func receive_culture(action:String,slot:int,target:int,segments:int):
+	CultureFx.record(self,action,slot,target,segments)
+
 func receive(kind,src,dst,value,label):
+	# The donor pods own these shots. Do not also launch a salvo from the back.
+	if kind=="rocket" and src==1 and label=="追猎导弹藤":
+		sound.play_at("click",hero_feet.x,-4.,1.,1)
+		return
 	var col=accent
 	if kind=="damage":
 		var k="hit"+str(dst)
@@ -347,8 +399,10 @@ func receive(kind,src,dst,value,label):
 			events["weapon_dur"+str(src)]=maxi(1,int(d.weapon_ready[src])-d.clock)
 	if kind=="passive" and src in [0,4] and d.ids[src]==39:
 		events["slot"+str(src)]=time
+		events["arm_cast_tick"+str(src)]=d.clock
 	if kind=="cast":
 		events["slot"+str(src)]=time
+		events["arm_cast_tick"+str(src)]=d.clock
 		events["type"+str(src)]=dst
 		var id=d.ids[src]
 		if id<0:
@@ -598,6 +652,7 @@ func _process(delta):
 		var target_walk:=clampf(absf(vx)/115.0,0.0,1.0) if grounded else 0.0
 		hero_walk=move_toward(hero_walk,target_walk,dt*8.0)
 		shake=maxf(0,shake-85*dt)
+		if ended<0:arm_actions.feedback(self)
 		for n in range(beats.size()-1,-1,-1):
 			var b=beats[n]
 			if time>=b[0]:
@@ -632,6 +687,9 @@ func _process(delta):
 		for k in range(skill_vfx.size()-1,-1,-1):
 			if time-float(skill_vfx[k].get("t0",0.0))>float(skill_vfx[k].get("dur",0.4))+0.12:
 				skill_vfx.remove_at(k)
+	if _room_stage!=null and _room_bg_mat!=null:
+		if not paused:_room_stage.follow(mouse,delta)
+		_room_stage.animate(_room_bg_mat,time,true)
 	queue_redraw()
 	if tick_capture>=0 and d.clock>=tick_capture:
 		var shot=tick_capture
@@ -844,6 +902,7 @@ func cord(a,b,height,tint,width,energy):
 
 # 大面积冲击波和爆炸先画，保留敌我轮廓和前景的命中反馈。
 func _hero_anchor(run:float,rush:float,stomp:float)->Vector2:
+	if parts[0]==1 and _slot_weapon_id(0)=="gun":rush=0.
 	var brace:=1.0-smoothstep(0.36,0.64,ago("use3"))
 	var step_in:=0.0
 	if parts.size()>0 and parts[0] in [-1,10,11,14,15,17,39]:
@@ -864,12 +923,14 @@ func _suture_motion(front:bool):
 	VfxDraw.motion.heal(self,feet,age*1.6,power*(.86 if detail else .43),front,.61,detail)
 
 func draw_ground_fx():
-	hero_feet=_hero_anchor(sin(PI*smoothstep(0.0,0.54,ago("use9"))),sin(PI*smoothstep(0.0,0.41,ago("use1"))),sin(PI*clampf(ago("use8")/.39,0,1)))
+	_prepare_body()
 	_suture_motion(false)
 	if d.get("mastery")!=null:
 		preload("res://trio_ink.gd").behind(self,d,hero_feet,warning_priority or frame_skills.size()>=5)
-	VfxDraw.draw_battlefield_zones(self,d,hero_feet,diver.joints,time,"ground",_vfx_opts())
-	VfxDraw.draw_skill_fx(self,frame_skills,time,_vfx_opts(),"ground")
+	var g_opts:=_vfx_opts()
+	g_opts["arm_frames"]=arm_frames
+	VfxDraw.draw_battlefield_zones(self,d,hero_feet,diver.joints,time,"ground",g_opts)
+	VfxDraw.draw_skill_fx(self,frame_skills,time,g_opts,"ground")
 	var show_debris = debris_on and not warning_priority and frame_skills.size()<5
 	var strength = 0.56 if warning_priority else (0.76 if frame_skills.size()>=4 else 1.0)
 	var det=flash("ignite",.52)
@@ -885,7 +946,10 @@ func draw_ground_fx():
 	if ago("use8")<.38:
 		VfxDraw.draw_ground_shock(self,HERO,ago("use8")/.38,EMBER)
 
+	arm_actions.draw(self,_battle_pose,true)
+
 func draw_targets():
+	if _room_enemy==null:_room_enemy=RoomEnemyDraw.new()
 	var loss=smoothstep(0,.91,time-ended) if ended>=0 and not training and d.hp>0 else 0
 	var bosspos=ENEMY+Vector2(80,454)*loss+camera
 	var high=d.targets[0]
@@ -902,9 +966,12 @@ func draw_targets():
 			var q=point(ti)+camera
 			var t_u=d.targets[ti]
 			var tint=Color("7bd3d6") if ti==1 else LIME
-			var scl=1.72 if ti==1 else 1.55
-			glow(q,88,Color.BLACK,.22)
-			insect(q,scl,tint,sin(time*(10+ti*2)))
+			var hit_ti:float=flash("hit"+str(ti),.16)
+			if ti==1:
+				_room_enemy.draw_crab(self,t_u,q+Vector2(0,10),0.52,time,hit_ti,0.0)
+			else:
+				_room_enemy.draw_split_reef(self,3,t_u,q,0.54,time,hit_ti,0.0)
+			draw_set_transform(Vector2.ZERO)
 			if float(t_u.get("shield",0.0))>0.0:
 				ring(q,76 if ti==1 else 68,Color("8ae6ff"),3.0)
 			if d.focus==ti:arc(q,88,-2.4,2.4,H,3)
@@ -921,20 +988,24 @@ func draw_targets():
 		var q=drone_pos()
 		if d.targets[1].shell>0 and d.targets[1].drag<=d.clock and high.shell>0:
 			cord(q,main,156,Color("8da167"),4,(d.clock%400)/400.0)
-		insect(q,2.05,LIME,sin(time*13))
+		_room_enemy.draw_split_reef(self,3,d.targets[1],q,0.58,time,flash("hit1",.16),0.0)
+		draw_set_transform(Vector2.ZERO)
 		VfxDraw.draw_enemy_statuses(self,d,1,q,0.72,time,_vfx_opts())
 		meter(q.x-68,q.y-106,136,8,d.targets[1].hp/55.0,LIME)
 		txt("修复母虫",q.x,q.y-116,20,P,1)
 		if d.focus==1:arc(q,91,-2.4,2.4,H,3)
 		if d.targets[1].blood:txt("血 "+str(d.targets[1].blood),q.x,q.y+99,20,ROSE,1)
-	glow(bosspos-Vector2(0,27),237,Color.BLACK,.19)
-	warden(bosspos,time,.7*flash("hit0",.14),warning,high.shell==0)
+	var cut_recoil:=arm_actions.recoil(self)
+	var hit0:float=maxf(flash("hit0",.16),cut_recoil if flash_on else 0.)
+	bosspos+=Vector2(21.,6.)*cut_recoil
+	_room_enemy.draw_sentinel(self,high,bosspos+Vector2(0,-176),1.24,time,hit0,warning)
+	draw_set_transform(Vector2.ZERO)
 	if float(high.get("shield",0.0))>0.0:
 		ring(main,128,Color("8ae6ff"),3.5)
 	if training==3 and d.focus==0:
 		arc(main,142,-2.4,2.4,H,3)
-	if high.shell>0:shield(bosspos+Vector2(-159,-144),.78,-.16,ceili(high.shell/20.0),flash("repair",.55))
-	else:core(bosspos+Vector2(-141,-242),22,R)
+	if high.shell<=0:
+		glow(main,52,Color(R,0.28+0.14*sin(time*8.0)))
 	VfxDraw.draw_enemy_statuses(self,d,0,main,1.0,time,_vfx_opts())
 	if warning>0:
 		ln(HERO+Vector2(22,-44),bosspos-Vector2(30,44),Color(R,warning*.7),3)
@@ -974,11 +1045,14 @@ func _ensure_combat_rig()->Node2D:
 		add_child(combat_rig)
 	return combat_rig
 
-func draw_body():
+var _battle_pose:Dictionary={}
+
+func _prepare_body():
 	# 血镰、蛙足常由抓取同时触发。用同一个重心位移，避免两个冲刺相加。
 	var run:=sin(PI*smoothstep(0.0,0.54,ago("use9")))
 	var rush:=sin(PI*smoothstep(0.0,0.41,ago("use1")))
 	var stomp:=sin(PI*clampf(ago("use8")/.39,0,1))
+	if parts[0]==1 and _slot_weapon_id(0)=="gun":rush=0.
 	var hero:=_hero_anchor(run,rush,stomp)
 	hero_feet=hero
 	var boom=flash("blast",.84)
@@ -1022,7 +1096,22 @@ func draw_body():
 	var target=point(d.victim())
 	var hero_zoom:float=0.70 if pose.skeleton=="crawler" else 0.61
 	arm_frames=ArmFusion.prepare(self,pose,Circuit.ArmWeapons)
-	thrust=pose.thrust
+	hero=arm_actions.prepare(pose,arm_frames,hero,hero_zoom)
+	hero_feet=hero
+	_battle_pose=pose
+	pose.zoom=hero_zoom
+	pose.target=target
+	if pose.arm_actions.has(1) and parts[0]<0 and pose.has("hunter"):body_rig.spec=0
+
+func draw_body():
+	var pose:=_battle_pose
+	var hero:=hero_feet
+	var hero_zoom:float=pose.zoom
+	var target:Vector2=pose.target
+	var ab_tier:int=pose.aberration_tier
+	var thrust:float=pose.thrust
+	var slash:float=pose.slash
+	var claw_hit=flash("use_claw",.36)
 	if DisplayServer.get_name()!="headless":
 		var rig:=_ensure_combat_rig()
 		rig.configure(parts,hero_zoom,time,target-hero,pose,d.effects,AberrationDraw.shader_params_for_tier(ab_tier))
@@ -1032,6 +1121,7 @@ func draw_body():
 		rig.sync_joints_to(diver,hero)
 	else:
 		diver.draw(self,parts,hero,hero_zoom,time,target,pose,d.effects)
+	arm_actions.draw(self,pose,false)
 	var organ=diver.joints[0]
 	var mark=flash("use6",.55)
 	if mark>0:
@@ -1043,10 +1133,11 @@ func draw_body():
 			if debris_on and frame_skills.size()<5:
 				VfxDraw.motion.sparks(self,end_point,ago("use6"),VfxDraw.motion.FLARE,13,mark,-.4,3.4,244)
 	var clear_strength := 0.63 if warning_priority else 1.0
-	if not pose.arm_detached and parts[0]==0 and thrust>0:
+	if not pose.arm_actions.has(0) and not pose.arm_detached and parts[0]==0 and thrust>0 and not pose.get("bore",false):
 		var t_pt=point(last_target)
-		VfxDraw.draw_pierce_cone(self,organ+Vector2(36,0),(t_pt-organ).angle(),thrust,clampf(organ.distance_to(t_pt)*0.68,260.0,460.0),Color("ffd8a0"),clear_strength*(.26 if arm_frames.has(0) else 1.))
-	elif not pose.arm_detached and parts[0]==1:
+		var cone_mul:=.14 if arm_frames.get(0,{}).get("rotor",false) else (.26 if arm_frames.has(0) else 1.)
+		VfxDraw.draw_pierce_cone(self,organ+Vector2(36,0),(t_pt-organ).angle(),thrust,clampf(organ.distance_to(t_pt)*0.68,260.0,460.0),Color("ffd8a0"),clear_strength*cone_mul)
+	elif not pose.arm_actions.has(0) and not pose.arm_detached and parts[0]==1:
 		var power=maxf(slash,flash("moon",.48))
 		if power>0:
 			var p=point(last_target)+Vector2(-68,8)
@@ -1055,7 +1146,7 @@ func draw_body():
 				var sp_pow:float=float(power) if blood_level>=2 else float(power)*0.5
 				var sp_sz:float=185.0 if blood_level>=2 else 140.0
 				VfxDraw.draw_hit_splatter(self,point(last_target),sp_pow,Color("ff8a96"),time*1.3,sp_sz)
-	elif not pose.arm_detached and parts[0]<0 and claw_hit>0:
+	elif not pose.arm_detached and parts[0]<0 and claw_hit>0 and not (pose.arm_actions.has(1) and pose.slot1_age<.5):
 		VfxDraw.draw_slash(self,point(last_target)+Vector2(-52,8),claw_hit,"steel",230.0,0.05)
 	var flight_opts:=_vfx_opts()
 	flight_opts.arm_frames=arm_frames
@@ -1066,8 +1157,9 @@ func draw_body():
 	flight_opts.hero_mid=hero_feet-Vector2(0,145)
 	flight_opts["crowded"]=flight_opts.crowded or warning_priority or d.flights.size()>=6
 	Circuit.ArmWeapons.draw_combat(self,d,diver.joints,flight_opts)
+	CultureFx.draw(self,pose,flight_opts)
 	VfxDraw.draw_organ_flights(self,d,diver.joints,time,flight_opts)
-	if ago("guard")<.4:diver.projectile(self,2,diver.joints[1].lerp(point(0),ago("guard")/.4),.19,time*16)
+	if ago("guard")<.4 and d.effects.get(1,{}).get("sub_action","")!="molt_shell":diver.projectile(self,2,diver.joints[1].lerp(point(0),ago("guard")/.4),.19,time*16)
 	for s in 2:
 		var age=ago("twin"+str(s))
 		if age<.32:
@@ -1101,6 +1193,7 @@ func volleys():
 	if reap>0 and reap>=flash("blast",.72):
 		VfxDraw.draw_tinted_slash(self,point(0)+Vector2(-32,0),reap,"blood",276.0,-0.12,false,mild_gore or blood_level<=0,0.65 if warning_priority else 1.0)
 	var opts := _vfx_opts()
+	opts["arm_frames"]=arm_frames
 	VfxDraw.draw_battlefield_zones(self,d,hero_feet,diver.joints,time,"overlay",opts)
 	opts["joints"]=diver.joints
 	opts["hero_mid"]=hero_feet-Vector2(0,145)
@@ -1342,6 +1435,11 @@ func heads_up():
 			btn("dev_dummy_hit",1416,244,146,36,"J 挨打反击",EMBER)
 			btn("dev_full_resource",1260,286,146,36,"U 满压满料",H)
 		btn("dummy",1416,286,146,36,"D 靶场(%d靶)"%training,G)
+		# Leave the exit side of a thrust visible under the training HUD.
+		var compact_stats:=false
+		for frame in arm_frames.values():
+			if frame.has("action") and frame.system=="vine":compact_stats=true
+		if compact_stats:draw_set_transform(Vector2(1368.-1260.*.73,332.-332.*.85),0.,Vector2(.73,.85))
 		cut(1260,332,302,210,Color("071018e6"),M)
 		txt("六槽伤害占比   ·   总 %d"%d.dealt,1274,356,16,H)
 		var total_slot:float=0.0
@@ -1354,6 +1452,7 @@ func heads_up():
 			fitted("%s %s"%[TYPES[si],sn],1274,sy+15,14,P if d.slot_active(si) else MUTED,112)
 			meter(1390,sy+6,96,7,pct,slot_color(si))
 			txt("%d (%.0f%%)"%[dv,pct*100.0],1554,sy+15,13,H if dv>0 else MUTED,2)
+		if compact_stats:draw_set_transform_matrix(Transform2D.IDENTITY)
 	if d.clock-d.last_hit<166:
 		txt("%02d 连击    累计伤害  %d"%[d.streak,d.dealt],35,249,19,accent)
 	else:txt("悬停器官查看效果",35,249,18,MUTED)
@@ -1432,6 +1531,12 @@ func inspect():
 func _draw():
 	buttons.clear()
 	camera=Vector2(sin(time*192),cos(time*136))*shake*.64 if shake_on else U
+	if _room_stage!=null and _room_bg_mat!=null:
+		_room_stage.animate(_room_bg_mat,time,true)
+	if _room_bg!=null:
+		rect(0,654,1600,42,Color("0a1116c8"))
+		ln(Vector2(0,654),Vector2(1600,654),Color("35271dcc"),2.0)
+		ln(Vector2(0,656),Vector2(1600,656),Color("c49b5a44"),1.2)
 	if debris_on:
 		for i in 65:
 			var p=Vector2(fposmod(i*137+sin(time+i)*11,1600),682-fposmod(i*89+time*(15+i%41),558))
@@ -1442,6 +1547,7 @@ func _draw():
 		if follow>=0 and d.active(follow) and is_same(d.targets[follow],fx.unit):
 			fx.dst_pos=point(follow)
 	frame_skills = VfxDraw.visible_skills(skill_vfx,time,warning_priority)
+	ArmFusion.CoupledVfx.begin_frame(self)
 	draw_targets()
 	draw_body()
 	volleys()
@@ -1742,4 +1848,3 @@ func draw_dev_panel():
 	btn("dev_dummy_hit",718,776,176,48,"J  挨打反击",EMBER)
 	btn("dev_full_resource",908,776,176,48,"U  满压满料",H)
 	btn("dev_toggle",1108,776,350,48,"关闭面板并开始测试   F9",Color("7ef2ec"),true)
-

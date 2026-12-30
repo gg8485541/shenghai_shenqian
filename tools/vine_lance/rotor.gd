@@ -21,6 +21,10 @@ var rpm_ratio:=0.
 var ram:=0.
 var angle:=0.
 
+# Identity in the showcase. Combat maps stage units to the live actor scale.
+var projection:=Transform2D.IDENTITY
+var combat_target:=Vector2.INF
+
 func prepare():
 	load_body()
 	spec=4
@@ -71,10 +75,14 @@ func knife(r,ap:Dictionary):
 	# Follow through as the sentinel recoils, keeping the drill seated.
 	var follow:=52.*smoothstep(.74,.90,clock_s)
 	hub=rest.lerp(Vector2(914.+follow+6.*grind,415.+4.*sin(clock_s*70.)),ram)
+	if combat_target.is_finite():
+		var axis:Vector2=joint.direction_to(combat_target)
+		hub=rest.lerp(combat_target-axis*(175.-follow-5.*grind),ram)
 	angle=joint.angle_to_point(hub)
 	var base:=Transform2D(angle,hub)
 	tip=base*Vector2(212.,0.)
-	graft_arm(r,ap.shoulder,ap.elbow,ap.wrist,true,Color.WHITE,0)
+	if not combat_target.is_finite():graft_arm(r,ap.shoulder,ap.elbow,ap.wrist,true,Color.WHITE,0)
+	base=projection*base
 	draw_barrel(r,base,joint.distance_to(hub))
 	# The second leaf indexes round the back of the chuck before opening.
 	for front in [false,true]:

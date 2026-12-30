@@ -58,6 +58,9 @@ func sample(stage,id:String):
 	var last:=0.
 	var err:=0.
 	var min_floor:=900.
+	var top:=900.
+	var high_angle:=INF
+	var low_angle:=-INF
 	for i in roundi(240.*stage.duration)+1:
 		stage.elapsed=i/240.
 		var t:float=stage.action_time()
@@ -65,7 +68,12 @@ func sample(stage,id:String):
 			var pose:Dictionary=stage.solve(t)
 			var ap:Dictionary=pose.main_arm
 			var endpoint:Vector2=h.blade_frame(ap,pose.root)*(h.SICKLE_TIP-h.SICKLE_CENTER)
+			if t>=1.74 and t<2.23:
+				top=minf(top,endpoint.y)
+				high_angle=minf(high_angle,ap.grip_angle)
+				low_angle=maxf(low_angle,ap.grip_angle)
 			min_floor=minf(min_floor,736.-endpoint.y)
+			check(stage.feet(t)==stage.feet(0.),"stationary cast")
 			check(absf(ap.wrist.distance_to(ap.elbow)-64.)<.001 and absf(ap.elbow.distance_to(ap.shoulder)-51.)<.001,"two-bone lengths")
 			check(h.kick==0. or (h.slash==0. and h.tucked==0.),"recoil during blade swing")
 			if t>=1.77 and t<=2.42:check(h.tucked==1.,"gun not stowed")
@@ -89,7 +97,15 @@ func sample(stage,id:String):
 		check(absf(last/TAU-4.)<.00001 and err<.001 and h.loaded==0. and h.split==0. and h.spread==0.,"indexed return")
 	if id=="mantis":
 		print("min_floor_clearance_px=",min_floor)
-		check(min_floor>=0.,"blade touches floor")
+		print("arc_degrees=",rad_to_deg(low_angle-high_angle)," travel_y=",736.-min_floor-top," top=",top)
+		check(min_floor>18. and top>70.,"blade crosses framing limits")
+		check(low_angle-high_angle>2. and 736.-min_floor-top>545.,"full sickle follow-through")
+		var previous_y:=-INF
+		for i in 25:
+			var down:=stage.solve(1.94+i*.006) as Dictionary
+			var edge:Vector2=h.blade_frame(down.main_arm,down.root)*(h.SICKLE_TIP-h.SICKLE_CENTER)
+			check(edge.y>previous_y,"sickle must descend through the hit")
+			previous_y=edge.y
 
 func render_checks(stage,id:String):
 	var h=stage.hunter
@@ -106,8 +122,8 @@ func render_checks(stage,id:String):
 			print("shot ",i+1," departure_error_px=",error)
 			check(error<.05 and h.aim==1.,"muzzle registration")
 		await seek(stage,stage.CUT)
-		print("cut tip=",h.edge)
-		check(Rect2(1010,350,155,112).has_point(h.edge) and h.tucked==1.,"cut misses torso")
+		print("wave tip=",h.wave_tip)
+		check(h.wave_tip.distance_to(stage.TARGET)<1. and h.edge.x<900. and h.tucked==1.,"cut misses torso")
 	else:
 		await seek(stage,stage.lead+stage.HIT)
 		var hit:Vector2=h.tip

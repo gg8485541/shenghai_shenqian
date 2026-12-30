@@ -1354,9 +1354,26 @@ func _roll_weapon()->Dictionary:
 	if not preferred.is_empty() and rng.randi_range(0,1)==1:pool=preferred
 	var id:=str(pool[rng.randi_range(0,pool.size()-1)])
 	var premium:=room in ["H","X"]
-	var purple:=(10 if premium else 3)+(depth-1)*5
 	var roll:=rng.randi_range(1,100)
-	var quality:="purple" if roll<=purple else ("blue" if premium or roll<=purple+30 else "white")
+	var quality:="white"
+	if premium:
+		var crimson:=8 if depth>=4 else 0
+		var gold:=6+(depth-1)*6
+		var purple:=16+(depth-1)*5
+		if roll<=crimson:quality="crimson"
+		elif roll<=crimson+gold:quality="gold"
+		elif roll<=crimson+gold+purple:quality="purple"
+		else:quality="blue"
+	else:
+		var gold:=3 if depth>=3 else 0
+		var purple:=4+(depth-1)*4
+		var blue:=18+(depth-1)*3
+		var green:=26
+		if roll<=gold:quality="gold"
+		elif roll<=gold+purple:quality="purple"
+		elif roll<=gold+purple+blue:quality="blue"
+		elif roll<=gold+purple+blue+green:quality="green"
+		else:quality="white"
 	return {"id":id,"quality":quality}
 
 func _settle_weapon():

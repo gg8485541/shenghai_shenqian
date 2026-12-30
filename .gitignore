@@ -4,3 +4,4 @@ build/
 .workbuddy/
 __pycache__/
 *.pyc
+docs/godot-4.8-md/

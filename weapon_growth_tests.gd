@@ -29,8 +29,8 @@ func test_rolls():
 		var purple:=0
 		var white:=0
 		var kinds:={}
-		# 普通房仅 10% 掉落，扩大种子数，覆盖 36 个型号。
-		var trials:=12000 if key=="A" else 2000
+		# 普通房仅 10% 掉落，扩大种子数，覆盖 48 个型号。
+		var trials:=16000 if key=="A" else 3000
 		for sd in trials:
 			trip.r.seed=sd
 			var drop:=trip._roll_weapon()
@@ -39,14 +39,14 @@ func test_rolls():
 			kinds[drop.id]=true
 			if drop.id=="disc":preferred+=1
 			if drop.quality=="white":white+=1
-			if drop.quality=="purple":purple+=1
-		print("WEAPON_ROLL ",key," count=",found," preferred=",preferred," white=",white," purple=",purple)
+			if drop.quality in ["purple","gold","crimson"]:purple+=1
+		print("WEAPON_ROLL ",key," count=",found," preferred=",preferred," white=",white," high=",purple)
 		if key=="A":check(found>trials*0.06 and found<trials*0.14,"普通房掉落")
-		elif key=="F":check(found>850 and found<1150,"加战房掉落")
-		else:check(found==2000,"房间保底 "+key)
+		elif key=="F":check(found>trials*0.42 and found<trials*0.58,"加战房掉落")
+		else:check(found==trials,"房间保底 "+key)
 		check(kinds.size()==Weapons.LIST.size() and preferred>found*0.4 and preferred<found*0.7,"偏好已装，所有武器仍可掉落 "+key)
-		if key in ["X","H"]:check(white==0 and purple>0,"蓝紫保底 "+key)
-		else:check(white>0 and purple>0,"三品可达 "+key)
+		if key in ["X","H"]:check(white==0 and purple>0,"蓝高品保底 "+key)
+		else:check(white>0 and purple>0,"全品阶可达 "+key)
 	check(lab.data.weapon_rack.is_empty() and lab.data.weapon_scrap==0,"预览不发奖")
 
 func test_room_rewards(lab:Lab):
@@ -58,7 +58,7 @@ func test_room_rewards(lab:Lab):
 		trip.start_room(key)
 		var expected:=trip._roll_weapon()
 		check(not expected.is_empty() and expected==trip._roll_weapon(),"固定种子保底 "+key)
-		if key!="G":check(expected.quality in ["blue","purple"],"裂隙和首领保底蓝 "+key)
+		if key!="G":check(expected.quality in ["blue","purple","gold","crimson"],"裂隙和首领保底蓝 "+key)
 		var before:=int(lab.data.weapon_scrap)
 		var f:=Fight.new(Circuit.FIRE)
 		f.enter(trip.r)
@@ -119,9 +119,7 @@ func test_combat():
 		lab.data.weapon_scrap=30
 		for level in 5:
 			check(lab.upgrade_weapon(id) and lab.weapon_info(id).level==level+1,id+" 强化 "+str(level+1))
-		check(lab.data.weapon_scrap==0 and lab.weapon_info(id).cost==0,"满级消耗 "+id)
-		lab.data.weapon_scrap=50
-		check(not lab.upgrade_weapon(id) and lab.data.weapon_scrap==50,"满级不扣费 "+id)
+		check(lab.data.weapon_scrap==0 and lab.weapon_info(id).cap==12 and lab.weapon_info(id).cost==12,"紫品+5后仍可继续强化至+12 "+id)
 		var d=Circuit.new(Circuit.FIRE,true,true,0,0,true,lab.combat_effects())
 		d.begin(1,Circuit.NORMAL,d.root_event(1))
 		for at in [15,18,22,31,34,35,40,44,54,62]:
@@ -154,16 +152,30 @@ func test_save(path:String)->Lab:
 	check(not lab.upgrade_weapon("disc") and not lab.upgrade_weapon("missing"),"材料不足及未知型号")
 	check(lab.receive_weapon("bad","blue").is_empty() and lab.receive_weapon("disc","bad").is_empty(),"拒绝无效掉落")
 	check(lab.receive_weapon("disc","blue").improved and lab.data.weapon_scrap==1,"升蓝回收白件")
-	check(not lab.receive_weapon("disc","blue").improved and lab.data.weapon_scrap==3,"同品回收")
-	check(lab.upgrade_weapon("disc") and lab.data.weapon_scrap==1,"升至 +1")
+	check(not lab.receive_weapon("disc","blue").improved and lab.data.weapon_scrap==5,"同品回收蓝件+4")
+	check(lab.upgrade_weapon("disc") and lab.data.weapon_scrap==3,"升至 +1")
 	check(lab.collect_work(0),"收藏强化武器")
 	lab.receive_weapon("disc","purple")
 	lab.receive_weapon("disc","white")
 	lab.receive_weapon("disc","purple")
-	check(lab.data.weapon_scrap==8 and lab.weapon_info("disc").quality=="purple" and lab.weapon_info("disc").level==1,"保留最高品质与强化，回收低品和同品")
+	check(lab.data.weapon_scrap==15 and lab.weapon_info("disc").quality=="purple" and lab.weapon_info("disc").level==1,"保留最高品质与强化，回收低品和同品")
 	lab.set_weapon(0,"tower")
 	lab.load_save()
-	check(lab.data.weapon_scrap==8 and lab.wear_work(0),"重载与穿回")
+	check(lab.data.weapon_scrap==15 and lab.wear_work(0),"重载与穿回")
+	# V2.0 六档品质升品、+15 上限与融合槽持久化验证
+	lab.data.weapon_scrap=500
+	check(lab.set_weapon_graft("disc",0,"graft_furnace") and lab.weapon_info("disc").grafts==["graft_furnace"],"紫品开放 1 融合槽")
+	check(not lab.set_weapon_graft("disc",1,"graft_flesh"),"紫品拒绝第 2 融合槽")
+	check(lab.promote_weapon("disc") and lab.weapon_info("disc").quality=="gold" and lab.weapon_info("disc").cap==15,"手动升金保留等级与融合槽")
+	check(lab.promote_weapon("disc") and lab.weapon_info("disc").quality=="crimson" and lab.weapon_info("disc").graft_slots==2,"升绯红开放双融合槽")
+	check(lab.set_weapon_graft("disc",1,"graft_flesh") and lab.weapon_info("disc").grafts==["graft_furnace","graft_flesh"],"绯红双融持久化")
+	while lab.weapon_info("disc").level<15:
+		check(lab.upgrade_weapon("disc"),"绯红升至 +15")
+	check(not lab.upgrade_weapon("disc") and lab.weapon_info("disc").cost==0,"+15 封顶不扣费")
+	# 复位 disc 锻材以便后续 UI 测试断言
+	lab.data.weapon_scrap=15
+	lab.data.weapon_rack["disc"]={"quality":"purple","level":1,"picks":{}}
+	lab.save()
 	var fx:=lab.combat_effects()
 	check(fx[0].weapon_quality=="purple" and fx[1].weapon_level==1 and fx[0].weapon_level==1,"双臂同款共享")
 	check(lab.data.gallery[0].snapshot.effects["0"].weapon_quality=="blue" and not lab.work_diff_from_snapshot(0).is_empty(),"六席快照不随升品改变")
@@ -190,14 +202,14 @@ func run():
 	ui.run_action("tab_weapons")
 	ui.run_action("wslot_1")
 	ui.run_action("weapon_upgrade")
-	check(lab.weapon_info("disc").level==2 and lab.data.weapon_scrap==4,"仓库强化按钮")
+	check(lab.weapon_info("disc").level==2 and lab.data.weapon_scrap==11,"仓库强化按钮")
 	if DisplayServer.get_name()!="headless":
 		ui.queue_redraw()
 		await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://build/weapon-growth.png")
 	ui.run_action("tab_bench")
-	check(ui.bench_result.weapon_only and lab.data.weapon_scrap==4,"武器对照不消耗锻材")
+	check(ui.bench_result.weapon_only and lab.data.weapon_scrap==11,"武器对照不消耗锻材")
 	ui.queue_free()
 	await process_frame
 	if DisplayServer.get_name()!="headless":

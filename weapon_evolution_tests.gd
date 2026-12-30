@@ -74,7 +74,7 @@ func state(d)->Array:
 	return out
 
 func test_catalog():
-	check(Evo.OPTIONS.size()==36 and Weapons.LIST.size()==36,"型号覆盖")
+	check(Evo.OPTIONS.size()==48 and Weapons.LIST.size()==48,"型号覆盖")
 	var names:={}
 	for id in Weapons.LIST:
 		for tier in Evo.TIERS:
@@ -97,7 +97,7 @@ func test_catalog():
 				if event not in ["cast","hit","last"]:
 					var miss=execute(id,picks,event,false)
 					check(state(miss)==state(execute(id,{},event,false)) and not miss.history.any(func(row):return row[1]=="武器质变 · "+name),name+" 未达条件")
-	check(names.size()==144,"36 × 2 × 2")
+	check(names.size()==192,"48 × 2 × 2")
 
 func test_pairs():
 	for id in Weapons.LIST:

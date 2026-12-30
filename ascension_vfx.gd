@@ -115,6 +115,18 @@ const WEAPON:={
 	"volley":["flock","spike","rain","lock"],
 	"leech":["fang","shell","wings","fan"],
 	"repeater":["net","spike","fan","pike"],
+	"evo_magma_axe":["blast","saw","fracture","cross"],
+	"evo_flesh_maw":["fang","drain","crescent","wings"],
+	"evo_jellyfish":["net","spring","prism","fan"],
+	"evo_ocular_rifle":["lock","bloom","rain","pike"],
+	"evo_singularity":["brand","net","fracture","blast"],
+	"evo_ocular_reliquary":["cleanse","lock","flock","wings"],
+	"evo_phase_rift":["pike","prism","cross","gear"],
+	"evo_sacred_wheel":["fan","shell","saw","brand"],
+	"evo_superconduct_wall":["shell","cleanse","prism","fracture"],
+	"evo_carapace_shield":["bloom","shell","drain","rain"],
+	"evo_rail_crossbow":["pike","spring","fracture","fan"],
+	"evo_bonewing_bow":["flock","wings","rain","cross"],
 }
 
 static func weapon_action(id:String,tier:int,choice:String)->String:

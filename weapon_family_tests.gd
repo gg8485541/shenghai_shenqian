@@ -107,8 +107,8 @@ func run():
 		var tex=Weapons.Art.texture(id)
 		check(tex!=null and tex.get_width()>0 and tex.get_height()>0 and not unique.has(tex),"独立贴图 "+id)
 		unique[tex]=true
-	check(unique.size()==48,"36 件武器与 12 张飞行贴图")
-	check(Weapons.LIST.size()==36 and Weapons.FAMILIES.size()==6,"36 款分六类")
+	check(unique.size()==60,"48 件武器与 12 张飞行贴图")
+	check(Weapons.LIST.size()==48 and Weapons.FAMILIES.size()==6,"48 款分六类")
 	var lab:=Lab.new("",false)
 	for part in Circuit.FIRE:lab.equip(lab.add_organ(part))
 	for id in Weapons.LIST:
@@ -126,7 +126,7 @@ func run():
 	for family in Weapons.FAMILIES.size():
 		ui.run_action("wfamily_"+str(family))
 		var ids:=Weapons.LIST.keys().filter(func(id):return Weapons.family_of(id)==Weapons.FAMILIES[family])
-		check(ids.size()==6 and ui.weapon_family==family,"分类 "+str(family))
+		check(ids.size()==8 and ui.weapon_family==family,"分类 "+str(family))
 		for id in ids:
 			ui.run_action("wset_"+id)
 			check(lab.weapon_at(1)==id and ui.weapon_family==family and id not in shown,"装配 "+id)
@@ -138,7 +138,7 @@ func run():
 			for id in Weapons.LIST:
 				check(ui.buttons.has("wset_"+id)==(id in ids),"按钮可见性 "+id)
 			root.get_texture().get_image().save_png("res://build/weapon-family-%d.png"%family)
-	check(shown.size()==36,"全武器可见")
+	check(shown.size()==48,"全武器可见")
 	ui.run_action("wslot_0")
 	ui.run_action("wset_mirror")
 	ui.run_action("wslot_1")

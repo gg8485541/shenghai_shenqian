@@ -3,12 +3,15 @@ extends SceneTree
 const Lab=preload("res://lab_data.gd")
 const Circuit=preload("res://circuit.gd")
 const TAKES={
+	"red":[-1,"",3,"lance",-1,""],
+	"nerve":[-1,"",19,"lance",-1,""],
 	"metal":[0,"cleaver",2,"tower",11,"rail"],
 	"bio":[1,"gun",22,"scythe",17,"markbow"],
 	"vine":[14,"cleaver",3,"lance",14,"storm"],
 	"solo":[0,"cleaver",-1,"",-1,""],
 	"claw":[1,"gun",-1,"",-1,""],
 	"swallow":[-1,"",3,"cleaver",-1,""],
+	"auger":[14,"cleaver",-1,"",-1,""],
 	"pierce":[14,"lance",-1,"",-1,""]
 }
 var room
@@ -35,7 +38,7 @@ func equip(row:Array):
 
 func sample(name:String,row:Array,out:String):
 	equip(row)
-	var frames:=[-1,0,3,7,12,15,19,26,35,48,68,91]
+	var frames:=[-1,0,3,7,12,15,19,26,35,44,48,53,60,68,91,110]
 	for tick in frames:
 		if tick==0:
 			for slot in [0,1,4]:

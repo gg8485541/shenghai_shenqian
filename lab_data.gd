@@ -17,7 +17,8 @@ const COSTS := [2, 3, 5, 8, 12, 16, 22, 32, 44, 60]
 # 素体初始六槽：仅主臂自带素体短钳，其余五槽为空。
 const STARTER := [-1, -1, -1, -1, -1, -1]
 const RARITY := ["white", "blue", "purple"]
-const RARITY_NAME := {"white": "素白", "blue": "精工蓝", "purple": "畸变紫"}
+const RARITY_NAME := {"white": "素白", "green": "翠锈绿", "blue": "精工蓝", "purple": "畸变紫", "gold": "熔金圣骸", "crimson": "绯红禁忌"}
+const WEAPON_QUALITY_COLOR := {"white": "c8c4bc", "green": "6fd68a", "blue": "5cc8ff", "purple": "c47aff", "gold": "ffbe42", "crimson": "ff3b5c"}
 const TRAITS := {
 	"twin": ["双生", "0.45 秒后追击首个目标，威力 40%"],
 	"regrowth": ["逆生长", "生命不高于 40% 时向其他目标溅射 50%"],
@@ -32,6 +33,7 @@ const RELIC_POWERS := {
 	"relic_neural_steal": ["神经窃取", "对麻痹或破口目标增伤 20%/30%/40% 并偷取 0.4s 读条（同名取高）"],
 	"relic_dual_port": ["双口适配", "管路单源跳数上限 +1/+1/+2 并额外触发跨系共鸣（同名取高）"],
 }
+const MountCatalog = preload("res://arm_mount_catalog.gd")
 const ArmWeapons = preload("res://arm_weapons.gd")
 const WeaponEvolution = ArmWeapons.Evolution
 const BRANCH3 := {
@@ -968,10 +970,22 @@ func load_save():
 			var row = base.weapon_rack.get(id)
 			if not row is Dictionary:continue
 			var grade := str(row.get("quality", "white"))
+			var valid_grade := grade if grade in ArmWeapons.QUALITIES else "white"
 			var lv = row.get("level", 0)
-			rack[id] = {"quality": grade if grade in ArmWeapons.QUALITIES else "white",
-				"level": clampi(int(lv), 0, ArmWeapons.COSTS.size()) if typeof(lv) in [TYPE_INT, TYPE_FLOAT] else 0}
+			var cap := ArmWeapons.quality_cap(valid_grade)
+			rack[id] = {"quality": valid_grade,
+				"level": clampi(int(lv), 0, cap) if typeof(lv) in [TYPE_INT, TYPE_FLOAT] else 0}
 			rack[id]["picks"] = WeaponEvolution.valid_picks(id, rack[id].level, row.get("picks", {}))
+			var g_raw = row.get("grafts", [])
+			var g_clean: Array = []
+			var g_max := ArmWeapons.graft_slots(valid_grade)
+			if g_raw is Array:
+				for gid in g_raw:
+					var s := str(gid)
+					if s in ArmWeapons.GRAFT_IDS and g_clean.size() < g_max:
+						g_clean.append(s)
+			if not g_clean.is_empty():
+				rack[id]["grafts"] = g_clean
 	base.weapon_rack = rack
 	# JSON 读回的数字是浮点，统一还原成整数。
 	for key in ["next_uid", "work_serial", "active_work_revision", "nutrition", "active_preset", "hunt", "boss_wins", "boss_fights", "bell_wins", "furnace_wins", "spire_wins", "chamber_wins", "endless_wins", "endless_best", "gift_slot", "expedition_serial", "culture_serial", "mutagen_enzyme", "last_save_unix"]:
@@ -1316,7 +1330,7 @@ func collect_work(index, source=-1, commit=true) -> bool:
 		var id := weapon_at(s, source)
 		if id != "":
 			weapons[str(s)] = id
-			_apply_weapon(snap.effects[str(s)], id)
+			_apply_weapon(snap.effects[str(s)], id, source, s)
 	var today := _today_str()
 	var work_id := ""
 	var rev := 1
@@ -1346,6 +1360,7 @@ func collect_work(index, source=-1, commit=true) -> bool:
 		"settings": settings,
 		"slot_settings": slot_settings,
 		"weapons": weapons,
+		"visual_off": _visual_flags(data.presets[source]).duplicate(),
 		"skeleton": skel,
 		"stance": str(data.get("stance", "default")),
 		"links": data.get("links", {}).duplicate(true),
@@ -1710,6 +1725,7 @@ func wear_work(index):
 				if pair is Array and pair.size() >= 2:
 					new_ss[sk] = {"choices": pair[0].duplicate(true) if pair[0] is Dictionary else {}, "active_instinct": str(pair[1])}
 	data.presets[preset_idx]["slot_settings"] = new_ss
+	data.presets[preset_idx]["visual_off"] = _visual_flags(body).duplicate()
 	data.presets[preset_idx]["weapons"] = body.weapons.duplicate(true) if body.get("weapons") is Dictionary else {}
 	if body.has("skeleton") and str(body.skeleton) in Registry.SKELETONS:
 		data["skeleton"] = str(body.skeleton) if skeleton_unlocked(str(body.skeleton)) else "humanoid"
@@ -1854,6 +1870,34 @@ func circuit_parts(preset := -1) -> Array:
 
 # Only equipped instances carry upgrades. A trial replacement with the same
 # part number as a vacant slot must never inherit another item's properties.
+func _visual_flags(body:Dictionary)->Dictionary:
+	return body.visual_off if body.get("visual_off") is Dictionary else {}
+
+func mount_info(slot:int)->Dictionary:
+	var preset:=int(data.active_preset)
+	var part:=equipped_part(preset,slot)
+	var rig:=current_skeleton()=="humanoid" and str(data.gene_seeds.get("frame","")) not in ["seed_fetal_coil","seed_chitin_limb"]
+	var flags:=_visual_flags(data.presets[preset])
+	return MountCatalog.resolve(slot,part,weapon_at(slot),rig,str(flags.get(str(slot),"")))
+
+func toggle_arm_visual(slot:int)->bool:
+	var info:=mount_info(slot)
+	if not info.get("ready",false):return false
+	var body:Dictionary=data.presets[int(data.active_preset)]
+	var before:=body.duplicate(true)
+	var dirty:=bool(data.get("active_work_dirty",false))
+	var flags:=_visual_flags(body)
+	if info.visual=="":flags.erase(str(slot))
+	else:flags[str(slot)]=info.key
+	body.visual_off=flags
+	_mark_active_work_dirty()
+	if not save():
+		data.presets[int(data.active_preset)]=before
+		data.active_work_dirty=dirty
+		return false
+	message="已切换演出，伤害与冷却不变"
+	return true
+
 func weapon_at(slot: int, preset := -1) -> String:
 	if preset < 0:
 		preset = int(data.active_preset)
@@ -1869,15 +1913,23 @@ func weapon_info(id: String) -> Dictionary:
 	if not ArmWeapons.LIST.has(id):return {}
 	var row: Dictionary = data.weapon_rack.get(id, {})
 	var quality := str(row.get("quality", "white"))
-	var level := int(row.get("level", 0))
+	var cap := ArmWeapons.quality_cap(quality)
+	var level := clampi(int(row.get("level", 0)), 0, cap)
 	var value := ArmWeapons.power(id, quality, level)
-	var cost := int(ArmWeapons.COSTS[level]) if level < ArmWeapons.COSTS.size() else 0
-	return {"quality": quality, "level": level, "power": value, "cost": cost,
+	var cost := int(ArmWeapons.COSTS[level]) if level < cap and level < ArmWeapons.COSTS.size() else 0
+	var promote_to := ArmWeapons.next_quality(quality)
+	var promote_cost := int(ArmWeapons.PROMOTE_COSTS.get(quality, 0)) if promote_to != "" else 0
+	var g_slots := ArmWeapons.graft_slots(quality)
+	var grafts: Array = row.get("grafts", []).duplicate() if row.get("grafts", []) is Array else []
+	return {"quality": quality, "level": level, "cap": cap, "power": value, "cost": cost,
+		"promote_to": promote_to, "promote_cost": promote_cost, "graft_slots": g_slots, "grafts": grafts,
 		"cd": ArmWeapons.cooldown_cs(id) * 0.01, "evo_scale": WeaponEvolution.scale_from(quality, level),
 		"picks": WeaponEvolution.valid_picks(id, level, row.get("picks", {})),
-		"next_power": ArmWeapons.power(id, quality, level + 1), "description": ArmWeapons.description(id, value)}
+		"next_power": ArmWeapons.power(id, quality, mini(level + 1, cap)), "description": ArmWeapons.description(id, value)}
 
-func _apply_weapon(fx: Dictionary, id: String):
+func _apply_weapon(fx: Dictionary, id: String, preset:int, slot:int):
+	var off:=str(_visual_flags(data.presets[preset]).get(str(slot),""))
+	if off!="":fx.visual_off=off
 	fx["weapon"] = id
 	if id == "":return
 	var row: Dictionary = data.weapon_rack.get(id, {})
@@ -1885,6 +1937,8 @@ func _apply_weapon(fx: Dictionary, id: String):
 	fx["weapon_level"] = row.get("level", 0)
 	var picks := WeaponEvolution.valid_picks(id, fx.weapon_level, row.get("picks", {}))
 	if not picks.is_empty():fx["weapon_picks"] = picks
+	var grafts = row.get("grafts", [])
+	if grafts is Array and not grafts.is_empty():fx["weapon_grafts"] = grafts.duplicate()
 
 # 由房间结算统一保存，避免在写入掉落记录前单独落盘。
 func receive_weapon(id: String, quality: String) -> Dictionary:
@@ -1895,7 +1949,9 @@ func receive_weapon(id: String, quality: String) -> Dictionary:
 	var improved := rank > previous
 	var scrap := int(ArmWeapons.SCRAP[mini(previous, rank)])
 	if improved:
-		data.weapon_rack[id] = {"quality": quality, "level": old.level, "picks": old.picks}
+		var next_row := {"quality": quality, "level": old.level, "picks": old.picks}
+		if not old.grafts.is_empty():next_row["grafts"] = old.grafts
+		data.weapon_rack[id] = next_row
 	data.weapon_scrap += scrap
 	return {"improved": improved, "scrap": scrap, "previous": old.quality}
 
@@ -1911,7 +1967,9 @@ func upgrade_weapon(id: String) -> bool:
 		message = "锻材不足，还需 %d。重复武器和替换下的旧件会自动折成锻材" % (info.cost - data.weapon_scrap)
 		return false
 	var old = data.weapon_rack.get(id)
-	data.weapon_rack[id] = {"quality": info.quality, "level": info.level + 1, "picks": info.picks}
+	var next_row := {"quality": info.quality, "level": info.level + 1, "picks": info.picks}
+	if not info.grafts.is_empty():next_row["grafts"] = info.grafts
+	data.weapon_rack[id] = next_row
 	data.weapon_scrap -= info.cost
 	if not save():
 		if old == null:data.weapon_rack.erase(id)
@@ -1920,6 +1978,56 @@ func upgrade_weapon(id: String) -> bool:
 		return false
 	message = "%s +%d · %s" % [ArmWeapons.LIST[id][1], info.level + 1, weapon_info(id).description]
 	if info.level + 1 in WeaponEvolution.TIERS:message += " · 可选质变"
+	return true
+
+func promote_weapon(id: String) -> bool:
+	var info := weapon_info(id)
+	if info.is_empty():
+		message = "无法升品未知武器"
+		return false
+	if info.promote_to == "" or info.promote_cost <= 0:
+		message = "武器已达最高品质"
+		return false
+	if data.weapon_scrap < info.promote_cost:
+		message = "升品锻材不足，还需 %d" % (info.promote_cost - data.weapon_scrap)
+		return false
+	var old = data.weapon_rack.get(id)
+	var next_row := {"quality": info.promote_to, "level": info.level, "picks": info.picks}
+	if not info.grafts.is_empty():next_row["grafts"] = info.grafts
+	data.weapon_rack[id] = next_row
+	data.weapon_scrap -= info.promote_cost
+	if not save():
+		if old == null:data.weapon_rack.erase(id)
+		else:data.weapon_rack[id] = old
+		data.weapon_scrap += info.promote_cost
+		return false
+	message = "%s 升品至 %s（强化上限 +%d）" % [ArmWeapons.LIST[id][1], RARITY_NAME.get(info.promote_to, info.promote_to), ArmWeapons.quality_cap(info.promote_to)]
+	return true
+
+func set_weapon_graft(id: String, slot_idx: int, graft_id: String) -> bool:
+	var info := weapon_info(id)
+	if info.is_empty() or slot_idx < 0 or slot_idx >= info.graft_slots:
+		message = "当前品质未开放该融合槽"
+		return false
+	if graft_id != "" and graft_id not in ArmWeapons.GRAFT_IDS:
+		message = "无效的融合核心"
+		return false
+	var old = data.weapon_rack.get(id)
+	var grafts: Array = info.grafts.duplicate()
+	if graft_id == "":
+		if slot_idx < grafts.size():grafts.remove_at(slot_idx)
+	else:
+		while grafts.size() <= slot_idx:grafts.append("")
+		grafts[slot_idx] = graft_id
+		grafts = grafts.filter(func(g): return g != "")
+	var next_row := {"quality": info.quality, "level": info.level, "picks": info.picks}
+	if not grafts.is_empty():next_row["grafts"] = grafts
+	data.weapon_rack[id] = next_row
+	if not save():
+		if old == null:data.weapon_rack.erase(id)
+		else:data.weapon_rack[id] = old
+		return false
+	message = "%s 融合槽已更新" % ArmWeapons.LIST[id][1]
 	return true
 
 # 同款共享，选中另一项直接替换，再点已选项可以取消。只改当前档。
@@ -1971,8 +2079,16 @@ func combat_effects() -> Dictionary:
 		var dual_arm_ok := (slot == 4 and expected_slot == 0 and equipped_part(preset_idx, 2) == 32)
 		if expected_slot != slot and not dual_arm_ok:continue
 		out[slot]=organ_effects(o, slot, p_ss.get(str(slot), {}))
-		_apply_weapon(out[slot], weapon_at(slot, preset_idx))
+		_apply_weapon(out[slot], weapon_at(slot, preset_idx), preset_idx, slot)
 	return out
+
+# 仅供图鉴/验收读取资格。实际解锁、开关与战斗效果由成长系统另行裁决。
+static func eligible_mutation_branch(fx:Dictionary)->String:
+	if int(fx.get("tier",0))!=15 or fx.get("organ_quality","") not in ["gold","crimson"]:return ""
+	var branch:=str(fx.get("branch8",""))
+	for option in branch_options(int(fx.get("part",-1)),8):
+		if str(option[0])==branch:return branch
+	return ""
 
 func organ_effects(o:Dictionary,slot:int,slot_override:Dictionary={}) -> Dictionary:
 	var part := int(o.part)
@@ -1999,6 +2115,8 @@ func organ_effects(o:Dictionary,slot:int,slot_override:Dictionary={}) -> Diction
 		branch8 = resolved_branch8(b8_opts,str(use_choices.get("8","")))
 	return {
 		"uid": int(o.get("uid", -1)),
+		"organ_quality": str(o.get("rarity","white")),
+		"socket_slot": slot,
 		"part": part,
 		"tier": tier,
 		"branch": branch,

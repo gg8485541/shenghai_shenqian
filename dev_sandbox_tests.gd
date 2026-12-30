@@ -22,7 +22,7 @@ func _run():
 	var lab := Lab.new("user://dev_sandbox_mem.json", false)
 	var summary := lab.apply_dev_full_unlock()
 	expect(int(summary.organs) == 72, "dev save should have 72 organs, got %d" % int(summary.organs))
-	expect(int(summary.weapons) == 36, "dev save should have 36 weapons, got %d" % int(summary.weapons))
+	expect(int(summary.weapons) == 48, "dev save should have 48 weapons, got %d" % int(summary.weapons))
 	expect(int(summary.gallery) == 6, "dev save should have 6 gallery works")
 	expect(lab.data.sockets == [10, 10, 10, 10, 10, 10], "all 6 sockets should be +10")
 	expect(bool(lab.data.endless_unlocked), "endless should be unlocked")
@@ -41,7 +41,7 @@ func _run():
 		var row: Dictionary = lab.data.weapon_rack.get(wid, {})
 		if str(row.get("quality", "")) == "purple" and int(row.get("level", 0)) == 5 and row.get("picks", {}).has("3") and row.get("picks", {}).has("5"):
 			evolved_weapons += 1
-	expect(evolved_weapons == 36, "all 36 weapons should be purple +5 with +3/+5 picks, got %d" % evolved_weapons)
+	expect(evolved_weapons == 48, "all 48 weapons should be purple +5 with +3/+5 picks, got %d" % evolved_weapons)
 
 	for gi in 6:
 		var g = lab.data.gallery[gi]
@@ -56,7 +56,7 @@ func _run():
 	reloaded.load_save()
 	expect(reloaded.save_error == "", "reloaded dev_full_save.json has no save_error")
 	expect(reloaded.data.organs.size() == 72, "reloaded save has 72 organs")
-	expect(reloaded.data.weapon_rack.size() == 36, "reloaded save has 36 weapons")
+	expect(reloaded.data.weapon_rack.size() == 48, "reloaded save has 48 weapons")
 	expect(reloaded.combat_effects().size() == 6, "reloaded save preset 0 has 6 active combat effects")
 
 	# 3. 验证写档自动备份原存档到 .bak

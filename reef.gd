@@ -252,6 +252,7 @@ func fight():
 		d.targets[0].shell=100000
 		d.toughness[0]=100000
 	d.pulse.connect(receive)
+	d.culture_effect.connect(receive_culture)
 	d.combat_moment.connect(_on_moment)
 	d.vfx_pulse.connect(receive_vfx)
 	show_page("fight")

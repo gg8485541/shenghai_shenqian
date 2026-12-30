@@ -5,6 +5,7 @@ const Art:=preload("res://weapon_art.gd")
 const Evolution:=preload("res://weapon_evolution.gd")
 const InkFX=preload("res://weapon_ink.gd")
 const Mastery:=preload("res://weapon_mastery.gd")
+const WeaponVfx:=preload("res://weapon_vfx.gd")
 # 武器跟随身体接驳位。只响应自然动作，延迟命中不再生成施放或管路。
 const FAMILIES:=["冷兵器","热武器","魔法","飞剑","盾牌","弓弩"]
 # 类别、名称、单次基础伤害（纯护盾为基础护膜）、颜色、卡片效果、基础冷却（厘秒）。
@@ -45,11 +46,37 @@ const LIST := {
 	"volley":["弓弩","群鸦短弓",8,"c5acff","%d 伤，另射两名敌人各 4 伤",250],
 	"leech":["弓弩","嗜血骨弓",13,"ff7f91","%d 伤，对流血目标命中回血 4",330],
 	"repeater":["弓弩","电鳗连弩",11,"64ebff","后排双箭共 %d 伤，每箭 1 麻痹",220],
+	"evo_magma_axe":["冷兵器","熔芯链锯巨斧",23,"ff8024","重劈 %d 伤、26 破韧，灼烧 3 层并溅射同排 8 伤",420],
+	"evo_flesh_maw":["冷兵器","血肉巨口吞噬刃",19,"ff2e55","撕咬 %d 伤，叠 3 层流血并回复 5 生命",320],
+	"evo_jellyfish":["热武器","深海箱水母电浆炮",18,"5ceeff","双发共 %d 伤、2 麻痹，电弧溅射另一敌 7 伤",310],
+	"evo_ocular_rifle":["热武器","母巢多瞳寄生步枪",16,"99ff33","三发共 %d 伤，叠 2 孢蚀并标记 2.5 秒",290],
+	"evo_singularity":["魔法","奇点重力坍缩法器",20,"b84dff","坍缩 %d 伤，同排易伤 1 层并延迟读条 0.55 秒",400],
+	"evo_ocular_reliquary":["魔法","多瞳视神经圣匣",16,"ffcf44","贯穿 %d 伤，同排各叠 2 孢蚀并净化 1 层",350],
+	"evo_phase_rift":["飞剑","悬浮断片相位光剑",22,"5ceeff","双段相位穿盾共 %d 伤，末段追击后排",340],
+	"evo_sacred_wheel":["飞剑","圣骸审判轮刃",17,"f5e2a8","三段圣刃共 %d 伤，获 6 膜 2.5 秒并刻印",330],
+	"evo_superconduct_wall":["盾牌","超导偏转壁垒",15,"5ceeff","护膜 %s，存续 3.5 秒，3 秒内格挡反击 16 伤与 2 霜",400],
+	"evo_carapace_shield":["盾牌","活体甲壳吞噬盾",20,"99ff33","3 秒内首次直击减 8，反噬 %d 伤、2 孢蚀并回血 4",360],
+	"evo_rail_crossbow":["弓弩","轨磁穿甲重弩",24,"5ceeff","穿盾狙击高韧目标 %d 伤、28 破韧与 2 麻痹",430],
+	"evo_bonewing_bow":["弓弩","脉动骨翼寄生弓",17,"ff2e55","双矢共 %d 伤，叠 2 流血与 2 孢蚀，命中流血回血 4",310],
 }
 const INTERVAL:=350
-const QUALITIES:=["white","blue","purple"]
-const SCRAP:=[1,2,4]
-const COSTS:=[2,4,6,8,10]
+const QUALITIES:=["white","green","blue","purple","gold","crimson"]
+const SCRAP:=[1,2,4,7,12,20]
+const COSTS:=[2,4,6,8,10,12,14,16,18,20,24,28,32,36,40]
+const PROMOTE_COSTS:={"white":6,"green":12,"blue":24,"purple":40,"gold":60}
+const GRAFT_IDS:=["graft_furnace","graft_flesh","graft_brood","graft_sacred","graft_abyss"]
+
+static func quality_cap(quality:String)->int:
+	return int(Mastery.LIMIT.get(quality,5))
+
+static func next_quality(quality:String)->String:
+	var idx:=QUALITIES.find(quality)
+	return QUALITIES[idx+1] if idx>=0 and idx+1<QUALITIES.size() else ""
+
+static func graft_slots(quality:String)->int:
+	if quality=="crimson":return 2
+	if quality in ["purple","gold"]:return 1
+	return 0
 
 static func cooldown_cs(id:String)->int:
 	return int(LIST[id][5]) if LIST.has(id) and LIST[id].size()>5 else INTERVAL
@@ -101,10 +128,22 @@ static func vfx_spec(id:String)->Array:
 		"volley": return ["impact","abyss"]
 		"leech": return ["pierce","blood"]
 		"repeater": return ["arc","arc"]
+		"evo_magma_axe": return ["slash","fire"]
+		"evo_flesh_maw": return ["slash","blood"]
+		"evo_jellyfish": return ["arc","arc"]
+		"evo_ocular_rifle": return ["impact","blight"]
+		"evo_singularity": return ["burst","abyss"]
+		"evo_ocular_reliquary": return ["summon","blight"]
+		"evo_phase_rift": return ["slash","arc"]
+		"evo_sacred_wheel": return ["slash","sacred"]
+		"evo_superconduct_wall": return ["ward","frost"]
+		"evo_carapace_shield": return ["ward","blight"]
+		"evo_rail_crossbow": return ["beam","arc"]
+		"evo_bonewing_bow": return ["pierce","blood"]
 	return ["impact","steel"]
 
 static func is_ward(id:String)->bool:
-	return id in ["tower","aegis"]
+	return id in ["tower","aegis","evo_superconduct_wall"]
 
 static func power(id:String,quality:String,level:int)->float:
 	return Mastery.power(LIST[id][2],quality,level,is_ward(id))
@@ -134,7 +173,7 @@ static func _priority(sim,id:String,first:int)->int:
 		match id:
 			"hunt":
 				if u.hp*best.maximum<best.hp*u.maximum:pick=j
-			"harpoon":
+			"harpoon","evo_rail_crossbow":
 				if u.shell>best.shell:pick=j
 			"silence":
 				var remaining:=int(u.get("windup",0))
@@ -170,9 +209,13 @@ static func fire(sim,slot:int):
 		"tower":
 			sim.add_ward(value,"tower"+str(slot),350,0.15,false)
 			sim.emit_vfx("ward","steel",slot,-1,0,{"weapon":id,"scale":0.68})
-		"thorn","mirror":
+		"thorn","mirror","evo_carapace_shield":
 			sim.thorn_guards[slot]={"end":sim.clock+300,"charges":1+extra_guards}
-			sim.emit_vfx("ward","frost" if id=="mirror" else "blood",slot,-1,0,{"weapon":id,"scale":0.68})
+			sim.emit_vfx("ward","frost" if id=="mirror" else ("blight" if id=="evo_carapace_shield" else "blood"),slot,-1,0,{"weapon":id,"scale":0.68})
+		"evo_superconduct_wall":
+			sim.add_ward(value,"evo_superconduct_wall"+str(slot),350,0.12,false)
+			sim.thorn_guards[slot]={"end":sim.clock+300,"charges":1+extra_guards}
+			sim.emit_vfx("ward","frost",slot,-1,0,{"weapon":id,"scale":0.72})
 		"aegis":
 			events.clean=sim._cleanse(2)
 			sim.add_ward(value,"aegis"+str(slot),300)
@@ -182,32 +225,43 @@ static func fire(sim,slot:int):
 			sim.add_ward(4.0 if bash else 5.0,id+str(slot),200)
 			sim.emit_vfx("ward","steel" if bash else "sacred",slot,-1,0,{"weapon":id,"scale":0.62})
 			_shot(sim,slot,id,i,15 if bash else 34,total,16 if bash else 0,0,pierce_main)
-		"cleaver":
+		"evo_sacred_wheel":
+			sim.add_ward(6.0,id+str(slot),250)
+			sim.emit_vfx("ward","sacred",slot,-1,0,{"weapon":id,"scale":0.68})
+			var live:=_spread(sim,i,false)
+			var shots:=3+extra_shots
+			var extra_dmg:=maxi(1,roundi(float(total)/3.0))
+			for n in shots:_shot(sim,slot,id,live[n%live.size()],30+n*10,_third(total,n) if n<3 else extra_dmg,0,n,pierce_main)
+		"cleaver","evo_magma_axe":
 			for n in 1+extra_shots:
-				_shot(sim,slot,id,i,15+n*14,total if n==0 else maxi(1,roundi(float(total)*0.7)),0,n,pierce_main)
+				_shot(sim,slot,id,i,15+n*14,total if n==0 else maxi(1,roundi(float(total)*0.7)),26 if id=="evo_magma_axe" and n==0 else 0,n,pierce_main)
+		"evo_flesh_maw":
+			for n in 1+extra_shots:
+				_shot(sim,slot,id,i,16+n*14,total if n==0 else maxi(1,roundi(float(total)*0.7)),0,n,pierce_main)
 		"lance":_shot(sim,slot,id,i,18,total,24,0,pierce_main)
 		"scythe":_shot(sim,slot,id,i,18,total,0,0,pierce_main)
 		"maul":_shot(sim,slot,id,i,26,total,20,0,pierce_main)
 		"hook","frost","rail":_shot(sim,slot,id,sim.rear(),20 if id=="rail" else 35,total,0,0,pierce_main)
-		"gun":
+		"gun","evo_ocular_rifle":
 			var shots:=3+extra_shots
 			var extra_dmg:=maxi(1,roundi(float(total)/3.0))
-			for n in shots:_shot(sim,slot,id,i,22+n*9,_third(total,n) if n<3 else extra_dmg,4,n,pierce_main)
+			for n in shots:_shot(sim,slot,id,i,22+n*9,_third(total,n) if n<3 else extra_dmg,4 if id=="gun" else 0,n,pierce_main)
 		"swords","scatter":
 			var spread:=id=="scatter"
 			var live:=_spread(sim,i,spread)
 			var shots:=3+extra_shots
 			var extra_dmg:=maxi(1,roundi(float(total)/3.0))
 			for n in shots:_shot(sim,slot,id,live[n%live.size()],20+n*2 if spread else 34+n*10,_third(total,n) if n<3 else extra_dmg,0,n,pierce_main)
-		"twin","split","seasons","repeater":
-			var delay:=12 if id=="twin" else 30
-			var shots:=2+(extra_shots if id in ["split","repeater","seasons"] else 0)
+		"twin","split","seasons","repeater","evo_jellyfish","evo_phase_rift","evo_bonewing_bow":
+			var delay:=12 if id=="twin" else (24 if id in ["evo_jellyfish","evo_phase_rift"] else 30)
+			var shots:=2+(extra_shots if id in ["split","repeater","seasons","evo_jellyfish","evo_phase_rift","evo_bonewing_bow"] else 0)
 			for n in shots:
-				var dst:int=sim.rear() if id=="repeater" else (sim.rear() if id=="split" and n%2==1 else i)
+				var dst:int=sim.rear() if id=="repeater" else (sim.rear() if id in ["split","evo_phase_rift"] and n%2==1 else i)
 				var sdmg:int=(total-total/2) if n==0 else (total/2 if n==1 else maxi(1,total/2))
 				_shot(sim,slot,id,dst,delay+n*14,sdmg,0,n,pierce_main)
-		"hunt","silence","harpoon":
-			_shot(sim,slot,id,_priority(sim,id,i),18 if id=="silence" else 32,total,24 if id=="harpoon" else 0,0,pierce_main)
+		"hunt","silence","harpoon","evo_rail_crossbow":
+			var f_val:=28 if id=="evo_rail_crossbow" else (24 if id=="harpoon" else 0)
+			_shot(sim,slot,id,_priority(sim,id,i),18 if id=="silence" else 26 if id=="evo_rail_crossbow" else 32,total,f_val,0,pierce_main)
 		"volley":
 			var live:=_spread(sim,i,false)
 			var base_n:=mini(3,live.size())
@@ -221,7 +275,8 @@ static func fire(sim,slot:int):
 		"storm":
 			for n in 1+extra_shots:
 				_shot(sim,slot,id,i,30+n*14,total if n==0 else maxi(1,roundi(float(total)*0.65)),0,n,pierce_main)
-		"sun","venom","blood","hex","markbow","viper","leech":
+		"sun","venom","blood","hex","markbow","viper","leech","evo_singularity","evo_ocular_reliquary":
+			if id=="evo_ocular_reliquary":events.clean=sim._cleanse(1)
 			_shot(sim,slot,id,i,30,total,0,0,pierce_main)
 		"disc":
 			_shot(sim,slot,id,sim.rear(),34,total-total/2+1,4,0,pierce_main)
@@ -244,7 +299,7 @@ static func _shot(sim,slot:int,id:String,target:int,delay:int,dmg:int,force:int,
 	if id=="disc" and index==1:
 		meta.bleed=1
 		meta.turn=sim.rear()
-	if id=="rail" or bypass_override:meta.bypass=true
+	if id in ["rail","evo_phase_rift","evo_rail_crossbow"] or bypass_override:meta.bypass=true
 	if id=="frost":meta.frost=3
 	sim.flights.append([sim.clock+delay,target,slot,null,meta])
 
@@ -310,6 +365,40 @@ static func impact(sim,slot:int,target:int,meta:Dictionary):
 		"leech":
 			if sim.targets[target].blood>0:sim.heal_player(4,"weapon")
 		"repeater":sim.apply_status(target,"stasis")
+		"evo_magma_axe":
+			sim.apply_status(target,"burn",3)
+			sim._splash(target,slot,8,0,true)
+		"evo_flesh_maw":
+			sim.mark(target,false,3)
+			sim.heal_player(5,"weapon")
+		"evo_jellyfish":
+			if meta.index==0:
+				sim.apply_status(target,"stasis",2)
+				var next:int=sim._other(target)
+				if next>=0:
+					sim.hit(next,7,slot)
+					sim.emit_vfx("arc","arc",slot,next,0,{"weapon":"evo_jellyfish","from_enemy":target,"scale":0.72})
+		"evo_ocular_rifle":
+			if meta.index==0:
+				sim.apply_status(target,"blight",2)
+				sim.apply_status(target,"mark",1,250)
+		"evo_singularity":
+			sim._delay_enemy_cast(target,55)
+			for j in sim.targets.size():
+				if sim._row(j)==sim._row(target):sim.apply_status(j,"fragile")
+		"evo_ocular_reliquary":
+			for j in sim.targets.size():
+				if sim._row(j)==sim._row(target):sim.apply_status(j,"blight",2)
+		"evo_sacred_wheel":
+			if meta.get("final_shot",false):sim.apply_status(target,"brand_judge")
+		"evo_rail_crossbow":
+			sim.apply_status(target,"stasis",2)
+		"evo_bonewing_bow":
+			if meta.index==0:
+				sim.mark(target,false,2)
+				sim.apply_status(target,"blight",2)
+			elif sim.targets[target].blood>0:
+				sim.heal_player(4,"weapon")
 
 static func guard(sim,dmg:float)->float:
 	for slot in sim.thorn_guards.keys():
@@ -324,13 +413,16 @@ static func guard(sim,dmg:float)->float:
 		else:sim.thorn_guards[slot]={"end":expiry,"charges":charges}
 		var dst:int=sim.victim()
 		var id:=str(sim.effects[slot].weapon)
-		var block:=5.0 if id=="mirror" else 6.0
+		var block:=8.0 if id=="evo_carapace_shield" else (5.0 if id in ["mirror","evo_superconduct_wall"] else 6.0)
 		sim.blocked_total+=minf(dmg,block)
-		var damage:=int(_power_for(sim,slot,id))
+		var damage:=16 if id=="evo_superconduct_wall" else int(_power_for(sim,slot,id))
 		sim.note("weapon",slot,dst,damage,LIST[id][1]+" · 反击")
-		sim.hit(dst,damage,slot,null,0 if id=="mirror" else 6)
-		if id=="mirror":sim.apply_status(dst,"frost",2)
-		sim.emit_vfx("wave" if id=="mirror" else "slash","frost" if id=="mirror" else "blood",slot,dst,0,{"weapon":id,"scale":0.78})
+		sim.hit(dst,damage,slot,null,0 if id in ["mirror","evo_superconduct_wall"] else 6)
+		if id in ["mirror","evo_superconduct_wall"]:sim.apply_status(dst,"frost",2)
+		elif id=="evo_carapace_shield":
+			sim.apply_status(dst,"blight",2)
+			sim.heal_player(4,"weapon")
+		sim.emit_vfx("wave" if id in ["mirror","evo_superconduct_wall"] else "slash","frost" if id in ["mirror","evo_superconduct_wall"] else ("blight" if id=="evo_carapace_shield" else "blood"),slot,dst,0,{"weapon":id,"scale":0.78})
 		Evolution.trigger(sim,slot,dst,{"guard":true})
 		return maxf(0.0,dmg-block)
 	return dmg
@@ -353,6 +445,7 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		var thrown:=id=="disc" and elapsed>=0 and elapsed<82
 		if slot==0 and opts.get("detached",false):continue
 		if mounts.has(slot):
+			if mounts[slot].has("action"):continue
 			Fusion.draw_mount(canvas,mounts[slot],origin,opts)
 			origin=mounts[slot].mount
 		elif not thrown:
@@ -428,9 +521,13 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 						turn+=(-0.08*ant+0.12*stk)*amp
 						scale_w*=1.0+0.12*stk*amp
 			var wep_p:=origin+offset
+			var burst:float=sin(clampf(float(elapsed)/28.0,0.0,1.0)*PI) if (elapsed>=0 and elapsed<28) else 0.0
+			var wep_elem:String=str(vfx_spec(id)[1])
 			if canvas.has_method("glow"):
 				canvas.glow(wep_p,30.0,Color(0.0,0.0,0.0,0.36),1.0)
+			WeaponVfx.draw_held_back(canvas,id,wep_elem,wep_p,turn,54.0*scale_w,clock_sec,burst,fx,compact,mild)
 			draw_icon(canvas,id,wep_p,scale_w,turn)
+			WeaponVfx.draw_held_front(canvas,id,wep_elem,wep_p,turn,54.0*scale_w,clock_sec,burst,fx,compact,mild)
 		if thrown and elapsed>=62:
 			var end:Vector2=canvas.point(sim.victim())
 			draw_icon(canvas,id,end.lerp(origin,(elapsed-62)/20.0),1.2,elapsed*0.35)
@@ -442,6 +539,9 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 	for row in sim.flights:
 		if row.size()<5 or not (row[4] is Dictionary) or not row[4].has("weapon"):continue
 		var m:Dictionary=row[4]
+		if mounts.get(row[2],{}).has("action") and m.weapon!="gun" and not m.has("evolution") and not m.has("mastery"):continue
+		var held:Dictionary=mounts.get(row[2],{})
+		if held.get("coupled",false) and m.weapon==held.id and not m.has("evolution") and not m.has("mastery"):continue
 		if m.get("fixed",false) and not sim.active(row[1]):continue
 		if m.get("cancelled",false) or (m.has("bound_unit") and not is_same(m.bound_unit,sim.targets[row[1]])):continue
 		var id:=str(m.weapon)
@@ -487,8 +587,13 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			duration-=m.index*spacing
 			if elapsed<0:continue
 		if opts.has("arm_frames") and not m.has("turn") and int(m.get("origin",-1))<0 and not m.get("orbit",false):
+			var fm:Dictionary=mounts.get(row[2],{})
+			if not m.has("evolution") and not m.has("mastery") and bool(fm.get("pierce",false)) and str(fm.get("id",""))==id and float(fm.get("launch",0.0))>0.08:
+				continue
 			var key:=[row[2],id,m.start,m.index,index,row[0]]
-			var current:Vector2=mounts.get(row[2],{}).get("port",from)
+			var current:Vector2=fm.get("port",from)
+			if fm.has("ports") and fm.id==id and not fm.has("action"):
+				current=fm.ports[posmod(int(m.index),fm.ports.size())]
 			from=old_ports.get(key,current)
 			live_ports[key]=from
 		var t:=clampf(float(elapsed)/duration,0,1)

@@ -240,8 +240,10 @@ func run():
 	sub_room.use_loadout(plain_lab)
 	sub_room.reset()
 	check(sub_room._slot_weapon_id(0)=="cleaver" and sub_room._slot_weapon_id(4)=="","常规背槽不显示武器副条")
+	sub_room.sound.stop_all()
+	root.get_node("AudioHub").stop_bgm(0.)
 	sub_room.queue_free()
-	await process_frame
+	await create_timer(.35).timeout
 	print("ARM_WEAPON_TESTS passed=",passed," failed=",failed)
 	quit(1 if failed else 0)
 

@@ -9,7 +9,10 @@ const SHEETS := {
 	"shields":["disc","tower","thorn","mirror","ram","aegis"],
 	"bows":["markbow","viper","harpoon","volley","leech","repeater"],
 	"blades":["mint","dark","rose","fork","ice","fire"],
-	"shots":["arrow","bolt","ember","orb","pulse","bomb"]
+	"shots":["arrow","bolt","ember","orb","pulse","bomb"],
+	"ultimate_a":["evo_jellyfish","evo_flesh_maw","evo_ocular_rifle","evo_phase_rift","evo_singularity","evo_magma_axe"],
+	"ultimate_b":["evo_ocular_reliquary","evo_sacred_wheel","evo_superconduct_wall","evo_carapace_shield","evo_rail_crossbow","evo_bonewing_bow"],
+	"grafts":["aegis_proto","graft_furnace","graft_flesh","graft_brood","graft_sacred","graft_abyss"]
 }
 static var textures := {}
 
@@ -53,12 +56,12 @@ static func draw_projectile(c,id:String,family:String,index:int,p:Vector2,angle:
 	var size:=0.81 if compact else 1.0
 	match family:
 		"飞剑":
-			var blade:String={"split":"dark","hunt":"rose","silence":"fork","seasons":"ice" if elem=="frost" else "fire"}.get(id,"mint")
+			var blade:String={"split":"dark","evo_phase_rift":"dark","hunt":"rose","silence":"fork","seasons":"ice" if elem=="frost" else "fire"}.get(id,"mint")
 			if not compact:Brush.shard(c,p-dir*23,p-dir*71,2.3,Color(tint,0.68))
 			sprite(c,blade,p,angle,65*size)
 		"弓弩":
 			Brush.shard(c,p-dir*14,p-dir*47*size,1.8,Color(tint,0.8))
-			sprite(c,"bolt" if id=="harpoon" else "arrow",p,angle,53*size,Color.WHITE.lerp(tint,0.45))
+			sprite(c,"bolt" if id in ["harpoon","evo_rail_crossbow"] else "arrow",p,angle,53*size,Color.WHITE.lerp(tint,0.45))
 		"魔法":
 			# 冰梭、火核、孢群、汲血滴、咒环、双电叉。
 			Brush.shard(c,p,p-dir*44*size,4.0,Color(tint,0.68))
@@ -69,16 +72,16 @@ static func draw_projectile(c,id:String,family:String,index:int,p:Vector2,angle:
 				"sun":
 					Brush.fragment(c,"flame",p-dir*10,angle-PI/2,52*size,Color.WHITE)
 					sprite(c,"orb",p,angle,28*size,tint)
-				"venom","blood":
+				"venom","blood","evo_ocular_reliquary":
 					var key:="drops" if id=="blood" and not mild else "spores"
 					Brush.fragment(c,key,p-dir*9,angle,44*size,Color.WHITE if not mild else tint)
 					c.disk(p,8*size,Brush.INK)
 					c.disk(p,6*size,tint)
 					c.disk(p+dir*2,2*size,Brush.LIGHT)
-				"hex","storm":
+				"hex","storm","evo_singularity":
 					sprite(c,"orb",p,angle,29*size,tint)
 					for side in [-1.0,1.0]:
-						if id=="hex":
+						if id in ["hex","evo_singularity"]:
 							Brush.rim(c,p,18*size,angle+side*0.4,angle+side*2.7,2.4,tint)
 						else:
 							var elbow:Vector2=p-dir*13+dir.orthogonal()*side*11*size
@@ -87,7 +90,7 @@ static func draw_projectile(c,id:String,family:String,index:int,p:Vector2,angle:
 		"热武器":
 			match id:
 				"mortar":sprite(c,"bomb",p,angle,39*size)
-				"rail","coil":
+				"rail","coil","evo_jellyfish":
 					Brush.shard(c,p,p-dir*(76 if id=="rail" else 42)*size,2.0,tint)
 					sprite(c,"pulse",p,angle,49*size)
 				"flamer":Brush.fragment(c,"flame",p,angle-PI/2,54*size,Color.WHITE)

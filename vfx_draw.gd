@@ -309,6 +309,7 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 	var warning := bool(opts.get("warning",false))
 	var load_by_pos := _skill_load(fx_list, time)
 	var joints: Array = opts.get("joints",[])
+	var arm_frames: Dictionary = opts.get("arm_frames", {})
 	var crowded := warning or bool(opts.get("crowded",false)) or fx_list.size() >= 6
 	var dense := fx_list.size() >= 6
 	for entry in fx_list:
@@ -333,6 +334,12 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 		var col: Color = element_color(elem, mild_gore)
 		var src_pos: Vector2 = fx.get("src_pos", Vector2(330, 510))
 		var slot := int(fx.get("src_slot",-1))
+		var coupled_frame: Dictionary = arm_frames.get(slot, {})
+		if coupled_frame.get("coupled", false) and not meta.has("from_enemy") and not meta.has("evo"):
+			if style in ["tendril","slash","pierce","thrust","beam","trail"] and not meta.has("ink"):continue
+			if str(meta.get("weapon", "")) == str(coupled_frame.get("id", "")) and style in ["arc", "ward"]:continue
+		if arm_frames.get(slot,{}).has("action") and not meta.has("from_enemy") and not meta.has("evo"):
+			if meta.has("ink") or style in ["arc","tendril","slash","pierce","thrust","projectile","beam","trail"]:continue
 		if not meta.has("from_enemy") and slot>=0 and slot<joints.size() and style in ["arc","beam","pierce","tendril"]:
 			src_pos = joints[slot]
 		var dst_pos: Vector2 = fx.get("dst_pos", Vector2(1060, 490))
@@ -464,6 +471,10 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 				Brush.impact(canvas, dst_pos, col, hit, (dst_pos - src_pos).angle(), detail, flash_on)
 
 			"tendril":
+				if not meta.has("from_enemy") and arm_frames.has(slot) and str(arm_frames[slot].get("system", "")) == "vine":
+					if u < 0.36:
+						Brush.impact(canvas, dst_pos, col, hit, (dst_pos - src_pos).angle(), detail, flash_on)
+					continue
 				var grab:bool=meta.get("organ")==3 or meta.get("code")=="tentacle_drag_all" or meta.get("weapon")=="hook"
 				var reach:=smoothstep(0.0,0.17,u)*(1.0-smoothstep(0.67,1.0,u)) if grab else sin(u*PI)
 				var tip:Vector2=src_pos.lerp(dst_pos,reach if grab else minf(1.0,0.35+reach*0.75))
@@ -581,6 +592,7 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 		var meta: Dictionary = row[4]
 		if meta.has("weapon"):
 			continue
+		if opts.get("arm_frames",{}).get(row[2],{}).has("action") and not meta.has("from_target"):continue
 		var vk: String = str(meta.get("vfx_kind", ""))
 		if vk == "" or vk in ["chainsaw_tick", "spider_poke"]:
 			continue

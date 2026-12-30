@@ -63,10 +63,16 @@ static func quality_info(item: Dictionary) -> Dictionary:
 		return {"label": "触媒", "color": Color("56c4ff"), "core": Color("d4f3ff"), "beam_h": 140.0, "rank": 2, "is_gilded": false, "gold": COL_GOLD}
 	if kind == "contract":
 		return {"label": "契约紫", "color": COL_PURPLE, "core": Color("fff4cc"), "beam_h": 268.0, "rank": 4, "is_gilded": true, "gold": COL_GOLD}
+	if rar == "crimson":
+		return {"label": "绯红禁忌", "color": Color("ff3b5c"), "core": Color("ffd8e0"), "beam_h": 292.0, "rank": 5, "is_gilded": true, "gold": COL_GOLD}
+	if rar == "gold":
+		return {"label": "熔金圣骸", "color": Color("ffbe42"), "core": Color("fff4c8"), "beam_h": 276.0, "rank": 4, "is_gilded": true, "gold": COL_GOLD}
 	if kind == "research" or rar == "purple":
 		return {"label": "研究" if kind == "research" else "畸变紫", "color": COL_PURPLE, "core": Color("ffe6a8"), "beam_h": 258.0, "rank": 4 if is_gilded else 3, "is_gilded": is_gilded, "gold": COL_GOLD}
 	if rar == "blue":
 		return {"label": "精工蓝", "color": Color("56c4ff"), "core": Color("d4f3ff"), "beam_h": 152.0, "rank": 4 if is_gilded else 2, "is_gilded": is_gilded, "gold": COL_GOLD}
+	if rar == "green":
+		return {"label": "翠锈绿", "color": Color("6fd68a"), "core": Color("dcffe4"), "beam_h": 112.0, "rank": 4 if is_gilded else 1, "is_gilded": is_gilded, "gold": COL_GOLD}
 	return {"label": "素白", "color": Color("ebe1cf"), "core": Color("fffaf0"), "beam_h": 74.0, "rank": 4 if is_gilded else 1, "is_gilded": is_gilded, "gold": COL_GOLD}
 
 static func _history_key(e: Dictionary) -> String:

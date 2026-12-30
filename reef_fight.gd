@@ -1,4 +1,7 @@
 extends "res://circuit.gd"
+
+# Presentation only. Count committed segments rather than planned projectiles.
+signal culture_effect(action:String,slot:int,target:int,segments:int)
 # 升级承接 docs/08 & docs/09：
 # - 动态 1–5 席编队（含召唤硬上限 6 实体），前/后排掩护减伤；
 # - 废除全局 next_hit，每只敌怪与首领每个活体部位独立行动条 + 错峰调度器（高危红条并发上限 2）；
@@ -2547,7 +2550,10 @@ func _trigger_saw_counter():
 	var off_sub=str(effects[1].get("sub_action","")) if effects.has(1) else ""
 	if (sample==1 or off_sub=="molt_shell") and not special:
 		special=true
+		var previous_shells:=molt_stacks
 		if add_molt(1):
+			if off_sub=="molt_shell" and molt_stacks>previous_shells:
+				culture_effect.emit(off_sub,1,-1,1)
 			announce("换壳闸盾  ·  留下蜕壳次挡")
 	if effects.has(1):arm_attack(1,ctx)
 	else:hit(victim(),12,1,ctx,6)
@@ -3630,6 +3636,7 @@ func _perform_reef(slot,ctx,stored,joined):
 		if active(ev):
 			announce("导弹藤蓄锋  ·  主臂强化 +12")
 			hit(ev,12,0)
+			culture_effect.emit("vine_empower",0,ev,1)
 	if slot==0 and (sample==0 or sub=="retract_bleed"):
 		announce("收钻  ·  血镰追加切割")
 		mark(victim(),false,2)
@@ -3639,6 +3646,7 @@ func _perform_reef(slot,ctx,stored,joined):
 		if active(v) and targets[v].hp*10<=targets[v].maximum*4:
 			announce("噬岩螺旋颚  ·  活吞吐骨炮")
 			hit(v,36,0)
+			culture_effect.emit(sub,0,v,1)
 	if slot in [0,4] and sub=="seeker_curve":
 		var rt=rear()
 		if not active(rt):rt=victim()
@@ -3663,8 +3671,12 @@ func _perform_reef(slot,ctx,stored,joined):
 		if active(mv):
 			announce("追猎导弹藤  ·  微弹齐射与主臂蓄锋")
 			hit(mv,9,1)
-			if active(mv):hit(mv,9,1)
-			pulse.emit("rocket",1,mv,2,"追猎导弹藤")
+			var shots:=1
+			if active(mv):
+				hit(mv,9,1)
+				shots+=1
+			culture_effect.emit(sub,1,mv,shots)
+			pulse.emit("rocket",1,mv,shots,"追猎导弹藤")
 			vine_empower=true
 			if cd.size()>0 and cd[0]>0:
 				cd[0]=maxi(0,int(cd[0])-80)

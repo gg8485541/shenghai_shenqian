@@ -10,6 +10,11 @@ var tip:=Vector2.ZERO
 var flesh:Texture2D
 var spine:Texture2D
 
+# Identity in the showcase. Combat maps stage units to the live actor scale.
+var strain:=3
+var projection:=Transform2D.IDENTITY
+var combat_target:=Vector2.INF
+
 func prepare():
 	load_body()
 	spec=4
@@ -26,6 +31,9 @@ func knife_pose(ap:Dictionary,swing:float,seconds:float,raised:bool):
 
 # One indexed strip per surface. Mirrored UVs keep the muscle fibers continuous.
 func skin(c,tex:Texture2D,path:PackedVector2Array,widths:PackedFloat32Array,repeats:float,tint:Color,lo:=.0,hi:=1.):
+	if tex==flesh:
+		if strain==14:tint=Color(.91,.97,.48) if tint.r>1. else Color(.75,.88,.38)
+		if strain==19:tint=Color(.45,.93,1.14)
 	var verts:=PackedVector2Array()
 	var uv:=PackedVector2Array()
 	var idx:=PackedInt32Array()
@@ -58,11 +66,11 @@ func knife(r,ap:Dictionary):
 	var w:Vector2=r.root*ap.wrist
 	var e:Vector2=r.root*ap.elbow
 	w=w.lerp(e,.32+.53*smoothstep(.0,.45,launch))
-	graft_arm(r,ap.shoulder,ap.elbow,ap.wrist,false,Color.WHITE,0)
+	if not combat_target.is_finite():graft_arm(r,ap.shoulder,ap.elbow,ap.wrist,false,Color.WHITE,0)
 	var base:Vector2=r.root*ap.grip
 	var angle:float=ap.grip_angle
 	var sc:=.51+.24*launch
-	tip=(base+Vector2.from_angle(angle)*383.*sc).lerp(Vector2(1521.,386.),launch)
+	tip=(base+Vector2.from_angle(angle)*383.*sc).lerp(combat_target if combat_target.is_finite() else Vector2(1521.,386.),launch)
 	var grip_pos:=tip-Vector2.from_angle(angle)*383.*sc
 	var axis:=Transform2D(angle,grip_pos)
 	var span:=grip_pos-w
@@ -85,8 +93,9 @@ func knife(r,ap:Dictionary):
 		mid.append(p)
 		var bulge:=exp(-pow((u-beat)*6.,2.))
 		widths.append(13.+5.*swell+cuff*(5.+bell*(4.+strength*32.+bulge*19.)+strength*(7.+16.*(1.-u))+4.*sin(12.*u-phase)*bell))
-	c.draw_set_transform_matrix(Transform2D.IDENTITY)
-	c.glow(mid[40],length0*.57,Color(.95,.06,.035,.22*swell),.34)
+	c.draw_set_transform_matrix(projection)
+	var accent:=Color("57dfff") if strain==19 else (Color("d3e34c") if strain==14 else Color("ff4321"))
+	c.glow(mid[40],length0*.57,Color(accent,.22*swell),.34)
 	# Two loose trailing feelers, dragged behind the accelerating core.
 	for sign_ in [-1,1]:
 		twig.clear()
@@ -101,14 +110,14 @@ func knife(r,ap:Dictionary):
 	skin(c,flesh,mid,widths,1.+1.45*swell,Color(1.08,.64,.65))
 	if beat>0. and beat<1.:
 		var pulse_pos:=mid[roundi(beat*count)]
-		c.glow(pulse_pos,134.,Color(1.,.2,.075,.44*sin(beat*PI)),.72)
+		c.glow(pulse_pos,134.,Color(accent,.44*sin(beat*PI)),.72)
 	# A ridge of exposed vertebrae unfolds only when loaded.
 	var ridge:=PackedVector2Array()
 	var bone_width:=PackedFloat32Array()
 	for i in count+1:
 		ridge.append(mid[i]-side*widths[i]*(.53+.21*swell))
 		bone_width.append(widths[i]*.56*swell)
-	if swell>.01:skin(c,spine,ridge,bone_width,2.65,Color("fcb789"),.5,.99)
+	if swell>.01:skin(c,spine,ridge,bone_width,2.65,Color("96eaff") if strain==19 else (Color("c6b063") if strain==14 else Color("fcb789")),.5,.99)
 	for band in 3:
 		var coil:=PackedVector2Array()
 		var vein:=PackedFloat32Array()
@@ -121,8 +130,22 @@ func knife(r,ap:Dictionary):
 			vein.append(widths[i]*(.08+.09*(.5+.5*cos(theta))))
 			shine.append(p-side*vein[i]*.53)
 		skin(c,flesh,coil,vein,2.+3.*swell,Color("ff9f83") if band==0 else Color("de6561"))
-		c.draw_polyline(shine,Color(1.,.44,.24,.55*strength),1.6,true)
-	draw_tip(c,axis,sc,swell)
+		c.draw_polyline(shine,Color(accent.lightened(.22),.55*strength),1.6,true)
+	if strain==14:
+		# Swollen venom sacs follow the rotating outside edge of the whip.
+		for i in range(10,77,7):
+			var p:=mid[i]+side*widths[i]*(.78 if i%2 else -.78)
+			var size0:=4.+swell*(4.+2.*sin(phase+i))
+			c.disk(p,size0,Color("424525"))
+			c.disk(p,size0*.68,Color("accc43"))
+			c.disk(p-Vector2.ONE*size0*.22,size0*.25,Color("efffb2"))
+	elif strain==19:
+		for j in [-1,1]:
+			var nerve:=PackedVector2Array()
+			for i in count+1:
+				nerve.append(mid[i]+side*widths[i]*(.45*j+.14*sin(i*2.7+phase*4.)))
+			c.draw_polyline(nerve,Color(.28,.95,1.,.58+.4*swell),2.5,true)
+	draw_tip(c,projection*axis,sc,swell)
 	r.joints[0]=r.root.affine_inverse()*grip_pos
 	r.at()
 

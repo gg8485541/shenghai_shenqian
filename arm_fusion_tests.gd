@@ -1,0 +1,262 @@
+extends SceneTree
+const Fusion=preload("res://arm_fusion.gd")
+const Weapons=preload("res://arm_weapons.gd")
+const Lab=preload("res://lab_data.gd")
+const Circuit=preload("res://circuit.gd")
+
+const ALL_SLOT0:=[0,1,10,11,12,13,14,15,16,17,38,39]
+const ALL_SLOT1:=[2,3,18,19,20,21,22,40,41,42,43,44]
+const NON_ARMS:=[-1,4,5,6,7,8,9,32]
+const TAKES:={
+	"bore":[0,"lance",-1,"",-1,""],
+	"torch":[10,"flamer",-1,"",-1,""],
+	"press":[11,"maul",-1,"",-1,""],
+	"carapace":[-1,"",22,"ram",-1,""],
+	"combined":[10,"flamer",22,"ram",11,"maul"],
+	"volt":[-1,"",19,"repeater",-1,""],
+	"porcelain":[-1,"",21,"aegis",-1,""],
+	"optic":[12,"rail",-1,"",-1,""],
+	"briar":[-1,"",3,"thorn",-1,""],
+	"b3_mix":[12,"rail",19,"repeater",12,"rail"],
+	"red":[-1,"",3,"lance",-1,""],
+	"nerve":[-1,"",19,"lance",-1,""],
+	"metal":[0,"cleaver",2,"tower",11,"rail"],
+	"bio":[1,"gun",22,"scythe",17,"markbow"],
+	"vine":[14,"cleaver",3,"lance",14,"storm"],
+	"claw":[1,"gun",-1,"",-1,""],
+	"swallow":[-1,"",3,"cleaver",-1,""],
+	"generic":[14,"cleaver",20,"gun",10,"swords"],
+	"auger":[14,"cleaver",-1,"",-1,""],
+	"pierce":[14,"lance",-1,"",-1,""]
+}
+
+var checks:=0
+var failures:=0
+
+func _initialize():
+	call_deferred("run")
+
+func check(ok:bool,label:String):
+	checks+=1
+	if not ok:
+		failures+=1
+		if failures<=20:printerr("FAIL ",label)
+
+func test_modes():
+	for part in ALL_SLOT0:
+		check(Fusion.mode(part) in ["metal","bio","vine"],"slot0 mode %d"%part)
+	for part in ALL_SLOT1:
+		check(Fusion.mode(part) in ["metal","bio","vine"],"slot1 mode %d"%part)
+	for part in NON_ARMS:
+		check(Fusion.mode(part)=="","non-arm mode %d"%part)
+	check(Fusion.mode(40)=="metal","part 40 is metal")
+	check(Fusion.mode(1)=="bio" and Fusion.mode(22)=="bio" and Fusion.mode(17)=="bio","bio parts")
+	check(Fusion.mode(3)=="vine" and Fusion.mode(14)=="vine" and Fusion.mode(19)=="vine","vine parts")
+
+func test_profiles():
+	for pair in [[0,0],[1,0],[14,0],[2,1],[22,1],[3,1],[11,4],[17,4],[14,4]]:
+		var part:int=pair[0]
+		var slot:int=pair[1]
+		for id in Weapons.LIST:
+			var fam:String=Weapons.family_of(id)
+			var f:Dictionary=Fusion.profile(slot,part,id,fam,0.16,12)
+			var ok:bool=f.offset.is_finite() and is_finite(f.angle) and is_finite(f.scale) and is_finite(f.length) and is_finite(f.stow)
+			check(ok,"finite profile p=%d s=%d w=%s"%[part,slot,id])
+
+	# Bio action priority: tucked during active slash, no fighting swing.
+	for pair in [[0,1,"gun"],[1,22,"scythe"],[4,17,"markbow"]]:
+		var f_slash:Dictionary=Fusion.profile(pair[0],pair[1],pair[2],Weapons.family_of(pair[2]),0.14,14)
+		check(f_slash.stow>0.9 and f_slash.swing<0.05,"bio tuck priority p=%d w=%s stow=%.3f swing=%.3f"%[pair[1],pair[2],f_slash.stow,f_slash.swing])
+		var f_idle:Dictionary=Fusion.profile(pair[0],pair[1],pair[2],Weapons.family_of(pair[2]),-1.0,14)
+		check(f_idle.stow==0.0 and f_idle.swing>0.5,"bio idle weapon active p=%d w=%s"%[pair[1],pair[2]])
+
+	# Vine swallow: cleaver hidden during launch/growth, visible at rest, never double-exposed.
+	for pair in [[0,14,"cleaver"],[1,3,"cleaver"]]:
+		var fam:String=Weapons.family_of(pair[2])
+		var f_rest0:Dictionary=Fusion.profile(pair[0],pair[1],pair[2],fam,-1.0,-100)
+		var f_rest1:Dictionary=Fusion.profile(pair[0],pair[1],pair[2],fam,0.85,85)
+		check(f_rest0.cover==0.0 and f_rest0.growth==0.0 and f_rest1.cover==0.0 and f_rest1.growth==0.0,"vine swallow rest %s"%pair[2])
+		var f_peak:Dictionary=Fusion.profile(pair[0],pair[1],pair[2],fam,0.24,24)
+		check(f_peak.cover>=0.99 and f_peak.growth>=0.99 and f_peak.launch>=0.95,"vine swallow peak %s"%pair[2])
+		var double_exposed:=false
+		for k in 91:
+			var age:float=float(k)*0.01
+			var fk:Dictionary=Fusion.profile(pair[0],pair[1],pair[2],fam,age,k)
+			if age>=0.11 and age<=0.46 and fk.cover<0.99:
+				check(false,"vine swallow uncovered at %.2f %s"%[age,pair[2]])
+			if fk.cover<0.92 and fk.growth>0.15:
+				double_exposed=true
+		check(not double_exposed,"vine swallow no double exposure %s"%pair[2])
+
+	# Vine pierce: lance stays visible, no swallow/auger, full launch at peak.
+	for pair in [[0,14,"lance"],[1,3,"lance"]]:
+		var fp:Dictionary=Fusion.profile(pair[0],pair[1],pair[2],"冷兵器",0.22,22)
+		check(fp.pierce and fp.cover==0.0 and fp.growth==0.0 and fp.launch>=0.95,"vine pierce %d"%pair[1])
+
+	# Metal rotor preserved.
+	var fr_peak:Dictionary=Fusion.profile(0,0,"cleaver","冷兵器",0.25,25)
+	var fr_rest:Dictionary=Fusion.profile(0,0,"cleaver","冷兵器",-1.0,-100)
+	check(fr_peak.rotor and fr_peak.split>0.9 and fr_rest.split==0.0,"metal rotor")
+
+func test_live_room():
+	var gpu:=DisplayServer.get_name()!="headless"
+	var room=load("res://engine_room.tscn").instantiate()
+	root.add_child(room)
+	room.set_process(false)
+	room.practice_session=true
+	room.training=1
+	room.shake_on=false
+	room.paused=false
+	room.sound.muted=true
+
+	for name in TAKES:
+		var row:Array=TAKES[name]
+		var lab=Lab.new("",false)
+		if row[4]>=0:lab.equip(lab.add_organ(32))
+		for i in 3:
+			var slot:int=[0,1,4][i]
+			if row[2*i]<0:continue
+			check(lab.equip_to_slot(lab.add_organ(row[2*i]),slot) and lab.set_weapon(slot,row[2*i+1]),"equip %s slot %d"%[name,slot])
+		if name=="generic":check(lab.toggle_arm_visual(0),"generic toggle")
+		room.use_loadout(lab)
+		room.reset()
+		room.body_install.advance(3.)
+		room.mild_gore=false
+		for tick in [-1,0,15,26,35,48,53,62,68,73]:
+			if tick==0:
+				for slot in [0,1,4]:
+					if room.parts[slot]>=0:
+						var ctx=room.d.root_event(slot)
+						room.d.begin(slot,Circuit.NORMAL,ctx)
+						room.d.perform(slot,ctx)
+			while room.d.clock<tick:room.d.tick()
+			room.time=1.+maxi(tick,0)*.01
+			room.queue_redraw()
+			if gpu:await RenderingServer.frame_post_draw
+			else:await process_frame
+			for slot in [0,1,4]:
+				if room.parts[slot]<0:continue
+				check(room.arm_frames.has(slot),"frame present %s s=%d t=%d"%[name,slot,tick])
+				if room.arm_frames.has(slot):
+					var f:Dictionary=room.arm_frames[slot]
+					var has_pts:bool=f.get("anchor",Vector2.INF).is_finite() and f.get("mount",Vector2.INF).is_finite() and f.get("port",Vector2.INF).is_finite()
+					check(has_pts,"finite draw pts %s s=%d t=%d"%[name,slot,tick])
+					if name in ["bore","torch","press","carapace","volt","porcelain","optic","briar"]:
+						check(f.coupled and f.binding.visual==name and f.port.x>f.anchor.x,"coupled outlet "+name)
+					if name=="volt":
+						check(f.get("ports",PackedVector2Array()).size()==2 and f.ports[0].distance_to(f.ports[1])>5.,"volt dual rails")
+					if name=="optic":
+						check(f.port.distance_to(f.anchor)>40.,"optic calibrated muzzle")
+					if name in ["combined","b3_mix"]:check(f.coupled==(slot!=4),"spine fallback "+name)
+					if name=="generic":
+						if slot==0:check(not f.has("action") and f.growth==0.,"no exclusive")
+						if slot==1:check(f.ports.size()==3 and f.binding.socket=="grip","grip barrels")
+						if slot==4:check(f.binding.socket=="levitate","back orbit")
+					if name in ["red","nerve","pierce","swallow","auger"]:
+						check(f.has("action") and f.action.strain==room.parts[slot],"vine skin matches slot")
+						if tick==26:check(f.port.x>f.target.x+200.,"exit beyond target "+name)
+					if name=="claw":
+						check(room.hero_feet.distance_to(room.HERO)<.01,"no dash during sickle swing")
+						if tick==53:check(f.action.tucked==1. and f.edge.x<650.,"release at wrist")
+						if tick==62:check(f.wave_tip.x>f.edge.x and f.wave_tip.x<f.target.x,"wave is airborne")
+						if tick==73:
+							check(f.wave_tip.distance_to(f.target)<1.,"wave reaches torso")
+							check(room.arm_actions.recoil(room)>.95,"local target recoil")
+							room.arm_actions.feedback(room)
+							check(room.events.has("sickle_cut"),"contact feedback")
+					if name=="metal" and slot==0 and tick==26:
+						check(f.port.x>f.target.x and f.action.split>.99,"extended twin rotor")
+
+	# Verify real guard counter for F12 briar and real ward absorption for F10 porcelain.
+	for special in [["briar",3,"thorn"],["porcelain",21,"aegis"]]:
+		var lab_s=Lab.new("",false)
+		lab_s.equip_to_slot(lab_s.add_organ(special[1]),1)
+		lab_s.set_weapon(1,special[2])
+		room.use_loadout(lab_s)
+		room.reset()
+		room.body_install.advance(3.)
+		var ctx_s=room.d.root_event(1)
+		room.d.begin(1,Circuit.NORMAL,ctx_s)
+		room.d.perform(1,ctx_s)
+		while room.d.clock<10:room.d.tick()
+		var prev_dummy:bool=room.d.dummy
+		room.d.dummy=false
+		room.d.take_player_damage(12.0)
+		room.d.dummy=prev_dummy
+		while room.d.clock<16:room.d.tick()
+		room.time=1.16
+		room.queue_redraw()
+		if gpu:await RenderingServer.frame_post_draw
+		else:await process_frame
+		var fs:Dictionary=room.arm_frames.get(1,{})
+		check(fs.get("coupled",false) and fs.get("port",Vector2.INF).is_finite(),"real event "+special[0])
+		if special[0]=="briar":check(bool(fs.get("counter",false)),"briar real guard counter")
+
+	# Verify rear-target alignment in multi-enemy training=3 for F09 volt and F11 optic.
+	room.training=3
+	for rear_case in [[0,12,"rail"],[1,19,"repeater"]]:
+		var lab_r=Lab.new("",false)
+		lab_r.equip_to_slot(lab_r.add_organ(rear_case[1]),rear_case[0])
+		lab_r.set_weapon(rear_case[0],rear_case[2])
+		room.use_loadout(lab_r)
+		room.reset()
+		room.body_install.advance(3.)
+		room.time=1.10
+		room.queue_redraw()
+		if gpu:await RenderingServer.frame_post_draw
+		else:await process_frame
+		var fr:Dictionary=room.arm_frames.get(rear_case[0],{})
+		check(fr.get("coupled",false) and fr.target.distance_to(room.point(room.d.rear()))<1.,"rear target "+rear_case[2])
+	room.training=1
+
+	# Verify mild_gore path renders cleanly on vine, bio, Batch 2 & Batch 3.
+	for name in ["bio","vine","torch","carapace","volt","briar"]:
+		var row:Array=TAKES[name]
+		var lab=Lab.new("",false)
+		if row[4]>=0:lab.equip(lab.add_organ(32))
+		for i in 3:
+			var slot:int=[0,1,4][i]
+			if row[2*i]<0:continue
+			lab.equip_to_slot(lab.add_organ(row[2*i]),slot)
+			lab.set_weapon(slot,row[2*i+1])
+		room.use_loadout(lab)
+		room.reset()
+		room.body_install.advance(3.)
+		room.mild_gore=true
+		for slot in [0,1,4]:
+			if room.parts[slot]>=0:
+				var ctx=room.d.root_event(slot)
+				room.d.begin(slot,Circuit.NORMAL,ctx)
+				room.d.perform(slot,ctx)
+		while room.d.clock<19:room.d.tick()
+		room.time=1.19
+		room.queue_redraw()
+		if gpu:await RenderingServer.frame_post_draw
+		else:await process_frame
+		for slot in [0,1,4]:
+			if room.parts[slot]>=0:
+				check(room.arm_frames.has(slot) and room.arm_frames[slot].get("port",Vector2.INF).is_finite(),"mild_gore %s s=%d"%[name,slot])
+
+	# Verify modern room stage & targets in training=1, 3, and 0 modes.
+	check(room._room_enemy!=null and room._room_stage!=null,"room enemy & stage initialized")
+	if gpu:check(room._room_bg!=null,"room 2.5D depth bg mounted on GPU")
+	for mode_t in [1,3,0]:
+		room.training=mode_t
+		room.reset()
+		room.body_install.advance(3.)
+		room.queue_redraw()
+		if gpu:await RenderingServer.frame_post_draw
+		else:await process_frame
+		check(room.d.targets.size()>=(3 if mode_t==3 else 1),"room targets mode %d"%mode_t)
+
+	root.get_node("AudioHub").stop_bgm(0.)
+	room.sound.stop_all()
+	room.queue_free()
+	await create_timer(.12).timeout
+
+func run():
+	test_modes()
+	test_profiles()
+	await test_live_room()
+	print("ARM_FUSION_TESTS gpu=",DisplayServer.get_name()!="headless"," checks=",checks," failures=",failures)
+	quit(1 if failures else 0)

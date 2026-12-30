@@ -1,5 +1,6 @@
 extends RefCounted
 const Ascension:=preload("res://ascension_vfx.gd")
+const Mastery:=preload("res://weapon_mastery.gd")
 # 每型号依次为 +3 A/B 和 +5 A/B。选项包含名称、触发事件、目标模式和每段效果。
 const TIERS:=[3,5]
 const OPTIONS:={
@@ -219,6 +220,78 @@ const OPTIONS:={
 		["四连雷矢","cast","self",{"extra_shots":2}],
 		["追电穿心","last","target",{"dmg":6,"stasis":2,"w_cdr":60}],
 	],
+	"evo_magma_axe":[
+		["熔渣飞溅","hit","row",{"burn":2}],
+		["过热链锯","hit","target",{"force":12}],
+		["炉芯轰燃","burn","row",{"dmg":9,"burn":2,"w_cdr":100}],
+		["双旋断头","cast","self",{"extra_shots":1}],
+	],
+	"evo_flesh_maw":[
+		["巨颚扯肉","hit","target",{"bleed":2}],
+		["吞噬回血","hit","self",{"heal":4,"ward":4}],
+		["血噬连咬","bleed","twin",{"dmg":6,"bleed":1}],
+		["狂食沸血","kill","self",{"heal":6,"charge":12,"w_cdr":160}],
+	],
+	"evo_jellyfish":[
+		["箱伞刺丝","hit","row",{"stasis":1}],
+		["电浆回充","cast","self",{"charge":9,"slot_cdr":60}],
+		["水母雷网","hit","bounce",{"dmg":6,"stasis":2}],
+		["三联电浆","cast","self",{"extra_shots":1}],
+	],
+	"evo_ocular_rifle":[
+		["复眼锁弱","hit","target",{"fragile":1}],
+		["脓囊增殖","last","row",{"blight":1}],
+		["五弹毒潮","cast","self",{"extra_shots":2}],
+		["瞳群集火","marked","twin",{"dmg":6,"blight":1,"w_cdr":80}],
+	],
+	"evo_singularity":[
+		["视界撕裂","hit","rear",{"fragile":1}],
+		["引力拖曳","hit","row",{"delay":35}],
+		["黑洞余震","hit","all",{"dmg":6,"delay":25}],
+		["坍缩吞噬","kill","all",{"dmg":10,"w_cdr":160}],
+	],
+	"evo_ocular_reliquary":[
+		["圣瞳净蚀","clean","all",{"dmg":6,"blight":1}],
+		["神经菌丝","hit","target",{"fragile":1,"blight":2}],
+		["多瞳孢爆","blight","all",{"dmg":5,"blight":1}],
+		["圣膏回流","cast","self",{"ward":6,"heal":3,"slot_cdr":60}],
+	],
+	"evo_phase_rift":[
+		["裂片追刺","hit","rear",{"dmg":6,"pierce":1}],
+		["相位冷弧","hit","target",{"stasis":2}],
+		["三段相位","cast","self",{"extra_shots":1,"pierce":1}],
+		["越盾裂空","shield","twin",{"dmg":7,"pierce":1,"w_cdr":100}],
+	],
+	"evo_sacred_wheel":[
+		["圣瓷飞片","hit","others",{"dmg":5}],
+		["轮刃蓄护","cast","self",{"ward":5,"cleanse":1}],
+		["审判剑环","last","orbit",{"dmg":4}],
+		["五刃圣轮","cast","self",{"extra_shots":2}],
+	],
+	"evo_superconduct_wall":[
+		["冷磁扩膜","cast","self",{"ward":5,"charge":8}],
+		["超导双壁","cast","self",{"guard_charges":1,"cleanse":1}],
+		["冰弧折返","guard","bounce",{"dmg":7,"frost":2}],
+		["碎壁冻波","guard","all",{"dmg":6,"frost":2,"delay":25}],
+	],
+	"evo_carapace_shield":[
+		["酸液喷溅","guard","row",{"blight":2}],
+		["甲壳双颚","cast","self",{"guard_charges":1,"ward":4}],
+		["吞噬反哺","guard","self",{"heal":5,"charge":10,"slot_cdr":70}],
+		["巨口毒雨","guard","all",{"dmg":6,"blight":1,"bleed":1}],
+	],
+	"evo_rail_crossbow":[
+		["磁轨破甲","hit","target",{"force":14,"pierce":1}],
+		["过载充磁","cast","self",{"charge":10,"slot_cdr":70}],
+		["穿盾重矢","shell","target",{"dmg":10,"force":18,"pierce":1,"w_cdr":120}],
+		["雷轨贯阵","hit","others",{"dmg":7,"stasis":2,"pierce":1}],
+	],
+	"evo_bonewing_bow":[
+		["骨翼毒羽","hit","row",{"blight":1}],
+		["血筋凝膜","cast","self",{"ward":5,"heal":2}],
+		["四矢骨雨","cast","self",{"extra_shots":2}],
+		["嗜血群翼","bleed","others",{"dmg":6,"bleed":1,"blight":1}],
+	],
 }
 const EVENTS:={
 	"cast":"出手时","hit":"首击命中","last":"末段命中","guard":"格挡反击时",
@@ -243,8 +316,9 @@ const UNITS:={
 }
 
 static func scale_from(quality:String,level:int)->float:
-	var q:=float(preload("res://weapon_mastery.gd").BONUS.get(quality,0.0))
-	return 1.0+0.08*float(clampi(level,0,5))+0.12*float(q)
+	var q:=float(Mastery.BONUS.get(quality,0.0))
+	var n:=clampi(level,0,int(Mastery.LIMIT.get(quality,5)))
+	return 1.0+0.12*q+0.08*float(mini(n,5))+0.04*float(clampi(n-5,0,5))+0.025*float(maxi(n-10,0))
 
 static func scale_for(sim,slot:int)->float:
 	var fx:Dictionary=sim.effects.get(slot,{})
