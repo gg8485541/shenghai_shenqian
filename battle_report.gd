@@ -46,6 +46,16 @@ func snapshot(f,place:String,retreat:bool=false)->Dictionary:
 		"rows":rows,"damage":direct,"heal":sum_heal,"ward":sum_ward,"breaks":breaks,"lost":lost,
 		"self":f.self_dmg_total,"recent":recent.duplicate(true),"fatal":{} if retreat or f.hp>0 else fatal.duplicate(),
 		"pressure":f.pressure,"ready":f.pressure>=33 and f.vent_remaining()==0,"locked":f.room=="H" and f.boss_native_locked}
+	if f.room=="H":
+		var b_parts:Array=[f.limb_name(4),f.limb_name(5)]
+		var b_broken:Array=[]
+		if 4 in f.torn:b_broken.append(b_parts[0])
+		if 5 in f.torn:b_broken.append(b_parts[1])
+		result["boss_name"]=place
+		result["boss_variant"]=str(f.boss_variant)
+		result["boss_parts"]=b_parts
+		result["boss_broken_parts"]=b_broken
+		result["boss_locked_part"]=f.limb_name(f.side)
 	result["tip"]=advice(result)
 	return result
 
@@ -74,6 +84,7 @@ static func valid(r)->bool:
 	if not _numbers(r,["ticks","damage","heal","ward","breaks","self","lost"]):return false
 	for row in r.rows:
 		if not row is Dictionary or not row.get("name") is String or not _numbers(row,["damage","heal","ward","breaks"]):return false
+	if r.has("boss_parts") and not (r.boss_parts is Array):return false
 	if not r.get("fatal") is Dictionary or not r.get("recent") is Array or r.recent.size()>4:return false
 	for item in r.recent:
 		if not _valid_hit(item):return false
@@ -100,6 +111,11 @@ static func draw(c,r:Dictionary):
 	var tone:Color=c.A if r.won else (c.H if r.retreat else c.R)
 	c.txt("深 潜 战 报",145,140,37,c.H,0,true)
 	c.fitted("%s   /   %s   ·   %.2f 秒"%[r.place,"获胜" if r.won else ("主动撤离" if r.retreat else "战败"),r.ticks*0.01],405,137,23,tone,800)
+	var bp:Array=r.get("boss_parts",[]) if r.get("boss_parts") is Array else []
+	if bp.size()>=2:
+		var brk:Array=r.get("boss_broken_parts",[]) if r.get("boss_broken_parts") is Array else []
+		var b_suffix:String=(" · 已破拆："+"、".join(brk)) if not brk.is_empty() else (" · 锁定："+str(r.get("boss_locked_part","")))
+		c.fitted("首领部位：%s / %s%s"%[str(bp[0]),str(bp[1]),b_suffix],405,161,15,c.G,840)
 	c.btn("close_review",1280,97,175,52,"关闭   Esc",c.P)
 	c.ln(Vector2(145,168),Vector2(1455,168),c.BR,2)
 	var stats=[["造成伤害",str(int(r.damage)),c.H],["有效治疗",str(int(r.heal)),c.A],["新增护膜","%.1f"%r.ward,c.A],["器官破拆","%d 次"%r.breaks,c.H],["受击失血",str(int(r.lost)),c.R],["主动自损",str(int(r["self"])),c.P]]

@@ -17,6 +17,9 @@ const COSTS := [2, 3, 5, 8, 12, 16, 22, 32, 44, 60]
 # 素体初始六槽：仅主臂自带素体短钳，其余五槽为空。
 const STARTER := [-1, -1, -1, -1, -1, -1]
 const RARITY := ["white", "blue", "purple"]
+const BOSS_VARIANTS := ["abyssal_whale", "iron_lung", "janus_split", "thousand_eye", "rogue_sculptor", "black_lotus"]
+const BOSS_ZONES := ["reef", "bell", "furnace", "spire", "chamber", "endless"]
+const MAIN_BOSS_ZONES := ["reef", "bell", "furnace", "spire", "chamber"]
 const RARITY_NAME := {"white": "素白", "green": "翠锈绿", "blue": "精工蓝", "purple": "畸变紫", "gold": "熔金圣骸", "crimson": "绯红禁忌"}
 const WEAPON_QUALITY_COLOR := {"white": "c8c4bc", "green": "6fd68a", "blue": "5cc8ff", "purple": "c47aff", "gold": "ffbe42", "crimson": "ff3b5c"}
 const TRAITS := {
@@ -209,6 +212,8 @@ static func fresh() -> Dictionary:
 		"spire_unlocked": false, "spire_wins": 0, "spire_deep_clear": false,
 		"chamber_unlocked": false, "chamber_wins": 0, "chamber_deep_clear": false,
 		"endless_unlocked": false, "endless_wins": 0, "endless_best": 0,
+		"last_boss_variant": "", "boss_pool_history": {}, "endless_boss_bag": [],
+		"boss_blind_mode": {"main": false, "endless": false},
 		"hunt_contract": {}, "contract_serial": 0,
 		"dive_zone": "reef",
 		"dive_pressure": 1,
@@ -250,19 +255,24 @@ static func fresh() -> Dictionary:
 		"last_offline_report": "",
 	}
 
-func record_ending(ending_id: String) -> bool:
+func record_ending(ending_id: String, commit: bool = true) -> bool:
 	if not ENDINGS.has(ending_id):
 		return false
+	var tx := _begin_tx() if commit else {}
 	var list: Array = data.get("endings_unlocked", [])
 	if typeof(list) != TYPE_ARRAY:
 		list = []
+	else:
+		list = list.duplicate()
 	if ending_id not in list:
 		list.append(ending_id)
 	data["endings_unlocked"] = list
 	data["last_ending"] = ending_id
 	var edef: Dictionary = ENDINGS[ending_id]
-	message = "终局已收录：%s · %s" % [str(edef.title).replace(" ", ""), str(edef.short)]
-	save()
+	var msg := "终局已收录：%s · %s" % [str(edef.title).replace(" ", ""), str(edef.short)]
+	if commit:
+		return _finish_tx(tx, msg)
+	message = msg
 	return true
 
 func unlocked_endings() -> Array:
@@ -274,11 +284,11 @@ const ABERRATION_NAMES := ["0阶常态", "1阶微异", "2阶侵蚀", "3阶终极
 func aberration_tier() -> int:
 	return clampi(int(data.get("aberration_tier", 0)), 0, 3)
 
-func set_aberration_tier(tier: int):
+func set_aberration_tier(tier: int) -> bool:
 	var t := clampi(tier, 0, 3)
+	var tx := _begin_tx()
 	data["aberration_tier"] = t
-	message = "禁忌改造深度：" + ABERRATION_NAMES[t]
-	save()
+	return _finish_tx(tx, "禁忌改造深度：" + ABERRATION_NAMES[t])
 
 func recommended_aberration_tier(mutation_count: int = 0, zone: String = "") -> int:
 	var base_t := aberration_tier()
@@ -465,13 +475,13 @@ func _rotate_tide_bounty(serial: int) -> Dictionary:
 	return data["tide_bounty"]
 
 func accept_tide_bounty(enable: bool = true) -> bool:
+	var tx := _begin_tx()
 	var tb := ensure_tide_bounty()
 	if tb.is_empty():
 		return false
 	tb["accepted"] = enable
 	data["tide_bounty"] = tb
-	save()
-	return true
+	return _finish_tx(tx)
 
 func settle_tide_bounty_on_clear(cleared_zone: String) -> Dictionary:
 	var tb := ensure_tide_bounty()
@@ -505,11 +515,10 @@ func set_dive_pressure(p: int) -> bool:
 	if p < 1 or p > mx:
 		message = "尚未解锁该章此档压强（需先通关前一档压强）"
 		return false
+	var tx := _begin_tx()
 	data["dive_pressure"] = p
 	var names := ["", "常压 Ⅰ", "加压 Ⅱ", "超压 Ⅲ", "禁忌深度 Ⅳ"]
-	message = "已切换压强：" + names[clampi(p, 1, 4)]
-	save()
-	return true
+	return _finish_tx(tx, "已切换压强：" + names[clampi(p, 1, 4)])
 
 func recraft_research(part_id: int) -> int:
 	if part_id not in data.get("claimed_research", []):
@@ -525,6 +534,7 @@ func recraft_research(part_id: int) -> int:
 	if total_avail < 2:
 		message = "该章普通触媒不足（需要共 2 份）"
 		return -1
+	var tx := _begin_tx()
 	var rem := 2
 	for cid in allowed:
 		var take := mini(rem, catalyst_count(str(cid)))
@@ -534,8 +544,8 @@ func recraft_research(part_id: int) -> int:
 		if rem <= 0:
 			break
 	var uid := add_organ(part_id, "white", "", "research")
-	message = "研究复造完成：" + Registry.name_of(part_id)
-	save()
+	if not _finish_tx(tx, "研究复造完成：" + Registry.name_of(part_id)):
+		return -1
 	return uid
 
 func chapter_cleared(chapter: String) -> bool:
@@ -570,6 +580,7 @@ func craft_blueprint(part_id: int) -> int:
 	if not bool(check.ok):
 		message = str(check.reason)
 		return -1
+	var tx := _begin_tx()
 	var bp: Dictionary = Registry.BLUEPRINTS[part_id]
 	for cid in bp.catalysts:
 		data.catalysts[str(cid)] = catalyst_count(str(cid)) - int(bp.catalysts[cid])
@@ -579,14 +590,14 @@ func craft_blueprint(part_id: int) -> int:
 		data.unlocked_blueprints.append(part_id)
 	var uid := add_organ(part_id, "white", "", "blueprint")
 	register_organ_gene(part_id)
-	message = "蓝图合成完成：" + Registry.name_of(part_id)
-	save()
+	if not _finish_tx(tx, "蓝图合成完成：" + Registry.name_of(part_id)):
+		return -1
 	return uid
 
-func check_research_rewards() -> Array:
+func check_research_rewards(commit: bool = true) -> Array:
 	if not data.has("claimed_research") or not (data.claimed_research is Array):
 		data["claimed_research"] = []
-	var newly_claimed := []
+	var eligible := []
 	for r in RESEARCH_RULES:
 		var pid := int(r.id)
 		if not Registry.is_enabled(pid) or pid in data.claimed_research:
@@ -601,13 +612,17 @@ func check_research_rewards() -> Array:
 		if pid == 28 and not has_completed_culture():
 			all_ok = false
 		if all_ok:
-			data.claimed_research.append(pid)
-			add_organ(pid, "white", "", "research")
-			register_organ_gene(pid)
-			newly_claimed.append(pid)
-	if not newly_claimed.is_empty():
-		save()
-	return newly_claimed
+			eligible.append(pid)
+	if eligible.is_empty():
+		return []
+	var tx := _begin_tx() if commit else {}
+	for pid in eligible:
+		data.claimed_research.append(pid)
+		add_organ(pid, "white", "", "research")
+		register_organ_gene(pid)
+	if commit and not _finish_tx(tx):
+		return []
+	return eligible
 
 func set_organ_lock(uid: int, locked: bool) -> bool:
 	var o := organ(uid)
@@ -681,6 +696,7 @@ func start_trait_reroll(uid: int, catalyst_id: String, seed_override := -1) -> D
 	if int(data.nutrition) < 4:
 		message = "营养液不足：洗练需要 4"
 		return {}
+	var tx := _begin_tx()
 	data.catalysts[catalyst_id] = catalyst_count(catalyst_id) - 1
 	data.nutrition = int(data.nutrition) - 4
 	var keys := TRAITS.keys()
@@ -692,21 +708,20 @@ func start_trait_reroll(uid: int, catalyst_id: String, seed_override := -1) -> D
 	var sv := seed_override if seed_override >= 0 else (int(data.expedition_serial) * 31 + uid * 17 + int(data.nutrition) * 7)
 	var new_t: String = pool[absi(sv) % pool.size()]
 	data["pending_reroll"] = {"uid": uid, "old_trait": old_t, "new_trait": new_t, "affected_gallery": gallery_using_uid(uid)}
-	message = "洗练候选：%s → %s（请选择保留或替换）" % [old_t, new_t]
-	save()
+	if not _finish_tx(tx, "洗练候选：%s → %s（请选择保留或替换）" % [old_t, new_t]):
+		return {}
 	return data["pending_reroll"]
 
 func resolve_trait_reroll(accept_new: bool) -> bool:
 	var pr = data.get("pending_reroll", {})
 	if not (pr is Dictionary) or pr.is_empty():
 		return false
+	var tx := _begin_tx()
 	var o := organ(int(pr.uid))
 	if not o.is_empty() and accept_new:
 		o["innate_trait"] = str(pr.new_trait)
 	data["pending_reroll"] = {}
-	message = "已应用新词缀" if accept_new else "已保留原词缀"
-	save()
-	return true
+	return _finish_tx(tx, "已应用新词缀" if accept_new else "已保留原词缀")
 
 # ② 活性改造台：转系接口（熔炉首胜开，3 同种触媒 + 6 营养，替换上次改造）
 func convert_faction(uid: int, catalyst_id: String) -> bool:
@@ -738,12 +753,11 @@ func convert_faction(uid: int, catalyst_id: String) -> bool:
 	if Registry.has_tag(pid, "heal") and not Registry.has_tag(pid, "attack") and new_fv == "brass_order":
 		message = "纯治疗器官不兼容命中灼烧转系"
 		return false
+	var tx := _begin_tx()
 	data.catalysts[catalyst_id] = catalyst_count(catalyst_id) - 3
 	data.nutrition = int(data.nutrition) - 6
 	o["faction_variant"] = new_fv
-	message = "转系改造完成：%s · %s" % [Registry.name_of(pid), str(FACTION_VARIANTS[new_fv][0])]
-	save()
-	return true
+	return _finish_tx(tx, "转系改造完成：%s · %s" % [Registry.name_of(pid), str(FACTION_VARIANTS[new_fv][0])])
 
 # ③ 基因提纯升阶（骨钟首胜开，3 件同槽同品质冗余非锁定件 + 2 同种普通触媒，白→蓝、蓝→紫）
 func purify_organs(uids: Array, catalyst_id: String) -> int:
@@ -787,7 +801,7 @@ func purify_organs(uids: Array, catalyst_id: String) -> int:
 			break
 	if inherited_trait == "":
 		inherited_trait = roll_trait(int(base_o.uid) + int(data.next_uid))
-	var previous := data.duplicate(true) if persistent else {}
+	var tx := _begin_tx()
 	data.catalysts[catalyst_id] = catalyst_count(catalyst_id) - 2
 	for ui in seen_u.keys():
 		for k in range(data.organs.size() - 1, -1, -1):
@@ -795,9 +809,7 @@ func purify_organs(uids: Array, catalyst_id: String) -> int:
 				data.organs.remove_at(k)
 				break
 	var new_uid := add_organ(int(base_o.part), next_rar, inherited_trait, "purify", str(base_o.get("faction_variant", "wild")))
-	message = "基因提纯成功：%s 升至 %s" % [Registry.name_of(int(base_o.part)), str(RARITY_NAME[next_rar])]
-	if not save():
-		data = previous
+	if not _finish_tx(tx, "基因提纯成功：%s 升至 %s" % [Registry.name_of(int(base_o.part)), str(RARITY_NAME[next_rar])]):
 		return -1
 	return new_uid
 
@@ -843,7 +855,7 @@ func chaos_stitch(uids: Array, seed_override := -1) -> int:
 	if pool.is_empty():
 		message = "副原体无可用混沌机制池，未消耗材料"
 		return -1
-	var previous := data.duplicate(true) if persistent else {}
+	var tx := _begin_tx()
 	data.catalysts["aberrant_fluid"] = catalyst_count("aberrant_fluid") - 1
 	var base_o: Dictionary = objs[0]
 	var sv := seed_override if seed_override >= 0 else (int(data.next_uid) * 97 + int(base_o.part) * 13)
@@ -860,9 +872,7 @@ func chaos_stitch(uids: Array, seed_override := -1) -> int:
 	var no := organ(new_uid)
 	no["chaos_mechanisms"] = chosen_mechs
 	no["sub_action"] = ",".join(chosen_mechs)
-	message = "混沌缝合完成：%s（获得 %d 条混沌机制）" % [Registry.name_of(int(base_o.part)), chosen_mechs.size()]
-	if not save():
-		data = previous
+	if not _finish_tx(tx, "混沌缝合完成：%s（获得 %d 条混沌机制）" % [Registry.name_of(int(base_o.part)), chosen_mechs.size()]):
 		return -1
 	return new_uid
 
@@ -901,9 +911,17 @@ func break_pref() -> String:
 func set_break_pref(pref: String) -> bool:
 	if pref not in BREAK_PREFS:
 		return false
+	var tx := _begin_tx()
 	data["break_pref"] = pref
-	save()
-	return true
+	return _finish_tx(tx)
+
+static func _is_valid_boss_history_entry(val: String, zone_hint: String = "") -> bool:
+	if val in BOSS_VARIANTS:
+		return true
+	if val.begins_with("native:"):
+		var nz := val.substr(7)
+		return nz in MAIN_BOSS_ZONES and (zone_hint == "" or zone_hint == nz)
+	return false
 
 # 菜单和游戏共用同一套校验。v1 允许旧版没有预设的培养档。
 static func _valid_snapshot(parsed) -> bool:
@@ -917,13 +935,13 @@ static func _valid_snapshot(parsed) -> bool:
 			if not preset is Dictionary or not preset.get("slots") is Dictionary:return false
 	for o in parsed.organs:
 		if not o is Dictionary or not o.has("uid") or not o.has("part"):return false
-	for key in ["sockets", "spent", "settled", "cultures", "gallery"]:
+	for key in ["sockets", "spent", "settled", "cultures", "gallery", "endless_boss_bag"]:
 		if parsed.has(key) and not parsed[key] is Array:return false
 	for key in ["sockets", "spent"]:
 		if parsed.has(key) and parsed[key].size() != 6:return false
 	for project in parsed.get("cultures", []):
 		if not project is Dictionary:return false
-	for key in ["reef", "samples", "genes", "pending_reroll"]:
+	for key in ["reef", "samples", "genes", "pending_reroll", "boss_pool_history", "boss_blind_mode"]:
 		if parsed.has(key) and not parsed[key] is Dictionary:return false
 	return true
 
@@ -992,6 +1010,35 @@ func load_save():
 		base[key] = int(base[key])
 	base["active_work_id"] = str(base.get("active_work_id", ""))
 	base["active_work_dirty"] = bool(base.get("active_work_dirty", false))
+	var lbv := str(base.get("last_boss_variant", ""))
+	base["last_boss_variant"] = lbv if _is_valid_boss_history_entry(lbv) else ""
+	var clean_bag: Array = []
+	var raw_bag = base.get("endless_boss_bag", [])
+	if raw_bag is Array:
+		for item in raw_bag:
+			var bid := str(item)
+			if bid in BOSS_VARIANTS and bid not in clean_bag:
+				clean_bag.append(bid)
+	base["endless_boss_bag"] = clean_bag
+	var clean_hist := {}
+	var raw_hist = base.get("boss_pool_history", {})
+	if raw_hist is Dictionary:
+		for zk in raw_hist:
+			var z := str(zk)
+			if z not in BOSS_ZONES:
+				continue
+			var hv := str(raw_hist[zk])
+			if z == "endless":
+				if hv in BOSS_VARIANTS:
+					clean_hist[z] = hv
+			elif _is_valid_boss_history_entry(hv, z):
+				clean_hist[z] = hv
+	base["boss_pool_history"] = clean_hist
+	var raw_bm = base.get("boss_blind_mode", {})
+	base["boss_blind_mode"] = {
+		"main": bool(raw_bm.get("main", false)) if raw_bm is Dictionary else false,
+		"endless": bool(raw_bm.get("endless", false)) if raw_bm is Dictionary else false,
+	}
 	if bool(base.deep_clear) and not bool(base.bell_unlocked):
 		base.bell_unlocked = true
 	if int(base.bell_wins) > 0 and not bool(base.furnace_unlocked):
@@ -1159,6 +1206,51 @@ func save() -> bool:
 	save_error = ""
 	return true
 
+func _begin_tx() -> Dictionary:
+	return data.duplicate(true) if persistent else {}
+
+func _restore_tx(snapshot: Dictionary):
+	if not persistent:
+		return
+	data.clear()
+	data.merge(snapshot)
+
+func _finish_tx(snapshot: Dictionary, success_msg: String = "") -> bool:
+	if not save():
+		_restore_tx(snapshot)
+		return false
+	if success_msg != "":
+		message = success_msg
+	return true
+
+func set_auto_policy(key: String, value) -> bool:
+	if key not in ["reserve_nutrient", "keep_burn_for_boiler", "boost_slot"]:
+		return false
+	var tx := _begin_tx()
+	if not (data.get("auto_policy") is Dictionary):
+		data["auto_policy"] = {"reserve_nutrient": false, "keep_burn_for_boiler": false, "boost_slot": -1}
+	data.auto_policy[key] = value
+	return _finish_tx(tx)
+
+static func _boss_blind_bucket(zone: String) -> String:
+	return "endless" if zone == "endless" else "main"
+
+func boss_blind_enabled(zone: String) -> bool:
+	var m = data.get("boss_blind_mode", {})
+	if not (m is Dictionary):
+		return false
+	return bool(m.get(_boss_blind_bucket(zone), false))
+
+func set_boss_blind_mode(zone: String, blind: bool) -> bool:
+	var bucket := _boss_blind_bucket(zone)
+	var tx := _begin_tx()
+	var m: Dictionary = (data.get("boss_blind_mode", {}) as Dictionary).duplicate() if (data.get("boss_blind_mode") is Dictionary) else {"main": false, "endless": false}
+	m[bucket] = blind
+	data["boss_blind_mode"] = m
+	var scope := "无尽深渊" if bucket == "endless" else "常规高压"
+	var msg := "%s首领情报：暗牌悬赏（未知首领 · 胜得诱变酶 +1）" % scope if blind else "%s首领情报：明牌探索（开局可见首领与部位）" % scope
+	return _finish_tx(tx, msg)
+
 func _preset_slot_settings(preset_idx: int) -> Dictionary:
 	var pr = data.presets[preset_idx]
 	if not pr.has("slot_settings") or not (pr.slot_settings is Dictionary):
@@ -1298,6 +1390,7 @@ func collect_work(index, source=-1, commit=true) -> bool:
 		return false
 	if source < 0:
 		source = int(data.active_preset)
+	var tx := _begin_tx() if commit else {}
 	while data.gallery.size() < 6:
 		data.gallery.append(null)
 	var existing = data.gallery[index]
@@ -1376,7 +1469,7 @@ func collect_work(index, source=-1, commit=true) -> bool:
 	data["active_work_dirty"] = false
 	if not commit:
 		return true
-	return save()
+	return _finish_tx(tx)
 
 func organ_display_name(o: Dictionary) -> String:
 	if o.is_empty():
@@ -1485,20 +1578,20 @@ func rename_work(index: int, new_name: String) -> bool:
 		return false
 	if clean.length() > 14:
 		clean = clean.left(14)
+	var tx := _begin_tx()
 	body["name"] = clean
 	body["updated_at"] = _today_str()
-	message = "已重命名为「%s」" % clean
-	return save()
+	return _finish_tx(tx, "已重命名为「%s」" % clean)
 
 func toggle_work_lock(index: int) -> bool:
 	var body := _gallery_work(index)
 	if body.is_empty():
 		message = "空席位无法锁定"
 		return false
+	var tx := _begin_tx()
 	var next_lock := not bool(body.get("locked", false))
 	body["locked"] = next_lock
-	message = ("已锁定第 %d 席「%s」" if next_lock else "已解锁第 %d 席「%s」") % [index + 1, work_name(index)]
-	return save()
+	return _finish_tx(tx, ("已锁定第 %d 席「%s」" if next_lock else "已解锁第 %d 席「%s」") % [index + 1, work_name(index)])
 
 func move_work(index: int, delta: int) -> int:
 	if delta == 0 or index < 0 or index >= 6:
@@ -1552,12 +1645,12 @@ func repair_work_slot(index: int, slot: int, replacement_uid: int) -> bool:
 	var ss: Dictionary = body.get("slot_settings", {})
 	var old_settings: Dictionary = body.get("settings", {})
 	if replacement_uid < 0:
+		var tx0 := _begin_tx()
 		gslots[sk] = ""
 		ss.erase(sk)
 		body["revision"] = int(body.get("revision", 1)) + 1
 		body["updated_at"] = _today_str()
-		message = "已将%s留空，可继续载入或更换其他件" % SLOTS[slot]
-		return save()
+		return _finish_tx(tx0, "已将%s留空，可继续载入或更换其他件" % SLOTS[slot])
 	var o := organ(replacement_uid)
 	if o.is_empty():
 		message = "所选替代器官不存在"
@@ -1575,6 +1668,7 @@ func repair_work_slot(index: int, slot: int, replacement_uid: int) -> bool:
 		if s != slot and str(gslots.get(str(s), "")) == str(replacement_uid):
 			message = "该实物已装在作品的另一槽位"
 			return false
+	var tx := _begin_tx()
 	gslots[sk] = str(replacement_uid)
 	ss[sk] = {"choices": o.choices.duplicate(true), "active_instinct": str(o.active_instinct)}
 	old_settings[str(replacement_uid)] = [o.choices.duplicate(true), str(o.active_instinct)]
@@ -1582,8 +1676,7 @@ func repair_work_slot(index: int, slot: int, replacement_uid: int) -> bool:
 	body["settings"] = old_settings
 	body["revision"] = int(body.get("revision", 1)) + 1
 	body["updated_at"] = _today_str()
-	message = "已修复%s：换入「%s」" % [SLOTS[slot], organ_display_name(o)]
-	return save()
+	return _finish_tx(tx, "已修复%s：换入「%s」" % [SLOTS[slot], organ_display_name(o)])
 
 func preview_work_repair(index: int) -> Array:
 	var missing := work_missing_slots(index)
@@ -1709,6 +1802,7 @@ func wear_work(index):
 	if not missing.is_empty():
 		message = "该作品缺件（%d 槽待修复），请在展馆中修复后再载入" % missing.size()
 		return false
+	var tx := _begin_tx()
 	var gslots = body.get("slots", {})
 	var preset_idx := int(data.active_preset)
 	data.presets[preset_idx].slots = gslots.duplicate(true)
@@ -1743,8 +1837,7 @@ func wear_work(index):
 	data["active_work_id"] = str(body.get("work_id", ""))
 	data["active_work_revision"] = int(body.get("revision", 1))
 	data["active_work_dirty"] = false
-	save()
-	return true
+	return _finish_tx(tx)
 
 func organ(uid: int) -> Dictionary:
 	for o in data.organs:
@@ -1817,30 +1910,27 @@ func equip_heart(heart_id: String) -> bool:
 	if not heart_unlocked(heart_id):
 		message = "尚未解锁该心脏蓝图"
 		return false
+	var tx := _begin_tx()
 	data["heart"] = heart_id
 	_mark_active_work_dirty()
-	message = "已灌流心脏：" + str(HEARTS[heart_id].name)
-	save()
-	return true
+	return _finish_tx(tx, "已灌流心脏：" + str(HEARTS[heart_id].name))
 
 func equip_gene_seed(seed_id: String, slot_key := "") -> bool:
 	if seed_id == "":
 		if slot_key in ["frame", "dermal", "gland"]:
+			var tx0 := _begin_tx()
 			data.gene_seeds[slot_key] = ""
 			_mark_active_work_dirty()
-			message = "已卸下素体基因种子"
-			save()
-			return true
+			return _finish_tx(tx0, "已卸下素体基因种子")
 		return false
 	if not GENE_SEEDS.has(seed_id) or not seed_unlocked(seed_id):
 		message = "尚未解锁该基因种子蓝图"
 		return false
+	var tx := _begin_tx()
 	var sk := str(GENE_SEEDS[seed_id].slot)
 	data.gene_seeds[sk] = "" if str(data.gene_seeds.get(sk, "")) == seed_id else seed_id
 	_mark_active_work_dirty()
-	message = ("已植入基因种子：" + str(GENE_SEEDS[seed_id].name)) if data.gene_seeds[sk] != "" else ("已卸下：" + str(GENE_SEEDS[seed_id].name))
-	save()
-	return true
+	return _finish_tx(tx, ("已植入基因种子：" + str(GENE_SEEDS[seed_id].name)) if data.gene_seeds[sk] != "" else ("已卸下：" + str(GENE_SEEDS[seed_id].name)))
 
 func slot_uid(preset: int, slot: int) -> int:
 	if preset < 0:
@@ -1977,7 +2067,7 @@ func upgrade_weapon(id: String) -> bool:
 		data.weapon_scrap += info.cost
 		return false
 	message = "%s +%d · %s" % [ArmWeapons.LIST[id][1], info.level + 1, weapon_info(id).description]
-	if info.level + 1 in WeaponEvolution.TIERS:message += " · 可选质变"
+	if info.level + 1 in WeaponEvolution.tiers_for(id):message += " · 可选质变"
 	return true
 
 func promote_weapon(id: String) -> bool:
@@ -2058,13 +2148,13 @@ func set_weapon(slot: int, id: String) -> bool:
 	if part < 0 or not ArmWeapons.valid(id, slot, Registry.slot_of(part)):
 		message = "请先在此位置装入手臂"
 		return false
+	var tx := _begin_tx()
 	var body: Dictionary = data.presets[preset]
 	if not (body.get("weapons") is Dictionary):
 		body.weapons = {}
 	body.weapons[str(slot)] = id
 	_mark_active_work_dirty()
-	message = SLOTS[slot] + ("已卸下武器" if id == "" else "已装上" + str(ArmWeapons.LIST[id][1]))
-	return save()
+	return _finish_tx(tx, SLOTS[slot] + ("已卸下武器" if id == "" else "已装上" + str(ArmWeapons.LIST[id][1])))
 
 func combat_effects() -> Dictionary:
 	var out := {}
@@ -2245,6 +2335,7 @@ func equip(uid: int, preset := -1) -> bool:
 	var slot: int = Registry.slot_of(int(o.part))
 	if slot < 0:
 		return false
+	var tx := _begin_tx()
 	var p_ss := _preset_slot_settings(preset)
 	for s in 6:
 		if slot_uid(preset, s) == uid and s != slot:
@@ -2253,9 +2344,7 @@ func equip(uid: int, preset := -1) -> bool:
 	data.presets[preset].slots[str(slot)] = str(uid)
 	p_ss[str(slot)] = {"choices": o.choices.duplicate(true), "active_instinct": str(o.active_instinct)}
 	_mark_active_work_dirty()
-	message = "已将%s装入%s · %s" % [Registry.name_of(int(o.part)), data.presets[preset].name, SLOTS[slot]]
-	save()
-	return true
+	return _finish_tx(tx, "已将%s装入%s · %s" % [Registry.name_of(int(o.part)), data.presets[preset].name, SLOTS[slot]])
 
 func equip_to_slot(uid: int, target_slot: int, preset := -1) -> bool:
 	if preset < 0:
@@ -2268,6 +2357,7 @@ func equip_to_slot(uid: int, target_slot: int, preset := -1) -> bool:
 	if target_slot != base_slot and not dual_arm_ok:
 		message = "该器官不能装入此槽位"
 		return false
+	var tx := _begin_tx()
 	var p_ss := _preset_slot_settings(preset)
 	for s in 6:
 		if slot_uid(preset, s) == uid and s != target_slot:
@@ -2276,13 +2366,12 @@ func equip_to_slot(uid: int, target_slot: int, preset := -1) -> bool:
 	data.presets[preset].slots[str(target_slot)] = str(uid)
 	p_ss[str(target_slot)] = {"choices": o.choices.duplicate(true), "active_instinct": str(o.active_instinct)}
 	_mark_active_work_dirty()
-	message = "已将%s装入%s · %s" % [Registry.name_of(int(o.part)), data.presets[preset].name, SLOTS[target_slot]]
-	save()
-	return true
+	return _finish_tx(tx, "已将%s装入%s · %s" % [Registry.name_of(int(o.part)), data.presets[preset].name, SLOTS[target_slot]])
 
-func unequip(slot: int, preset := -1):
+func unequip(slot: int, preset := -1) -> bool:
 	if preset < 0:
 		preset = int(data.active_preset)
+	var tx := _begin_tx()
 	var old_part := equipped_part(preset, slot)
 	data.presets[preset].slots[str(slot)] = ""
 	_preset_slot_settings(preset).erase(str(slot))
@@ -2293,11 +2382,12 @@ func unequip(slot: int, preset := -1):
 			data.presets[preset].slots["4"] = ""
 			_preset_slot_settings(preset).erase("4")
 	_mark_active_work_dirty()
-	save()
+	return _finish_tx(tx)
 
-func select_preset(n: int):
+func select_preset(n: int) -> bool:
+	var tx := _begin_tx()
 	data.active_preset = clampi(n, 0, 1)
-	save()
+	return _finish_tx(tx)
 
 # ---------- 蜕变 ----------
 
@@ -2331,9 +2421,9 @@ func set_dive_zone(zone: String) -> bool:
 		return false
 	if zone not in ["reef", "bell", "furnace", "spire", "chamber", "endless"]:
 		return false
+	var tx := _begin_tx()
 	data.dive_zone = zone
-	save()
-	return true
+	return _finish_tx(tx)
 
 # ---------- 无尽深渊追猎契约 ----------
 
@@ -2363,6 +2453,7 @@ func sign_hunt_contract(part: int, faction := "bone_court", relic := "") -> bool
 	if int(data.nutrition) < CONTRACT_COST:
 		message = "营养液不足：追猎契约需要 %d" % CONTRACT_COST
 		return false
+	var tx := _begin_tx()
 	data.nutrition = int(data.nutrition) - CONTRACT_COST
 	var cserial := int(data.get("contract_serial", 0)) + 1
 	data["contract_serial"] = cserial
@@ -2375,14 +2466,12 @@ func sign_hunt_contract(part: int, faction := "bone_court", relic := "") -> bool
 		"fulfilled": false,
 	}
 	var rp_lbl := (" · " + str(RELIC_POWERS[relic][0])) if relic != "" else ""
-	message = "已签发追猎契约：%s · %s%s（消耗 %d 营养液）" % [Registry.name_of(part), str(FACTION_VARIANTS[faction][0]), rp_lbl, CONTRACT_COST]
-	save()
-	return true
+	return _finish_tx(tx, "已签发追猎契约：%s · %s%s（消耗 %d 营养液）" % [Registry.name_of(part), str(FACTION_VARIANTS[faction][0]), rp_lbl, CONTRACT_COST])
 
-func clear_hunt_contract():
+func clear_hunt_contract() -> bool:
+	var tx := _begin_tx()
 	data["hunt_contract"] = {}
-	message = "已取消当前追猎契约"
-	save()
+	return _finish_tx(tx, "已取消当前追猎契约")
 
 func gift_ready() -> bool:
 	return int(data.gift_slot) >= 0 and not bool(data.gift_claimed)
@@ -2391,6 +2480,7 @@ func claim_gift(branch := "") -> bool:
 	if not gift_ready():
 		message = "没有可领取的免费 +3"
 		return false
+	var tx := _begin_tx()
 	var slot := int(data.gift_slot)
 	data.sockets[slot] = maxi(int(data.sockets[slot]), 3)
 	data.gift_claimed = true
@@ -2398,9 +2488,7 @@ func claim_gift(branch := "") -> bool:
 	if uid < 0:
 		uid = slot_uid(1, slot)
 	apply_branch(uid, branch)
-	message = "%s接驳位免费升至 +3" % SLOTS[slot]
-	save()
-	return true
+	return _finish_tx(tx, "%s接驳位免费升至 +3" % SLOTS[slot])
 
 func apply_branch(uid: int, branch: String, tier := 3):
 	var o := organ(uid)
@@ -2446,9 +2534,9 @@ func choose_branch(uid: int, branch: String, tier := 3) -> bool:
 	if int(data.sockets[slot]) < tier:
 		message = "该接驳位尚未达到 +%d" % tier
 		return false
+	var tx := _begin_tx()
 	apply_branch(uid, branch, tier)
-	save()
-	return true
+	return _finish_tx(tx)
 
 func upgrade_cost(slot: int) -> int:
 	var t := int(data.sockets[slot])
@@ -2463,19 +2551,18 @@ func upgrade(slot: int) -> bool:
 	if int(data.nutrition) < cost:
 		message = "营养液不足：需要 %d" % cost
 		return false
+	var tx := _begin_tx()
 	data.nutrition = int(data.nutrition) - cost
 	data.sockets[slot] = t + 1
 	data.spent[slot] = int(data.spent[slot]) + cost
-	message = "%s接驳位升至 +%d，消耗营养液 %d" % [SLOTS[slot], t + 1, cost]
-	save()
-	return true
+	return _finish_tx(tx, "%s接驳位升至 +%d，消耗营养液 %d" % [SLOTS[slot], t + 1, cost])
 
 # ---------- 追猎与克隆 ----------
 
-func mark_hunt(part: int):
+func mark_hunt(part: int) -> bool:
+	var tx := _begin_tx()
 	data.hunt = -1 if int(data.hunt) == part else part
-	message = "已取消追猎" if int(data.hunt) < 0 else "已标记追猎：" + Registry.name_of(part)
-	save()
+	return _finish_tx(tx, "已取消追猎" if int(data.hunt) < 0 else "已标记追猎：" + Registry.name_of(part))
 
 func clone_cost() -> int:
 	return 0 if not bool(data.clone_free_used) else CLONE_COST
@@ -2495,13 +2582,12 @@ func clone(part: int) -> bool:
 	if int(data.nutrition) < cost:
 		message = "营养液不足：重复克隆需要 %d" % cost
 		return false
+	var tx := _begin_tx()
 	data.samples[str(part)] = samples_of(part) - need
 	data.nutrition = int(data.nutrition) - cost
 	data.clone_free_used = true
 	add_organ(part, "white", "", "clone")
-	message = "定向克隆完成：" + Registry.name_of(part) + ("（首次补缺免费）" if cost == 0 else "（消耗营养液 %d）" % cost)
-	save()
-	return true
+	return _finish_tx(tx, "定向克隆完成：" + Registry.name_of(part) + ("（首次补缺免费）" if cost == 0 else "（消耗营养液 %d）" % cost))
 
 # ---------- 活性槽与本能 ----------
 
@@ -2515,10 +2601,9 @@ func put_growth(uid: int) -> bool:
 	if organ(uid).is_empty():
 		message = "请先在仓库选择一件器官"
 		return false
+	var tx := _begin_tx()
 	data.growth = {"uid": uid, "steps": 0}
-	message = Registry.name_of(int(organ(uid).part)) + " 已放入活性槽，原件永久安全入库"
-	save()
-	return true
+	return _finish_tx(tx, Registry.name_of(int(organ(uid).part)) + " 已放入活性槽，原件永久安全入库")
 
 func grow(won: bool) -> Array:
 	var lines := []
@@ -2564,15 +2649,17 @@ func growth_candidates() -> Array:
 			out.append(rc)
 	return out
 
-func withdraw_growth(instinct := "") -> bool:
+func withdraw_growth(instinct := "", commit := true) -> bool:
 	if not growth_active():
 		return false
 	var o := organ(int(data.growth.uid))
 	var options := growth_candidates()
+	if instinct != "" and instinct not in options:
+		message = "该本能尚未长成"
+		return false
+	var tx := _begin_tx() if commit else {}
+	var done_msg := ""
 	if instinct != "":
-		if instinct not in options:
-			message = "该本能尚未长成"
-			return false
 		if is_rare_instinct(instinct):
 			var rlist: Array = organ_rare_instincts(o)
 			if instinct not in rlist:
@@ -2580,7 +2667,7 @@ func withdraw_growth(instinct := "") -> bool:
 			o["rare_instincts"] = rlist
 			o["locked"] = true
 			o.active_instinct = instinct
-			message = "固化稀有个体本能「%s」（仅归属 #%03d，已自动锁定）" % [str(RARE_INSTINCTS[instinct][0]), int(o.uid)]
+			done_msg = "固化稀有个体本能「%s」（仅归属 #%03d，已自动锁定）" % [str(RARE_INSTINCTS[instinct][0]), int(o.uid)]
 		else:
 			var key := str(o.species_key)
 			var list: Array = data.species_instincts.get(key, [])
@@ -2588,7 +2675,7 @@ func withdraw_growth(instinct := "") -> bool:
 				list.append(instinct)
 			data.species_instincts[key] = list
 			o.active_instinct = instinct
-			message = "固化普通「%s」，写入%s物种档案" % [INSTINCTS[instinct][0], Registry.name_of(int(o.part))]
+			done_msg = "固化普通「%s」，写入%s物种档案" % [INSTINCTS[instinct][0], Registry.name_of(int(o.part))]
 		var preset_idx := int(data.active_preset)
 		var p_ss := _preset_slot_settings(preset_idx)
 		for s in 6:
@@ -2599,9 +2686,11 @@ func withdraw_growth(instinct := "") -> bool:
 				else:
 					p_ss[sk]["active_instinct"] = instinct
 	else:
-		message = "已取回活性槽器官，未固化生长消散"
+		done_msg = "已取回活性槽器官，未固化生长消散"
 	data.growth = {}
-	save()
+	if commit:
+		return _finish_tx(tx, done_msg)
+	message = done_msg
 	return true
 
 func species_instincts(part: int) -> Array:
@@ -2615,6 +2704,7 @@ func set_instinct(uid: int, instinct: String) -> bool:
 	if not allowed:
 		message = "该物种或个体尚未登记此本能"
 		return false
+	var tx := _begin_tx()
 	o.active_instinct = instinct
 	var preset_idx := int(data.active_preset)
 	var p_ss := _preset_slot_settings(preset_idx)
@@ -2625,8 +2715,7 @@ func set_instinct(uid: int, instinct: String) -> bool:
 				p_ss[sk] = {"choices": o.choices.duplicate(true), "active_instinct": instinct}
 			else:
 				p_ss[sk]["active_instinct"] = instinct
-	save()
-	return true
+	return _finish_tx(tx)
 
 func mutagen_unlocked() -> bool:
 	return bool(data.get("spire_unlocked", false)) or int(data.get("furnace_wins", 0)) > 0
@@ -2639,7 +2728,7 @@ func mutate_organ_instinct(uid: int, seed_override := -1) -> String:
 	if o.is_empty():
 		message = "请先选择一件目标器官"
 		return ""
-	var owned := organ_rare_instincts(o)
+	var owned := organ_rare_instincts(o).duplicate()
 	var pool: Array = []
 	for k in RARE_INSTINCTS.keys():
 		var ks := str(k)
@@ -2655,6 +2744,7 @@ func mutate_organ_instinct(uid: int, seed_override := -1) -> String:
 	if int(data.nutrition) < MUTAGEN_NUTRIENT:
 		message = "营养液不足：诱变研究需要 %d" % MUTAGEN_NUTRIENT
 		return ""
+	var tx := _begin_tx()
 	data["mutagen_enzyme"] = enz - MUTAGEN_COST
 	data.nutrition = int(data.nutrition) - MUTAGEN_NUTRIENT
 	var sv: int = seed_override if seed_override >= 0 else (int(data.expedition_serial) * 19 + uid * 13 + owned.size() * 7)
@@ -2672,8 +2762,8 @@ func mutate_organ_instinct(uid: int, seed_override := -1) -> String:
 				p_ss[sk] = {"choices": o.choices.duplicate(true), "active_instinct": picked}
 			else:
 				p_ss[sk]["active_instinct"] = picked
-	message = "诱变研究完成：#%03d 获得稀有个体本能「%s」（已自动锁定）" % [uid, str(RARE_INSTINCTS[picked][0])]
-	save()
+	if not _finish_tx(tx, "诱变研究完成：#%03d 获得稀有个体本能「%s」（已自动锁定）" % [uid, str(RARE_INSTINCTS[picked][0])]):
+		return ""
 	return picked
 
 # ---------- 进阶自动分解与手动分解 ----------
@@ -2748,6 +2838,7 @@ func salvage_organ(uid: int) -> int:
 	if reason != "":
 		message = "无法分解 #%03d：%s" % [uid, reason]
 		return 0
+	var tx := _begin_tx()
 	var o := organ(uid)
 	var gain: int = salvage_yield_of(o)
 	var oname := organ_display_name(o)
@@ -2756,8 +2847,8 @@ func salvage_organ(uid: int) -> int:
 			data.organs.remove_at(i)
 			break
 	data.nutrition = int(data.nutrition) + gain
-	message = "已分解 %s #%03d，获得营养液 +%d" % [oname, uid, gain]
-	save()
+	if not _finish_tx(tx, "已分解 %s #%03d，获得营养液 +%d" % [oname, uid, gain]):
+		return 0
 	return gain
 
 func run_auto_salvage(policy := {}, commit := true) -> Dictionary:
@@ -2765,6 +2856,7 @@ func run_auto_salvage(policy := {}, commit := true) -> Dictionary:
 	if cands.is_empty():
 		message = "没有符合条件的可分解冗余件"
 		return {"count": 0, "nutrition": 0, "uids": []}
+	var tx := _begin_tx() if commit else {}
 	var remove_set := {}
 	var removed_uids: Array = []
 	var total_gain: int = 0
@@ -2779,16 +2871,19 @@ func run_auto_salvage(policy := {}, commit := true) -> Dictionary:
 			kept.append(o)
 	data.organs = kept
 	data.nutrition = int(data.nutrition) + total_gain
-	message = "进阶自动分解完成：清理 %d 件冗余标本，获得营养液 +%d" % [removed_uids.size(), total_gain]
+	var done_msg := "进阶自动分解完成：清理 %d 件冗余标本，获得营养液 +%d" % [removed_uids.size(), total_gain]
 	if commit:
-		save()
+		if not _finish_tx(tx, done_msg):
+			return {"count": 0, "nutrition": 0, "uids": []}
+	else:
+		message = done_msg
 	return {"count": removed_uids.size(), "nutrition": total_gain, "uids": removed_uids}
 
-func set_auto_salvage_policy(enabled: bool, max_rarity: String, keep_traited: bool):
+func set_auto_salvage_policy(enabled: bool, max_rarity: String, keep_traited: bool) -> bool:
 	var mr: String = max_rarity if max_rarity in ["white", "blue"] else "white"
+	var tx := _begin_tx()
 	data["auto_salvage"] = {"enabled": enabled, "max_rarity": mr, "keep_traited": keep_traited}
-	message = "自动分解策略：%s · %s · %s" % ["开" if enabled else "手动", "白+蓝" if mr == "blue" else "仅素白", "保留词缀" if keep_traited else "含词缀"]
-	save()
+	return _finish_tx(tx, "自动分解策略：%s · %s · %s" % ["开" if enabled else "手动", "白+蓝" if mr == "blue" else "仅素白", "保留词缀" if keep_traited else "含词缀"])
 
 func auto_salvage_enabled() -> bool:
 	var asv = data.get("auto_salvage", {})
@@ -2865,18 +2960,16 @@ func set_custom_link(src: int, dst: int, kind: String = "haste") -> bool:
 	if not LINK_KINDS.has(kind):
 		message = "未知管路类型"
 		return false
+	var tx := _begin_tx()
 	data["links"] = {"src": src, "dst": dst, "kind": kind}
 	_mark_active_work_dirty()
-	message = "已设定自改管路：%s → %s（%s）" % [SLOTS[src], SLOTS[dst], str(LINK_KINDS[kind][0])]
-	save()
-	return true
+	return _finish_tx(tx, "已设定自改管路：%s → %s（%s）" % [SLOTS[src], SLOTS[dst], str(LINK_KINDS[kind][0])])
 
 func clear_custom_link() -> bool:
+	var tx := _begin_tx()
 	data["links"] = {}
 	_mark_active_work_dirty()
-	message = "已恢复默认躯干管路"
-	save()
-	return true
+	return _finish_tx(tx, "已恢复默认躯干管路")
 
 # ---------- 实验部件培养与个体外观生成 ----------
 
@@ -3309,6 +3402,7 @@ func start_culture(recipe_id: String, phenotype = null, umbilical := "", seed_ov
 	if int(data.nutrition) < cost:
 		message = "营养液不足：需要 %d（当前 %d）" % [cost, int(data.nutrition)]
 		return {}
+	var tx := _begin_tx()
 	data.nutrition = int(data.nutrition) - cost
 	if doses > 0:
 		data.catalysts["aberrant_fluid"] = catalyst_count("aberrant_fluid") - doses
@@ -3345,8 +3439,8 @@ func start_culture(recipe_id: String, phenotype = null, umbilical := "", seed_ov
 		"phenotype": app.get("phenotype", null),
 	})
 	var cost_txt := "教学免费" if is_tutorial else ("消耗 %d 营养液" % cost + (" + %d 份禁忌畸变液" % doses if doses > 0 else ""))
-	message = "已开启培养：%s（%s，需 %d 进度）" % [rec.name, cost_txt, target]
-	save()
+	if not _finish_tx(tx, "已开启培养：%s（%s，需 %d 进度）" % [rec.name, cost_txt, target]):
+		return {}
 	return proj
 
 func _commit_culture_organ(proj: Dictionary, use_aberrant := false) -> int:
@@ -3375,6 +3469,7 @@ func advance_culture(event_id: String, delta: int, umbilical_hit := false, umb_t
 		return {}
 	if event_id != "" and event_id in data.culture_events:
 		return {"duplicate": true, "project": list[0]}
+	var tx := _begin_tx() if commit else {}
 	if event_id != "":
 		data.culture_events.append(event_id)
 	var matured := false
@@ -3402,9 +3497,12 @@ func advance_culture(event_id: String, delta: int, umbilical_hit := false, umb_t
 				proj["status"] = "done"
 				uid = _commit_culture_organ(proj, false)
 				msgs.append("培养成熟并入库：%s #%03d（%s）" % [OrganGen.recipe(str(proj.recipe_id)).name, uid, OrganGen.GRADE_NAMES.get(str(proj.grade), "")])
-	if not msgs.is_empty():
-		message = "  ·  ".join(msgs)
-	if commit:save()
+	var done_msg := "  ·  ".join(msgs) if not msgs.is_empty() else ""
+	if commit:
+		if not _finish_tx(tx, done_msg):
+			return {}
+	elif done_msg != "":
+		message = done_msg
 	return {"duplicate": false, "hatched":hatched, "matured": matured, "organ_uid": uid, "project": list[0]}
 
 func resolve_aberrant_culture(project_id: String, accept_aberrant: bool) -> int:
@@ -3414,10 +3512,11 @@ func resolve_aberrant_culture(project_id: String, accept_aberrant: bool) -> int:
 				return int(c.get("organ_uid", -1))
 			if str(c.get("status", "")) != "awaiting_choice":
 				return -1
+			var tx := _begin_tx()
 			c["status"] = "done"
 			var uid := _commit_culture_organ(c, accept_aberrant)
-			message = "已确认%s并入库：%s #%03d" % ["异常版" if accept_aberrant else "稳定版", OrganGen.recipe(str(c.recipe_id)).name, uid]
-			save()
+			if not _finish_tx(tx, "已确认%s并入库：%s #%03d" % ["异常版" if accept_aberrant else "稳定版", OrganGen.recipe(str(c.recipe_id)).name, uid]):
+				return -1
 			return uid
 	return -1
 

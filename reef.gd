@@ -54,6 +54,8 @@ var locked=false
 var back_page=""
 var replace_pick=""
 var active_ending=""
+var pending_settle_retry:=false
+var pending_settle_retreat:=false
 const SOVEREIGN_FEET=Vector2(1138,672)
 const SOVEREIGN_SCALE=0.92
 var curtain
@@ -161,7 +163,9 @@ func _sync_bgm():
 		_play_bgm("lab",0.9,-9.0)
 
 func enter_room(key):
-	journey.start_room(key)
+	if not journey.start_room(key):
+		queue_redraw()
+		return
 	fight()
 
 func _load_tex(p:String)->Texture2D:
@@ -197,6 +201,8 @@ func _spawn_burst(pos:Vector2,color:Color,count:=10,speed:=260.0,is_ui:=false):
 		fx_particles.append({"p":pos,"v":Vector2.from_angle(ang)*spd+Vector2(0,-60),"c":color,"r":randf_range(2.5,6.2),"life":randf_range(.28,.62),"max":.62})
 
 func fight():
+	pending_settle_retry=false
+	pending_settle_retreat=false
 	_clear_remains()
 	formation_slots.clear()
 	angel_joints.clear()
@@ -424,7 +430,14 @@ func save_dive(_won):
 			var uid:=str(d.targets[i].get("uid",""))
 			if uid!="" and not unit_last_pos.has(uid):
 				unit_last_pos[uid]=point(i)
-		journey.settle(d)
+		if not journey.settle(d):
+			pending_settle_retreat=false
+			pending_settle_retry=true
+			loot_anim_active=false
+			loot_anim.clear()
+			queue_redraw()
+			return
+		pending_settle_retry=false
 		var b_loot:Array=trip.get("last_battle_loot",[])
 		if not b_loot.is_empty():
 			var built:Dictionary=LootUi.build_anim_entries(b_loot,unit_last_pos,LootUi.COMBAT_BAG_CENTER,_won)
@@ -501,6 +514,9 @@ func _process(delta):
 				bag_pulse_col=step_res.pulse_col
 		if demo>=0 and d.clock>=1200:show_page("demo")
 		elif ended>=0 and inspect_drawer=="":
+			if pending_settle_retry:
+				queue_redraw()
+				return
 			var ready_next:bool=(loot_anim_t>=loot_anim_end) if loot_anim_active else (time-ended>.78)
 			if ready_next and moments.kind not in ["finish","reversal"]:
 				loot_anim_active=false
@@ -513,6 +529,11 @@ func _process(delta):
 		queue_redraw()
 
 func leave(scene):
+	if pending_settle_retry:
+		if not journey.settle(d,pending_settle_retreat):
+			queue_redraw()
+			return
+		pending_settle_retry=false
 	if store.save_error!="" and not store.save():return
 	locked=true
 	get_tree().change_scene_to_file("res://"+scene+".tscn")
@@ -613,11 +634,23 @@ func act(key):
 		queue_redraw()
 		return
 	elif key=="chain" and page=="start" and journey.can_reserve_chain():chain=(chain+1)%3
+	elif key=="toggle_blind" and page=="start" and journey.can_toggle_boss_blind():
+		journey.toggle_boss_blind()
+		queue_redraw()
 	elif key=="side":trip.side=9-int(trip.side)
+	elif key=="retry_settle":
+		if pending_settle_retry and journey.settle(d,pending_settle_retreat):
+			pending_settle_retry=false
+			show_page("lost" if pending_settle_retreat else str(trip.phase))
+		else:
+			queue_redraw()
+		return
 	elif key in ["deeper","cross_bell","cross_furnace","cross_spire","cross_chamber","cross_endless"]:
 		chain=0
 		replace_pick=""
-		journey.request_continue(key)
+		if not journey.request_continue(key):
+			queue_redraw()
+			return
 		if str(trip.get("phase",""))=="mutate":
 			show_page("mutate")
 		else:
@@ -648,8 +681,10 @@ func act(key):
 			if str(trip.get("phase",""))=="fight":fight()
 			else:show_page(str(trip.get("phase","H")))
 	elif key=="finish" or key.begins_with("take_"):
-		journey.finish(key.trim_prefix("take_") if key!="finish" else "")
-		leave("lab")
+		if journey.finish(key.trim_prefix("take_") if key!="finish" else ""):
+			leave("lab")
+		else:
+			queue_redraw()
 	elif key in ["end_return","end_usurp","end_sever"]:
 		var eid:String=str(key).substr(4)
 		var edef:Dictionary=journey.choose_ending(eid)
@@ -668,9 +703,15 @@ func act(key):
 	elif key=="back":show_page(back_page)
 	elif key.begins_with("wear"):
 		if store.wear_work(int(key.substr(4))):
+			var old_wid:String=str(trip.get("work_id",""))
+			var old_wrev:int=int(trip.get("work_revision",0))
 			trip["work_id"]=str(store.data.get("active_work_id",""))
 			trip["work_revision"]=int(store.data.get("active_work_revision",1))
-			journey.checkpoint()
+			if not journey.checkpoint():
+				trip["work_id"]=old_wid
+				trip["work_revision"]=old_wrev
+				queue_redraw()
+				return
 			show_page(back_page)
 		else:
 			queue_redraw()
@@ -685,8 +726,13 @@ func act(key):
 		_set_bgm_pause_duck(false)
 	elif key=="lose":
 		d.hp=0
-		journey.settle(d,true)
-		show_page("lost")
+		if journey.settle(d,true):
+			pending_settle_retry=false
+			show_page("lost")
+		else:
+			pending_settle_retreat=true
+			pending_settle_retry=true
+			queue_redraw()
 	elif key in Run.ROOMS or key=="X":enter_room(key)
 	elif page=="fight" and ended<0:
 		match key:
@@ -2336,13 +2382,15 @@ func map_draw():
 		if key=="E":
 			rect(p.x-6,p.y-29,12,58,LIME)
 			rect(p.x-29,p.y-6,58,12,LIME)
-		elif key=="H" and bool(trip.get("boss_blind",false)):
+		elif key=="H" and journey.boss_is_hidden():
 			var bpulse:=0.55+0.45*sin(time*3.2)
 			glow(p,96,Color("9a6bff",0.22+0.20*bpulse))
 			disk(p,44,Color("160e26ee"))
 			ring(p,44,Color("c89eff",0.65+0.25*bpulse),2.6)
 			ring(p,32,Color("59e5db",0.45+0.20*bpulse),1.6)
 			txt("？",p.x,p.y+15,44,H,1,true)
+		elif key=="H" and str(trip.get("boss_variant",""))!="":
+			enemy_draw.draw_variant_boss(self,str(trip.boss_variant),p+Vector2(0,48),0.15,time,{"miniature":true,"side":int(trip.side)})
 		elif journey.zone_id()=="furnace":
 			if key=="H":
 				enemy_draw.draw_matron(self,{},p+Vector2(-9,50),.16,time,{"miniature":true})
@@ -2417,7 +2465,14 @@ func _draw():
 	if review_open:ReportUI.draw(self,trip.last_review)
 	if store.save_error!="":
 		rect(340,812,920,52,Color("291312f5"))
-		txt(store.save_error+" · 离开时将重试",800,846,20,R,1)
+		if pending_settle_retry:
+			txt(store.save_error+" · 结算未切房",690,846,20,R,1)
+			var rbtn=Rect2(1070,818,175,40)
+			cut(rbtn.position.x,rbtn.position.y,rbtn.size.x,rbtn.size.y,Color("4a1c19f5"),R,10)
+			txt("重试保存结算",rbtn.position.x+rbtn.size.x*0.5,rbtn.position.y+28,18,H,1,true)
+			buttons["retry_settle"]=rbtn
+		else:
+			txt(store.save_error+" · 请重试当前操作",800,846,20,R,1)
 
 func _draw_page():
 	if page!="fight":ArmFusion.CoupledVfx.begin_frame(self)
@@ -2486,8 +2541,13 @@ func _draw_page():
 			btn("route",80,780,220,60,"选路 · "+["手动","保命","追猎"][int(trip.route)],P)
 			btn("break_pref",316,780,260,60,"偏好 · "+str(Lab.BREAK_PREF_NAMES.get(store.break_pref(),"智能破拆")),A)
 			btn("goal",592,780,248,60,"登记 · "+("无" if trip.goal<0 else journey.limb_names()[int(trip.goal)]),LIME)
-			btn("side",856,780,236,60,"首领 · 拆"+journey.limb_names()[int(trip.side)],H)
+			btn("side",856,780,236,60,"首领 · 拆"+journey.boss_limb_name(int(trip.side)),H)
 			if journey.can_reserve_chain():btn("chain",1108,780,412,60,["潜钟停留","再潜加压 ≥50% · 不押生长","再潜加压 ≥50% · 押注生长"][chain],G)
+			elif journey.can_toggle_boss_blind():
+				var cur_blind:bool=bool(trip.get("boss_blind",false))
+				var pref_blind:bool=store.boss_blind_enabled(journey.zone_id())
+				var blind_lbl:String="首领暗牌 · 胜得诱变酶 +1（点此改明牌）" if cur_blind else ("下段暗牌 · 本段已明牌（点此改回明牌）" if pref_blind else "首领明牌 · 备战克制（点此设下段暗牌）")
+				btn("toggle_blind",1108,780,412,60,blind_lbl,Color("c89eff") if cur_blind else G)
 			else:txt("常压出发且已通本章加压可预约",1314,818,19,MUTED,1)
 		elif page=="fork":
 			var b_sub=_preview_suffix("B")
@@ -2524,7 +2584,7 @@ func _draw_page():
 				var rift_effect:=str(Fight.ECHO_NAMES.get(trip.get("rift_echo",""),"未知"))
 				btn("X",80,748,1440,46,"03   章节裂隙  ·  %s双波  ·  回响「%s」  ·  禁忌畸变液 ×1 ＋ 该章变体 ＋ 蓝品以上武器"%[rift_name,rift_effect],Color("d484ff"))
 		else:
-			btn(page,318,637,964,74,"前进   /   "+journey.room_name(page)+"    ·    "+{"D":"猎场效果生效","G":"首次修复 %d 秒 · 先拆后排核心"%(3 if int(trip.depth)>=2 else 4),"H":"锁定"+journey.limb_names()[int(trip.side)]+" · Tab 切换"}[page],A)
+			btn(page,318,637,964,74,"前进   /   "+journey.room_name(page)+"    ·    "+{"D":"猎场效果生效","G":"首次修复 %d 秒 · 先拆后排核心"%(3 if int(trip.depth)>=2 else 4),"H":"锁定"+journey.boss_limb_name(int(trip.side))+" · Tab 切换"}[page],A)
 		if page!="start" and trip.log.size():
 			var rec_box=Rect2(78,798,650,40)
 			buttons["recent_loot"]=rec_box

@@ -3,6 +3,20 @@ const Ascension:=preload("res://ascension_vfx.gd")
 const Mastery:=preload("res://weapon_mastery.gd")
 # 每型号依次为 +3 A/B 和 +5 A/B。选项包含名称、触发事件、目标模式和每段效果。
 const TIERS:=[3,5]
+# +10 changes the primary cast. It is never dispatched as an on-hit evolution.
+const SPECIAL={
+	"gun":[["转轮连射","六发连射，后半分火","第三次 · 过载加两发"],["聚束钉枪","前后排重钉，无后排减伤","蓄三次后 · 强化前钉"]],
+	"cleaver":[["裂浪弧斩","横扫同排，最多三靶","第三次 · 逆向回锋"],["断骨重劈","集中斩击，流血三层增伤","第三次 · 斩杀返冷却"]],
+	"volley":[["鸦影箭雨","天降箭矢，首击流血","第三次 · 雷鸦追落"],["幽鸦连射","集中连射，末箭标记","第三次 · 末箭穿盾"]],
+	"venom":[["孢囊寄主","四孢汲取，三秒爆裂扩散","第三次 · 扩散至三敌"],["母孢孵化","保孢双噬，四孢遇血溃烂","第三次 · 强化双噬"]],
+	"aegis":[["圣光护阵","三秒护阵，两次补膜净化","净化三层后 · 强护阵"],["净秽圣印","消耗已净化层数反击","累计净化三层后 · 圣裁刻印"]],
+	"swords":[["万剑天坠","双波剑雨，最多三靶","三次出手 · 天剑归宗"],["裁决合剑","剑影合一，巨剑贯刺","两次有效清算后 · 天剑"]],
+	"hunt":[["五剑蓄杀","每次存一剑，第五次齐射","第五次 · 血月合剑"],["绝命一剑","追低血，低于45%穿盾增伤","三次出手 · 血月处决"]],
+	"seasons":[["冰火剑雨","六剑交替，四击可引毒火","三次出手 · 冰焰天幕"],["双极交锋","冰火夹击，四击可触发热爆","三次出手 · 冬夏终章"]]
+}
+
+static func tiers_for(id:String)->Array:
+	return [3,5,10] if id in SPECIAL else TIERS
 const OPTIONS:={
 	"cleaver":[
 		["横断筋膜","hit","row",{"bleed":1}],
@@ -331,6 +345,7 @@ static func _active_specs(sim,slot:int)->Array:
 	var id:=str(fx.get("weapon",""))
 	var picks:=valid_picks(id,int(fx.get("weapon_level",0)),fx.weapon_picks)
 	for key in picks:
+		if key=="10":continue
 		var spec:=option(id,int(key),picks[key])
 		if not spec.is_empty():out.append(spec)
 	return out
@@ -361,20 +376,21 @@ static func _apply_cdr(sim,slot:int,effect:Dictionary):
 		sim.cd[slot]=maxi(0,int(sim.cd[slot])-int(effect.slot_cdr))
 
 static func option(id:String,tier:int,choice:String)->Array:
+	if tier==10 and id in SPECIAL and choice in ["a","b"]:return SPECIAL[id][0 if choice=="a" else 1]
 	if not OPTIONS.has(id) or tier not in TIERS or choice not in ["a","b"]:return []
 	return OPTIONS[id][TIERS.find(tier)*2+(1 if choice=="b" else 0)]
 
 static func valid_picks(id:String,level:int,raw)->Dictionary:
 	var result:={}
 	if raw is Dictionary:
-		for tier in TIERS:
+		for tier in tiers_for(id):
 			var key:=str(tier)
 			if level>=tier and not option(id,tier,str(raw.get(key,""))).is_empty():result[key]=raw[key]
 	return result
 
 static func names(id:String,picks:Dictionary)->String:
 	var labels:=PackedStringArray()
-	for tier in TIERS:
+	for tier in tiers_for(id):
 		var spec:=option(id,tier,str(picks.get(str(tier),"")))
 		if not spec.is_empty():labels.append(spec[0])
 	return " · ".join(labels)
@@ -446,6 +462,7 @@ static func trigger(sim,slot:int,i:int,events:Dictionary):
 	var picks:=valid_picks(id,int(fx.get("weapon_level",0)),fx.weapon_picks)
 	var sc:=scale_for(sim,slot)
 	for key in picks:
+		if key=="10":continue
 		var spec:=option(id,int(key),picks[key])
 		if not events.get(spec[1],false):continue
 		var tier:=int(key)

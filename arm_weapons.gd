@@ -1,8 +1,12 @@
 extends RefCounted
+const TraitsVfx=preload("res://weapon_traits_vfx.gd")
+const Ascended=preload("res://sword_ascension.gd")
+const Ritual=preload("res://ritual_cast.gd")
 const Ascension:=preload("res://ascension_vfx.gd")
 const Fusion=preload("res://arm_fusion.gd")
 const Art:=preload("res://weapon_art.gd")
 const Evolution:=preload("res://weapon_evolution.gd")
+const Raven=preload("res://storm_raven.gd")
 const InkFX=preload("res://weapon_ink.gd")
 const Mastery:=preload("res://weapon_mastery.gd")
 const WeaponVfx:=preload("res://weapon_vfx.gd")
@@ -43,7 +47,7 @@ const LIST := {
 	"markbow":["弓弩","鹰眼长弓",13,"fff79c","%d 伤，标记 2.5 秒使受伤增加 25%%",360],
 	"viper":["弓弩","毒牙手弩",11,"b0df52","%d 伤，已有孢蚀加 6 伤，再叠 1 层",290],
 	"harpoon":["弓弩","破壳鲸弩",19,"ffb16c","追最高剩余韧性，%d 伤、24 破韧",480],
-	"volley":["弓弩","群鸦短弓",8,"c5acff","%d 伤，另射两名敌人各 4 伤",250],
+	"volley":["弓弩","群鸦短弓",8,"c5acff","召唤雷鸦放电 %d 伤，另击两名敌人各 4 伤",250],
 	"leech":["弓弩","嗜血骨弓",13,"ff7f91","%d 伤，对流血目标命中回血 4",330],
 	"repeater":["弓弩","电鳗连弩",11,"64ebff","后排双箭共 %d 伤，每箭 1 麻痹",220],
 	"evo_magma_axe":["冷兵器","熔芯链锯巨斧",23,"ff8024","重劈 %d 伤、26 破韧，灼烧 3 层并溅射同排 8 伤",420],
@@ -201,7 +205,7 @@ static func fire(sim,slot:int):
 	var total:=int(value)
 	var extra_shots:int=Evolution.extra_shots(sim,slot)
 	var pierce_main:bool=Evolution.pierce_main(sim,slot)
-	if (id in ["gun","cleaver","volley"] or id in Mastery.TRIO) and sim.mastery.try_fire(sim,slot,i,value,extra_shots,pierce_main):return
+	if (id in ["gun","cleaver","volley","hunt","seasons"] or id in Mastery.TRIO) and sim.mastery.try_fire(sim,slot,i,value,extra_shots,pierce_main):return
 	var extra_guards:int=Evolution.extra_guard_charges(sim,slot)
 	var events:={"cast":true}
 	var initial_count:int=sim.flights.size()
@@ -308,7 +312,9 @@ static func bonus_damage(target:Dictionary,meta:Dictionary)->int:
 	match meta.weapon:
 		"twin":return 4 if meta.index==1 and target.blood>0 else 0
 		"sun":return 11 if target.burn>0 else 0
-		"hunt":return 12 if target.hp*100<target.maximum*35 else 0
+		"hunt":
+			if meta.get("derived",false):return 0
+			return 12 if target.hp*100<target.maximum*(45 if meta.get("shape","")=="reap" else 35) else 0
 		"viper":return 6 if target.blight>0 else 0
 	return 0
 
@@ -321,11 +327,24 @@ static func impact(sim,slot:int,target:int,meta:Dictionary):
 	var spec:Array=vfx_spec(wid)
 	var elem:=shot_element(wid,int(meta.get("index",0)))
 	var visual:={"weapon":wid,"scale":0.64,"motion":meta.get("motion",""),"wave":meta.get("index",0)}
+	if not meta.has("mastery") and not meta.has("evolution") and int(visual.wave)==0:
+		visual.base_contact=true
 	if wid in InkFX.IDS:
 		visual.ink=InkFX.signature(meta,sim.effects.get(slot,{}))
 		visual.ink.surface=meta.get("surface","shell")
+	if meta.get("shape","") in Ascended.SHAPES and wid!="swords":
+		visual.ritual=true
+		visual.wave=meta.get("element",meta.index)
+		visual.sword_shape=meta.shape
+		visual.awake=meta.mastery.awake
+	elif Ritual.applies(meta):
+		visual.ritual=true
+	elif Raven.applies(meta):
+		visual.raven=true
+	elif Fusion.Bows.COLORS.has(wid) and not meta.has("mastery") and not meta.has("evolution") and visual.get("ink",{}).get("rank",0)==0:
+		visual.bow_contact=true
 	sim.emit_vfx("impact" if meta.get("shape","")=="seal" else str(spec[0]),elem,slot,target,meta.get("vfx_tier",0),visual)
-	if int(meta.get("index",0))==0 and family_of(wid) in ["热武器","弓弩","飞剑"] and wid not in ["flamer","coil"] and sim.clock<int(sim.get("prism_end")):
+	if not meta.get("derived",false) and int(meta.get("index",0))==0 and family_of(wid) in ["热武器","弓弩","飞剑"] and wid not in ["flamer","coil"] and sim.clock<int(sim.get("prism_end")):
 		sim._try_prism_split({"prism_split":false},slot,target,int(meta.get("dmg",0)),int(meta.get("force",0)))
 	match meta.weapon:
 		"disc":
@@ -358,7 +377,7 @@ static func impact(sim,slot:int,target:int,meta:Dictionary):
 		"hex":sim.apply_status(target,"fragile")
 		"silence":sim._delay_enemy_cast(target,65)
 		"seasons":
-			if meta.index%2==0:sim.apply_status(target,"frost",2)
+			if int(meta.get("element",meta.index))%2==0:sim.apply_status(target,"frost",1 if meta.get("shape","") in ["tempest","solstice"] else 2)
 			else:sim.apply_status(target,"burn")
 		"markbow":sim.apply_status(target,"mark",1,250)
 		"viper":sim.apply_status(target,"blight")
@@ -448,7 +467,7 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		if not LIST.has(id):continue
 		var origin:Vector2=joints[slot]
 		var elapsed:int=sim.clock-int(canvas.events.get("weapon_start"+str(slot),-1000))
-		var thrown:=id=="disc" and elapsed>=0 and elapsed<82
+		var thrown:=id=="disc" and elapsed>=Ritual.THROW and elapsed<82
 		if slot==0 and opts.get("detached",false):continue
 		if mounts.has(slot):
 			if mounts[slot].has("action"):continue
@@ -535,8 +554,13 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			draw_icon(canvas,id,wep_p,scale_w,turn)
 			WeaponVfx.draw_held_front(canvas,id,wep_elem,wep_p,turn,54.0*scale_w,clock_sec,burst,fx,compact,mild)
 		if thrown and elapsed>=62:
-			var end:Vector2=canvas.point(sim.victim())
-			draw_icon(canvas,id,end.lerp(origin,(elapsed-62)/20.0),1.2,elapsed*0.35)
+			var lock:Dictionary=canvas.events.get("fusion_target"+str(slot),{})
+			if lock.has("return_from"):
+				Ritual.retrieve(canvas,lock.return_from,origin,(elapsed-62)/20.,Ritual.gain(mounts.get(slot,{}),opts))
+		if id=="hunt" and sim.get("mastery")!=null:
+			var state:Dictionary=sim.mastery.progress.get(str(slot)+":hunt",{})
+			if state.get("snapshot",{})==sim.effects[slot] and state.snapshot.weapon_picks.get("10","")=="a":
+				Ascended.reserve(canvas,state,sim.clock,opts.get("hero_mid",Vector2(295,514)),slot,Ritual.gain(mounts.get(slot,{}),opts))
 	if sim.get("mastery")!=null and not sim.mastery.timed.is_empty():
 		InkFX.Trio.active(canvas,sim,opts.get("hero_mid",Vector2(295,514)),compact)
 	# Keep each shot at its own launch point once it leaves a moving arm.
@@ -551,14 +575,19 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 		if m.get("fixed",false) and not sim.active(row[1]):continue
 		if m.get("cancelled",false) or (m.has("bound_unit") and not is_same(m.bound_unit,sim.targets[row[1]])):continue
 		var id:=str(m.weapon)
+		var timed:bool=Fusion.RANGED_RELEASE.has(id) and held.has("ready_aim") and held.id==id and not m.has("evolution") and not m.has("mastery")
 		var duration:int=row[0]-m.start
 		var from:Vector2=joints[row[2]]
 		var to:Vector2=canvas.point(row[1] if sim.active(row[1]) else sim.victim())
 		var elapsed:int=sim.clock-m.start
 		var index:=int(m.get("wave",m.index))
 		var elem:=shot_element(id,index)
-		if m.get("shape","")=="orbit":
-			InkFX.Trio.orbit(canvas,m,from,to,sim.clock,compact)
+		if m.has("mastery") and m.get("shape","") in Ascended.SHAPES:
+			var gain:=Ritual.gain(held,opts)
+			var hero:Vector2=opts.get("hero_mid",Vector2(295,514))
+			# A single rain cast already exceeds the generic crowd threshold.
+			var rich:bool=held.get("role","primary") not in ["support","secondary"] and opts.get("debris_on",true) and not opts.get("warning",false) and opts.get("flash_on",true)
+			Ascended.draw(canvas,m,hero,row[2],to,sim.clock,row[0],gain,rich)
 			continue
 		if m.has("evolution"):
 			var variant_elem:String=Evolution._evo_vfx(m.evolution)[1]
@@ -576,10 +605,23 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			elif elapsed<0:continue
 		elif id=="disc" and m.index==1:
 			if elapsed<34:continue
-			from=canvas.point(m.turn)
+			var lock:Dictionary=canvas.events.get("fusion_target"+str(row[2]),{})
+			from=lock.get("disc_turn",canvas.point(m.turn))
 			elapsed-=34
 			duration-=34
 		elif m.has("mastery"):
+			if elapsed<0:continue
+		elif id in ["sun","disc"]:
+			var delay:=Ritual.PUSH if id=="sun" else Ritual.THROW
+			if elapsed<delay:
+				if id=="sun":Ritual.flight(canvas,id,index,held.get("port",from),to,0.,elapsed,Ritual.gain(held,opts),false)
+				continue
+			elapsed-=delay
+			duration-=delay
+		elif timed:
+			var release:=mini(duration-1,Fusion.release_tick(id,m.index))
+			elapsed-=release
+			duration-=release
 			if elapsed<0:continue
 		elif m.index>0:
 			var spacing:=14
@@ -603,8 +645,33 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			from=old_ports.get(key,current)
 			live_ports[key]=from
 		var t:=clampf(float(elapsed)/duration,0,1)
+		if Ritual.applies(m):
+			var detail:bool=opts.get("debris_on",true) and not opts.get("warning",false) and not compact
+			var g:=Ritual.gain(held,opts)
+			if id in ["hunt","seasons"]:
+				var choices:Dictionary=sim.effects[row[2]].get("weapon_picks",{})
+				if choices.has("3") or choices.has("5"):
+					var point:=Ritual.Blades.path(id,index,from,to,t)
+					var hue:=Ritual.Blades.tint(id,index)
+					Ascended.Paint.paint(canvas,Ascended.Paint.EDGE,point,t*5.,Vector2.ONE*138.,hue,g*.78)
+					if choices.has("5"):
+						Ascended.Paint.paint(canvas,Ascended.Paint.SIGIL,to,-t*3.,Vector2.ONE*185.,hue,g*.64)
+			Ritual.flight(canvas,id,index,from,to,t,sim.clock-m.start,g,detail)
+			continue
+		if Raven.applies(m):
+			var gain:float=held.get("vfx_gain",1.)
+			if opts.get("warning",false) or not opts.get("flash_on",true):gain*=.4
+			Raven.approach(canvas,from,to,index,t,duration*.01,gain)
+			continue
 		if id in InkFX.IDS and not m.has("evolution"):
-			InkFX.flight(canvas,InkFX.signature(m,sim.effects.get(row[2],{})),from,to,t,compact,opts.get("flash_on",true),opts.get("debris_on",true))
+			var ink:=InkFX.signature(m,sim.effects.get(row[2],{}))
+			InkFX.flight(canvas,ink,from,to,t,compact,opts.get("flash_on",true),opts.get("debris_on",true))
+			continue
+		if timed:
+			var height:=Fusion.ranged_lift(id,index,from,to)
+			var pos:=from.lerp(to,t)+Vector2(0.,4.*height*t*(1.-t))
+			var tangent:=to-from+Vector2(0.,4.*height*(1.-2.*t))
+			Fusion.CoupledVfx.ranged_flight(canvas,held,index,pos,tangent.angle(),t,opts)
 			continue
 		var family:=family_of(id)
 		var lift:float=-64.0
@@ -629,4 +696,5 @@ static func draw_combat(canvas,sim,joints:Array,opts:Dictionary={}):
 			Ascension.draw_trail(canvas,motion,p,angle,tint,t,index)
 		if id=="disc":angle=sim.clock*0.35
 		Art.draw_projectile(canvas,id,family,index,p,angle,elem,sub_compact,mild)
+	if sim.get("mastery")!=null:TraitsVfx.draw(canvas,sim,opts)
 	if opts.has("arm_frames"):canvas.events.flight_ports=live_ports

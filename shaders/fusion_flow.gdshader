@@ -100,7 +100,7 @@ void fragment() {
 		float energy = (ridge + wisp) * streak;
 		rgb = mix(rgb, vec3(1.0, 0.96, 0.86), smoothstep(0.55, 1.05, ridge));
 		alpha *= clamp(energy, 0.0, 1.0);
-	} else {
+	} else if (mode < 4.5) {
 		// Mode 4: ORGANIC BIO-SURGE / SIPHON — peristaltic pulse beads & soft living vein filament.
 		vec2 q = vec2(u * 4.0 - clock_sec * 6.2, (v - 0.5) * 3.4);
 		float warp = fbm(q + vec2(0.0, clock_sec * 1.4));
@@ -112,6 +112,20 @@ void fragment() {
 		float energy = (vein + halo) * ends;
 		rgb = mix(rgb * 0.88, mix(rgb, vec3(1.0, 0.92, 0.88), 0.55), smoothstep(0.45, 1.05, vein));
 		alpha *= clamp(energy * 1.08, 0.0, 1.0);
+	} else {
+		// Mode 5: drifting translucent folds with a broken, warm selvedge.
+		float y = v * 2.0 - 1.0;
+		vec2 q = vec2(u * 5.5 - clock_sec * 2.2, y * 2.1);
+		float warp = fbm(q + vec2(0.0, clock_sec * 0.46));
+		float grain = fbm(q * vec2(1.6, 3.4) + vec2(0.0, warp * 2.1));
+		float fold = y + (warp - 0.5) * 0.86 + 0.12 * sin(11.0*u + clock_sec * 3.2);
+		float gleam = exp(-fold * fold * 115.0) * smoothstep(0.28, 0.68, grain);
+		float inner = exp(-fold * fold * 7.0);
+		float gauze = exp(-y*y*2.5) * smoothstep(0.18, 0.82, grain);
+		float ends = smoothstep(0.0, 0.19, u) * (1.0 - smoothstep(0.78, 1.0, u));
+		rgb = mix(rgb, vec3(0.68,1.0,0.78), inner * 0.52);
+		rgb = mix(rgb, vec3(1.0,0.92,0.60), gleam);
+		alpha *= ends * (1.0-smoothstep(0.72,1.0,abs(y))) * (0.51*gauze + 0.40*inner + 0.82*gleam);
 	}
 
 	COLOR = vec4(rgb, clamp(alpha, 0.0, 1.0));

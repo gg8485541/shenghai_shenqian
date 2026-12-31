@@ -76,6 +76,7 @@ const RECIPES={
 }
 # 同一模型有多条弹道时按段序选端口，专属枪口由动作骨架直接提供。
 const PORTS={
+	"scatter":[Vector2(.97,.38),Vector2(.93,.38)],
 	"evo_jellyfish":[Vector2(.92,.32),Vector2(.92,.60)],
 	"gun":[Vector2(.97,.26),Vector2(.97,.50),Vector2(.94,.74)],
 	"twin":[Vector2(.97,.23),Vector2(.97,.77)],

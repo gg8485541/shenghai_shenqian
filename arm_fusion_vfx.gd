@@ -5,6 +5,7 @@ extends RefCounted
 # 3) True GPU additive painted glow & spark layer (CanvasItemMaterial BLEND_MODE_ADD)
 # Zero untextured vector polygons or flat code lines. Pure presentation, no combat RNG/state.
 
+const Bows=preload("res://bow_effects.gd")
 const Brush := preload("res://combat_brush.gd")
 const Parts := preload("res://part_vfx.gd")
 const VfxDraw := preload("res://vfx_draw.gd")
@@ -18,6 +19,7 @@ const MODE_BEAM := 1
 const MODE_ELECTRIC := 2
 const MODE_FLOW := 3
 const MODE_BIO_SURGE := 4
+const MODE_SUTURE := 5
 
 static var _paint_tex: Texture2D = null
 
@@ -199,7 +201,7 @@ static func _glow_add(c, pos: Vector2, rad: float, col: Color):
 	RenderingServer.canvas_item_add_set_transform(rid, Transform2D.IDENTITY)
 	RenderingServer.canvas_item_add_texture_rect(rid, Rect2(pos - Vector2(rad, rad), Vector2(rad * 2.0, rad * 2.0)), Parts._glow_tex.get_rid(), false, col)
 
-static func _flow_strip(c, pts: PackedVector2Array, half_widths: PackedFloat32Array, mode_idx: int, col: Color, alpha: float):
+static func _flow_strip(c, pts: PackedVector2Array, half_widths: PackedFloat32Array, mode_idx: int, col: Color, alpha: float, opacity:=PackedFloat32Array()):
 	var n := pts.size()
 	if n < 2 or half_widths.size() < n or alpha <= 0.01:
 		return
@@ -226,8 +228,10 @@ static func _flow_strip(c, pts: PackedVector2Array, half_widths: PackedFloat32Ar
 		verts.append(pts[i] + norm * hw)
 		uvs.append(Vector2(u, v_base + 0.0))
 		uvs.append(Vector2(u, v_base + 1.0))
-		cols.append(c_tint)
-		cols.append(c_tint)
+		var tint:=c_tint
+		if opacity.size()==n:tint.a*=opacity[i]
+		cols.append(tint)
+		cols.append(tint)
 		if i > 0:
 			var k := i * 2
 			idxs.append_array(PackedInt32Array([k - 2, k - 1, k, k, k - 1, k + 1]))
@@ -701,6 +705,55 @@ static func draw_briar_vfx(c, f: Dictionary, center: Vector2, dims: Vector2, cou
 # Batch 4: Universal Physical Force-Delivery & Target-Site Manifestation VFX
 # 3-pass painterly atlas + GPU shader flow + additive glow (zero flat blocks).
 # ==============================================================================
+static func ranged_flight(c,f:Dictionary,index:int,p:Vector2,angle:float,t:float,opts:Dictionary):
+	var quiet:=_is_quiet(f,opts.get("warning",false) or not opts.get("flash_on",true))
+	var gain:=_role_gain(f,quiet)
+	var dir:=Vector2.from_angle(angle)
+	var len_mul:=smoothstep(0.,.16,t)
+	if Bows.COLORS.has(f.id):
+		Bows.flight(c,f.id,index,p,angle,t,gain,f.mild,not quiet and opts.get("debris_on",true))
+		return
+	match f.id:
+		"harpoon":
+			var end:=p-dir*(20.*len_mul)
+			var start:Vector2=f.port
+			if start.distance_to(end)>3.:
+				Ribbon._ensure_loaded()
+				var pts:=PackedVector2Array()
+				var widths:=PackedFloat32Array()
+				for j in 19:
+					var u:=j/18.
+					pts.append(start.lerp(end,u)+Vector2.DOWN*(sin(PI*u)*26.*sin(PI*t)))
+					widths.append(2.2-.7*u)
+				_skin_strip(c,Ribbon._ribbons.get("biomech"),pts,widths,4.,Color(1.35,1.16,.85,.92))
+				widths.fill(.65)
+				Brush.tapered_strip(c,pts,widths,Color(1.,.79,.42,.6*gain))
+			Art.sprite(c,"bolt",p,angle,61.,Color(1.2,1.11,.92))
+		"mortar":
+			if not quiet:
+				_paint_add(c,Finish.TRAIL,p-dir*34.*len_mul,angle,Vector2(76.*len_mul,19.),Color("ffab4a"),.78*gain)
+			Art.sprite(c,"bomb",p,angle,43.)
+		"scatter":
+			var hue:=Color("ffd077") if index%2==0 else Color("ffa149")
+			if len_mul>.05:Brush.shard(c,p-dir*6.,p-dir*58.*len_mul,3.4,Color(hue,.86*gain))
+			Art.sprite(c,"ember",p,angle,24.,hue)
+		"evo_ocular_rifle":
+			var acid:=Color("c4ff54") if not f.mild else Color("8de5cc")
+			if len_mul>.05:_line_flow(c,p-dir*56.*len_mul,p,1.,5.,0.,MODE_BIO_SURGE,acid,.96*gain)
+			Art.sprite(c,"pulse",p,angle,33.,acid)
+			if not quiet:_glow_add(c,p,18.,Color(acid,.52*gain))
+
+# Arc ends at the resolved cutter, including off-hand fan and weapon scale.
+static func _edge_trail(c,pivot:Vector2,tip:Vector2,span:float,col:Color,power:float):
+	if power<.025 or pivot.distance_squared_to(tip)<4.:return
+	var points:=PackedVector2Array()
+	var widths:=PackedFloat32Array()
+	for j in 17:
+		var t:=j/16.
+		points.append(pivot+(tip-pivot).rotated(span*(1.-t)))
+		widths.append(.35+7.*t)
+	_flow_strip(c,points,widths,MODE_FLOW,col,.84*power)
+
 static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, dims: Vector2, opts: Dictionary):
 	var elapsed: int = int(f.get("elapsed", -1000))
 	if elapsed < 0 or elapsed > 76:
@@ -718,6 +771,7 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 	var wid: String = str(f.get("id", ""))
 	var goal: Vector2 = f.get("target", Vector2(1050.0, 440.0))
 	var port: Vector2 = f.get("port", xf.origin)
+	var confirmed:bool=f.get("confirmed",false)
 	var kin: Dictionary = f.get("kin", {})
 	var mild: bool = bool(f.get("mild", false))
 	var t_sec: float = float(f.get("time", 0.0))
@@ -734,55 +788,25 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 					_part_sprite(c, "steam_jet", xf.origin + Vector2(-10.0, -8.0), PI + 0.45, Vector2(96.0, 62.0) * wind, Color(1.0, 0.72, 0.42, 0.56 * wind * al), false)
 				elif not quiet:
 					_boss_sprite(c, "boss_bell_wave", port, w * 4.5, Vector2.ONE * (62.0 + 26.0 * (1.0 - wind)), Color(1.0, 0.86, 0.52, 0.48 * wind * al), true)
-			if stk > 0.08 and w >= hit_t - 0.10 and w < hit_t + 0.14:
-				var arc_p: Vector2 = origin + Vector2(82.0, -8.0)
-				_combat_sprite(c, "slash_steel", arc_p, -0.40 + stk * 0.48, Vector2(174.0, 186.0), Color(1.0, 0.90, 0.72, 0.78 * stk * al), false)
-				_paint_add(c, Finish.EDGE, arc_p + Vector2(14.0, 4.0), -0.22 + stk * 0.36, Vector2(168.0, 178.0), col, 0.68 * stk * al)
-			if w >= hit_t - 0.04 and w < hit_t + 0.30:
-				var u: float = clampf((w - (hit_t - 0.04)) / 0.34, 0.0, 1.0)
-				var pwr: float = (1.0 - u) * al
-				var wave_t: float = clampf((w - (hit_t - 0.04)) / 0.05, 0.0, 1.0)
-				var head: Vector2 = port.lerp(goal, 1.0 - pow(1.0 - wave_t, 2.2))
-				var axis: float = port.angle_to_point(goal)
-				_line_flow(c, port.lerp(head, 0.25), head + Vector2.from_angle(axis) * 18.0, 16.0, 36.0, -14.0 * (1.0 - u), MODE_FLOW, col, 0.72 * pwr, 14)
-			if w >= hit_t and w < hit_t + 0.30:
-				var hu: float = clampf((w - hit_t) / 0.30, 0.0, 1.0)
-				var hp: float = (1.0 - hu) * al
-				var floor_p := Vector2(goal.x, minf(650.0, goal.y + 158.0))
-				_combat_sprite(c, "shock_ring", floor_p, 0.0, Vector2(165.0 + 95.0 * hu, 56.0 + 28.0 * hu), Color(1.0, 0.90, 0.72, 0.78 * hp), false)
-				_zone_sprite(c, "hot_brand", floor_p, 0.0, Vector2(190.0 + 55.0 * hu, 62.0 + 18.0 * hu), Color(1.0, 0.84, 0.58, 0.72 * hp), false)
-				_combat_sprite(c, "blast_burst", goal, hu * 0.65, Vector2.ONE * (140.0 + 68.0 * hu), Color(1.0, 0.88, 0.66, 0.82 * hp), true)
-				if not quiet:
-					_glow_add(c, goal, 96.0 * hp, Color(col, 0.60 * hp))
-					_paint_add(c, Finish.RAYS, goal, hu * 0.5, Vector2.ONE * (155.0 + 70.0 * hu), Color("ffe49a"), 0.72 * hp)
-				if debris:
-					_part_sprite(c, "spark_burst", goal - Vector2(14.0, 0.0), PI, Vector2(150.0, 132.0), Color(1.0, 0.86, 0.60, 0.84 * hp), true)
-					for k in 3:
-						var ang: float = -PI * 0.75 + float(k) * 0.62
-						var mp: Vector2 = goal + Vector2.from_angle(ang) * (22.0 + 62.0 * hu) + Vector2(0.0, 38.0 * hu * hu)
-						_frag_sprite(c, "flame" if is_axe else "metal", mp, ang + hu * 2.4, 34.0, Color(1.0, 0.90, 0.70, 0.88 * hp), is_axe)
+			if stk > .04 and w < hit_t+.055:
+				_edge_trail(c,xf.origin,port,-1.48,col,al*stk*(1.-smoothstep(hit_t,hit_t+.055,w)))
+			if confirmed and w >= hit_t and w < hit_t+.24:
+				var u:float=(w-hit_t)/.24
+				var power:float=(1.-u)*al
+				var floor_p:=Vector2(goal.x,minf(650.,goal.y+154.))
+				_combat_sprite(c,"shock_ring",floor_p,0.,Vector2(124.+138.*u,44.+36.*u),Color(col,.84*power),false)
+				_part_sprite(c,"spark_burst",goal,PI,Vector2(140.,106.),Color(1.,.83,.52,.82*power),true)
+				if not quiet:_glow_add(c,goal,62.*power,Color(col,.42*power))
 
 		"reap_hook":
 			var col: Color = Color("6ce0c6") if mild else Color("e84868")
-			if w >= 0.08 and w < 0.42:
-				var u: float = clampf((w - 0.08) / 0.34, 0.0, 1.0)
-				var pwr: float = sin(PI * clampf(u * 1.15, 0.0, 1.0)) * (1.0 - u * 0.45) * al
-				# Inward reaping sweep: curves from behind/below target BACK toward the diver!
-				var far_p: Vector2 = goal + Vector2(58.0, 22.0)
-				var pull_p: Vector2 = goal + Vector2(-115.0, -30.0)
-				var sweep_t: float = smoothstep(0.08, 0.24, w)
-				var head: Vector2 = far_p.lerp(pull_p, sweep_t)
-				_line_flow(c, far_p.lerp(head, 0.15), head, 20.0, 8.0, -44.0 * (1.0 - u * 0.5), MODE_FLOW, col, 0.82 * pwr, 16)
-				_combat_sprite(c, "slash_blood", goal + Vector2(-14.0, -6.0), PI - 0.32 - u * 0.45, Vector2(168.0, 178.0), Color(col.lerp(Color.WHITE, 0.24), 0.82 * pwr), false)
-				_paint_add(c, Finish.EDGE, goal + Vector2(-18.0, -4.0), PI - 0.25, Vector2(158.0, 166.0), col.lightened(0.18), 0.64 * pwr)
-			if w >= 0.18 and w < 0.44:
-				var hu: float = clampf((w - 0.18) / 0.26, 0.0, 1.0)
-				var hp: float = (1.0 - hu) * al
-				_combat_sprite(c, "hit_splatter", goal + Vector2(-24.0 * hu, -8.0 * hu), PI + hu * 0.5, Vector2.ONE * (132.0 + 48.0 * hu), Color(col.lerp(Color.WHITE, 0.20), 0.84 * hp), false)
-				if not quiet:
-					_glow_add(c, goal, 78.0 * hp, Color(col, 0.56 * hp))
-				if debris:
-					_frag_sprite(c, "sparks" if mild else "drops", goal - Vector2(28.0 * hu, 6.0 * hu), PI - 0.2, 86.0 * (0.7 + 0.3 * hp), Color(col.lerp(Color.WHITE, 0.30), 0.86 * hp), true)
+			if w>=.11 and w<.26:
+				_edge_trail(c,xf.origin,port,1.27,col,al*sin(PI*(w-.11)/.15))
+			if confirmed and w>=.18 and w<.40:
+				var u:float=(w-.18)/.22
+				var power:float=al*(1.-u)
+				_paint_add(c,Finish.EDGE,goal+Vector2(22.-60.*u,12.-30.*u),PI-.26-.6*u,Vector2(138.,146.),col.lightened(.16),.92*power)
+				if debris:_frag_sprite(c,"sparks" if mild else "drops",goal-Vector2(42.*u,15.*u),PI-.2,70.,Color(col,.72*power),true)
 
 		"lunge_thrust":
 			var col := Color("f5cc74")
@@ -834,7 +858,7 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 			Ribbon._ensure_loaded()
 			var chain_tex: Texture2D = Ribbon._ribbons.get("spine", Ribbon._ribbons.get("biomech", null))
 			if w >= 0.02 and w < 0.50:
-				var fly_t: float = clampf((w - 0.02) / 0.28, 0.0, 1.0)
+				var fly_t: float = clampf((w - 0.02) / 0.33, 0.0, 1.0)
 				var ret_t: float = clampf((w - 0.36) / 0.14, 0.0, 1.0)
 				var anchor_p: Vector2 = port.lerp(goal, fly_t * (1.0 - ret_t * 0.82))
 				var sag: float = (1.0 - smoothstep(0.26, 0.35, w)) * 34.0 * sin(fly_t * PI)
@@ -852,7 +876,7 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 					_skin_strip(c, chain_tex, pts, ws, 3.2, Color("d8eef0", al))
 				_line_flow(c, xf.origin, anchor_p, 6.0, 8.0, sag * 0.5, MODE_FLOW, col, 0.45 * al, 12)
 				Art.sprite(c, "hook", anchor_p, xf.origin.angle_to_point(anchor_p), 56.0, Color(1.0, 1.0, 1.0, al))
-			if w >= 0.33 and w < 0.52:
+			if confirmed and w >= 0.35 and w < 0.52:
 				var hu: float = clampf((w - 0.33) / 0.19, 0.0, 1.0)
 				var hp: float = (1.0 - hu) * al
 				if not quiet:
@@ -950,27 +974,34 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 						var hu: float = clampf((w - hit_s) / 0.18, 0.0, 1.0)
 						_part_sprite(c, "arc_spark", goal, float(si), Vector2.ONE * (132.0 + 44.0 * hu), Color(0.76, 0.98, 1.0, 0.86 * (1.0 - hu) * al), true)
 
-		"buckshot":
-			if w < 0.20:
-				var u: float = w / 0.20
-				var pwr: float = (1.0 - u) * al
-				var axis: float = f.angle
-				_combat_sprite(c, "blast_burst", port + Vector2.from_angle(axis) * 18.0, axis, Vector2(96.0 + 46.0 * u, 118.0 + 52.0 * u), Color(1.0, 0.88, 0.62, 0.78 * pwr), true)
-				if debris:
-					_part_sprite(c, "spark_burst", port + Vector2.from_angle(axis) * 28.0, axis, Vector2(128.0, 112.0) * pwr, Color(1.0, 0.86, 0.60, 0.82 * pwr), true)
-					_frag_sprite(c, "smoke", port + Vector2(16.0, -14.0 * u), axis, 54.0 + 36.0 * u, Color(0.32, 0.28, 0.24, 0.44 * pwr), false)
-
-		"mortar_lob":
-			if w >= 0.10 and w < 0.36:
-				var u: float = clampf((w - 0.10) / 0.26, 0.0, 1.0)
-				var pwr: float = (1.0 - u) * al
-				var axis: float = f.angle
-				if not quiet:
-					_paint_add(c, Finish.RAYS, port, axis, Vector2.ONE * (86.0 * pwr), Color("ffd884"), 0.72 * pwr)
-				if debris:
-					_part_sprite(c, "steam_puff", port + Vector2.from_angle(axis) * (18.0 + 32.0 * u), axis, Vector2.ONE * (64.0 + 54.0 * u), Color(0.76, 0.70, 0.62, 0.56 * pwr), false)
+		"buckshot","mortar_lob","ballistic":
+			if not f.has("ready_aim"):return
+			var kick:float=f.recoil
+			if kick<.01:return
+			var dir:=Vector2.from_angle(f.angle)
+			var col:=Color("b6ff56") if wid=="evo_ocular_rifle" else Color("ffc268")
+			var span:=46. if wid=="evo_ocular_rifle" else 74.
+			_paint_add(c,Finish.TRAIL,port+dir*span*.32,f.angle,Vector2(span,span*.46),col,.94*kick*al)
+			if not quiet:_glow_add(c,port,span*.64,Color(col,.64*kick*al))
+			if wid=="mortar" and debris:
+				_part_sprite(c,"steam_puff",port+dir*16.,f.angle,Vector2(84.,62.),Color(.91,.83,.72,.6*kick*al),false)
+			if wid=="evo_ocular_rifle":
+				var eye:Vector2=xf*((Vector2(.58,.37)-f.grip)*dims)
+				_glow_add(c,eye,14.,Color(col,.72*kick*al))
 
 		"bow_draw":
+			if Bows.COLORS.has(wid) and f.has("release"):
+				var hue:=Bows.color(wid,mild,f.get("aim_index",0))
+				var tension:float=f.bow_draw*al
+				_glow_add(c,port,34.,Color(hue,.65*tension))
+				_paint_add(c,Finish.MIST,port,t_sec,Vector2.ONE*74.,hue,tension*.7)
+				if not quiet:
+					for j in f.shots:
+						var phase:float=(elapsed-f.release-j*f.spacing)/10.
+						if phase<0. or phase>=1.:continue
+						var at:Vector2=f.ports[j%3] if wid=="volley" else port
+						_paint_add(c,Finish.FILM,at,f.angle,Vector2(32.,64.+62.*phase),Bows.color(wid,mild,j),al*(1.-phase))
+				return
 			var draw_t: float = float(f.get("bow_draw", 0.0))
 			if draw_t > 0.08 and not quiet:
 				var nock: Vector2 = xf * Vector2(-dims.x * 0.16, 0.0)
@@ -978,9 +1009,10 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 			if w >= 0.12 and w < 0.26 and not quiet:
 				var ru: float = (w - 0.12) / 0.14
 				_paint_add(c, Finish.FILM, port, f.angle, Vector2(18.0, 62.0 * (0.7 + 0.5 * ru)), Color("ffe6a8"), 0.58 * (1.0 - ru) * al)
-			if wid == "harpoon" and w >= 0.10 and w < 0.36:
-				var hu: float = clampf((w - 0.10) / 0.26, 0.0, 1.0)
-				_line_flow(c, port, port.lerp(goal, hu), 5.0, 7.0, -18.0 * sin(hu * PI), MODE_FLOW, Color("ffb870"), 0.56 * (1.0 - hu * 0.4) * al, 12)
+			if wid=="harpoon" and draw_t>.02 and w<.14:
+				var nock:Vector2=xf*((Vector2(.35-.18*draw_t,.40)-f.grip)*dims)
+				for tip in [Vector2(.62,.065),Vector2(.42,.90)]:
+					Brush.shard(c,xf*((tip-f.grip)*dims),nock,1.45,Color(1.,.85,.56,al*draw_t))
 
 		"ritual_manifest":
 			# Magic manifests AT THE TARGET (or siphons BACK to chalice) — never a flat colored beam from hand!
@@ -992,45 +1024,14 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 				var fcol := Color("73e7ff") if wid == "frost" else (Color("ff9952") if wid == "sun" else (Color("99abff") if wid == "storm" else (Color("6ce0c6") if wid == "blood" and mild else (Color("ff5c7c") if wid == "blood" else Color("c48aff")))))
 				_paint_add(c, Finish.SIGIL, port, t_sec * 1.4, Vector2.ONE * (62.0 + 18.0 * ch), fcol, 0.58 * ch)
 			match wid:
-				"frost":
-					# Ground rune builds under target -> crystalline ice spire erupts UPWARD from ground!
-					var floor_p := Vector2(goal.x, minf(650.0, goal.y + 132.0))
-					if w >= 0.06 and w < 0.46:
-						var ru: float = smoothstep(0.06, 0.18, w) * (1.0 - smoothstep(0.36, 0.46, w)) * al
-						_zone_sprite(c, "frost_cage", floor_p, t_sec * 0.4, Vector2(180.0, 78.0), Color(0.75, 0.96, 1.0, 0.68 * ru), false)
-					if w >= 0.28 and w < 0.58:
-						var hu: float = clampf((w - 0.28) / 0.30, 0.0, 1.0)
-						var hp: float = (1.0 - hu) * al
-						var rise: float = smoothstep(0.0, 0.35, hu)
-						_part_sprite(c, "frost_mist", goal + Vector2(0.0, 32.0 - 48.0 * rise), hu * 0.3, Vector2(150.0, 185.0 * (0.5 + 0.5 * rise)), Color(0.80, 0.97, 1.0, 0.80 * hp), true)
-						for k in 3:
-							var sx: float = float(k - 1) * 34.0
-							var ip := Vector2(goal.x + sx, lerpf(floor_p.y, goal.y - 24.0, rise))
-							_frag_sprite(c, "ice", ip, (float(k - 1) * 0.22), 68.0 + 22.0 * rise, Color(0.84, 0.98, 1.0, 0.90 * hp), true)
-						if not quiet:
-							_part_sprite(c, "arc_spark", goal, 0.0, Vector2.ONE * (128.0 + 42.0 * hu), Color(0.78, 0.98, 1.0, 0.82 * hp), true)
-				"sun":
-					# Ground brand ignites -> solar flare DESCENDS from above onto target!
-					if w >= 0.06 and w < 0.36:
-						var ru: float = smoothstep(0.06, 0.16, w) * (1.0 - smoothstep(0.28, 0.36, w)) * al
-						_zone_sprite(c, "hot_brand", goal + Vector2(0.0, 88.0), 0.0, Vector2(175.0, 66.0), Color(1.0, 0.82, 0.48, 0.68 * ru), false)
-					if w >= 0.22 and w < 0.54:
-						var hu: float = clampf((w - 0.22) / 0.32, 0.0, 1.0)
-						var hp: float = (1.0 - hu) * al
-						var drop_y: float = lerpf(-160.0, 0.0, smoothstep(0.0, 0.32, hu))
-						var sun_p := goal + Vector2(0.0, drop_y)
-						_boss_sprite(c, "boss_aura_fire", sun_p, hu * 2.2, Vector2.ONE * (135.0 + 65.0 * hu), Color(1.0, 0.86, 0.52, 0.82 * hp), true)
-						_combat_sprite(c, "blast_burst", goal, hu * 0.6, Vector2.ONE * (145.0 + 60.0 * hu), Color(1.0, 0.90, 0.64, 0.84 * hp), true)
-						if not quiet:
-							_paint_add(c, Finish.RAYS, sun_p, hu * 0.8, Vector2.ONE * (165.0 + 55.0 * hu), Color("ffe48a"), 0.80 * hp)
 				"storm":
 					# Sky-charge gathers high above target -> vertical lightning strikes DOWN from the sky!
 					var sky_p := goal + Vector2(0.0, -245.0)
 					if w >= 0.06 and w < 0.34:
 						var su: float = smoothstep(0.06, 0.20, w) * (1.0 - smoothstep(0.28, 0.34, w)) * al
 						_boss_sprite(c, "boss_abyss_vortex", sky_p, t_sec * 2.4, Vector2(140.0, 68.0), Color(0.68, 0.82, 1.0, 0.76 * su), true)
-					if w >= 0.22 and w < 0.52:
-						var hu: float = clampf((w - 0.22) / 0.30, 0.0, 1.0)
+					if confirmed and w >= 0.30 and w < 0.60:
+						var hu: float = clampf((w - 0.30) / 0.30, 0.0, 1.0)
 						var hp: float = (1.0 - hu) * al
 						_line_flow(c, sky_p, goal + Vector2(0.0, 16.0), 22.0, 30.0, 10.0 * sin(w * 28.0), MODE_ELECTRIC, Color("84b8ff"), 0.94 * hp, 18)
 						_part_sprite(c, "arc_bolt", sky_p.lerp(goal, 0.5), PI * 0.5, Vector2(260.0, 74.0), Color(0.80, 0.92, 1.0, 0.82 * hp), true)
@@ -1040,17 +1041,17 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 				"blood":
 					# REVERSE SIPHON: organic crimson/teal vein pulls FROM target BACK into the chalice!
 					var bcol: Color = Color("6ce0c6") if mild else Color("ff3b60")
-					if w >= 0.10 and w < 0.50:
-						var u: float = clampf((w - 0.10) / 0.40, 0.0, 1.0)
+					if confirmed and w >= 0.30 and w < 0.66:
+						var u: float = clampf((w - 0.30) / 0.36, 0.0, 1.0)
 						var pwr: float = sin(PI * u) * al
-						var pull_head: Vector2 = goal.lerp(port, smoothstep(0.10, 0.36, w))
+						var pull_head: Vector2 = goal.lerp(port, smoothstep(0.30, 0.56, w))
 						_line_flow(c, goal, pull_head, 16.0, 10.0, -42.0 * sin(PI * u), MODE_BIO_SURGE, bcol, 0.88 * pwr, 18)
 						_combat_sprite(c, "hit_splatter", goal, u * 0.8, Vector2.ONE * (112.0 + 34.0 * u), Color(bcol.lerp(Color.WHITE, 0.2), 0.76 * pwr), false)
 						if not quiet:
 							_glow_add(c, port, 46.0 * pwr, Color(bcol.lightened(0.2), 0.62 * pwr))
 						if debris:
 							_frag_sprite(c, "sparks" if mild else "drops", goal.lerp(port, u), goal.angle_to_point(port), 58.0, Color(bcol.lerp(Color.WHITE, 0.25), 0.82 * pwr), true)
-				"hex", "evo_singularity":
+				"hex":
 					# Occult vortex / singularity expands at target then IMPLODES inward!
 					var hcol := Color("b868ff")
 					if w >= 0.06 and w < 0.54:
@@ -1072,3 +1073,48 @@ static func draw_force_vfx(c, f: Dictionary, origin: Vector2, xf: Transform2D, d
 						_zone_sprite(c, "blight_cloud", goal, u * 0.5, Vector2.ONE * (152.0 + 48.0 * u), Color(0.74, 0.96, 0.52, 0.68 * pwr), false)
 						if debris:
 							_part_sprite(c, "spore_wisp", goal + Vector2(0.0, -18.0 * u), -u * 0.4, Vector2.ONE * (138.0 + 44.0 * u), Color(0.78, 0.98, 0.56, 0.72 * pwr), true)
+
+# One event drives both sides of the figure. No combat RNG or wall-clock timers.
+static func suture(c,feet:Vector2,age:float,power:float,front:bool,detail:bool):
+	if power<.01:return
+	var mint:=Color("39efbb")
+	var ivory:=Color("ffe6a1")
+	var rise:=smoothstep(0.,.94,age)
+	if not front:
+		c.glow(feet-Vector2(0.,6.),186.,Color(mint,power*.50),.18)
+		c.glow(feet-Vector2(0.,105.+50.*rise),160.,Color(mint,power*.26),1.36)
+		for side in [-1.,1.]:
+			var center:=feet+Vector2(side*50.,-88.-88.*rise)
+			_part_sprite(c,"frost_mist",center,side*.32,Vector2(102.,210.),Color(.38,1.,.69,power*.34))
+		return
+	# Folded silk rises up the flanks. The near pass only crosses below the waist.
+	for j in 3:
+		var pts:=PackedVector2Array()
+		var widths:=PackedFloat32Array()
+		var opacity:=PackedFloat32Array()
+		var hand:=1. if j==0 else -1.
+		for k in 35:
+			var u:=k/34.
+			var theta:=u*4.4-2.2-age*2.15+j*.37
+			var x:=hand*(88.+14.*sin(u*5.+age*3.))*cos(theta)
+			var y:=-8.-(172.+68.*rise)*u-45.*rise+15.*sin(theta)
+			var fade:=smoothstep(9.,67.,absf(x))
+			if j==2:
+				x=(u-.5)*210.
+				y=-29.-67.*rise+23.*sin(u*PI)-22.*u
+				fade=.52+.38*absf(u*2.-1.)
+			pts.append(feet+Vector2(x,y))
+			widths.append((16. if j==2 else 23.)*(.55+.65*sin(PI*u)))
+			opacity.append(fade*(.60 if x>0. and y< -92. else 1.))
+		_flow_strip(c,pts,widths,MODE_SUTURE,mint,power*.78,opacity)
+	if not detail:return
+	for i in 20:
+		var seed:=fposmod(float(i)*.618034,1.)
+		var u:=fposmod(seed+age*(.66+.09*(i%4)),1.)
+		var side:=1. if i%2==0 else -1.
+		var x:=side*(35.+60.*fposmod(i*.347,1.)+13.*sin(6.*u+i))
+		var p:=feet+Vector2(x,-12.-u*246.)
+		var a:=sin(PI*u)*power
+		var col:=ivory if i%3==0 else mint
+		_glow_add(c,p,5.+6.*seed,Color(col,a*.30))
+		_part_sprite(c,"sacred_mote",p,age*.53+i,Vector2.ONE*(6.+seed*11.),Color(col,a*.70),true)

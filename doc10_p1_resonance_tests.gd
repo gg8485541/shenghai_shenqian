@@ -93,7 +93,37 @@ func _test_scenes_compile():
 	ok(lab_scn != null, "lab.tscn 应正常加载")
 	ok(reef_scn != null, "reef.tscn 应正常加载")
 
+func _test_weapon_sources():
+	var ids:=[0,2,-1,-1,-1,-1]
+	var fx:={0:{"weapon":"seasons"},1:{"weapon":"volley","weapon_level":10,"weapon_quality":"gold","weapon_picks":{"10":"a"}}}
+	ok(_find(Circuit.compute_resonances(ids,fx),"superconduct").state=="active","霜焰供霜、鸦群超导")
+	fx[1].weapon_level=9
+	ok(_find(Circuit.compute_resonances(ids,fx),"superconduct").state=="near","低阶短弓无超导")
+	fx[1].weapon_level=15
+	fx[1].weapon_picks.clear()
+	ok(_find(Circuit.compute_resonances(ids,fx),"superconduct").state=="near","未选专精")
+	ids[2]=4
+	fx[1].weapon="venom"
+	ok(_find(Circuit.compute_resonances(ids,fx),"blight_burn").state=="active","灯笼供孢、锅炉引爆")
+	ids[1]=-1
+	ok(_find(Circuit.compute_resonances(ids,fx),"blight_burn").state=="near","空槽不提供孢蚀")
+
+func _test_element_branches():
+	var ids:=[0,2,-1,-1,-1,-1]
+	var fx:={0:{"weapon":"seasons","weapon_level":10,"weapon_quality":"gold","weapon_picks":{"10":"a"}},1:{"weapon":"venom","weapon_level":10,"weapon_quality":"gold","weapon_picks":{"10":"b"}}}
+	ok(_find(Circuit.compute_resonances(ids,fx),"blight_burn").state=="active","剑雨可用灯笼供孢")
+	fx[0].weapon_picks["10"]="b"
+	var cross:=Circuit.compute_resonances(ids,fx)
+	ok(_find(cross,"thermal_shock").state=="active","双极交锋热爆")
+	ok(_find(cross,"blight_burn").state=="near","双极交锋不消耗孢蚀")
+	ok(_find(cross,"fester_rot").state=="near","母孢缺流血")
+	fx[0].weapon="volley"
+	fx[0].weapon_picks["10"]="a"
+	ok(_find(Circuit.compute_resonances(ids,fx),"fester_rot").state=="active","鸦影箭雨供血")
+
 func _init():
+	_test_element_branches()
+	_test_weapon_sources()
 	_test_all_badges()
 	_test_real_combat_triggers()
 	_test_scenes_compile()

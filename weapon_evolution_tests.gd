@@ -311,5 +311,7 @@ func run():
 		await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(lab.path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(lab.path+".prev"))
+	root.get_node("AudioHub").stop_bgm(0.)
+	await create_timer(.3).timeout
 	print("WEAPON_EVOLUTION_TESTS passed=",passed," failed=",failed)
 	quit(1 if failed else 0)

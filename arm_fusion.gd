@@ -1,4 +1,5 @@
 extends RefCounted
+const Ritual=preload("res://ritual_cast.gd")
 # Presentation only. Slot age owns the limb, weapon age owns the attachment.
 const DiverRig=preload("res://diver.gd")
 const Parts=preload("res://part_vfx.gd")
@@ -214,6 +215,85 @@ static func _force_kinematics(style:String,id:String,wt:float)->Dictionary:
 	return {"wind":wind,"strike":strike,"hold":hold,"rebound":rebound,"active":act,"surge":surge,
 		"bow_draw":bow_draw,"shift":shift,"rot":rot,"stretch":stretch,"weight":weight}
 
+# Visual release ticks only. Circuit still owns all impact deadlines.
+const Bows=preload("res://bow_effects.gd")
+const RANGED_RELEASE={"markbow":14,"viper":8,"volley":10,"leech":12,"evo_bonewing_bow":10,"evo_rail_crossbow":16,"scatter":4,"mortar":16,"harpoon":14,"evo_ocular_rifle":4}
+const RANGED_INTERVAL={"volley":4,"evo_bonewing_bow":14,"scatter":2,"mortar":24,"harpoon":0,"evo_ocular_rifle":9}
+
+static func release_tick(id:String,index:int)->int:
+	return RANGED_RELEASE[id]+int(RANGED_INTERVAL.get(id,0))*index
+
+static func ranged_lift(id:String,index:int,from:Vector2,to:Vector2)->float:
+	match id:
+		"mortar":return -clampf(minf(from.y,to.y)-188.,34.,152.)
+		"scatter":return [-32.,0.,32.][posmod(index,3)]
+		"harpoon":return -16.
+		"markbow":return -24.
+		"leech":return -32.
+		"volley":return [-65.,-22.,28.][posmod(index,3)]
+		"evo_bonewing_bow":return -44. if index%2==0 else 32.
+	return 0.
+
+static func ranged_pose(f:Dictionary):
+	if not RANGED_RELEASE.has(f.id):return
+	var w:float=f.elapsed*.01
+	var first:float=release_tick(f.id,0)*.01
+	var last:=first
+	if f.id in ["scatter","evo_ocular_rifle"]:last=release_tick(f.id,2)*.01
+	var bow:=Bows.COLORS.has(f.id)
+	if bow:
+		f.release=release_tick(f.id,0)
+		f.spacing=int(RANGED_INTERVAL.get(f.id,0))
+		last=release_tick(f.id,maxi(0,f.shots-1))*.01
+	var ready:=smoothstep(0.,first,w)*(1.-smoothstep(last+.065,last+.25,w))
+	var recoil:=0.
+	for j in (f.shots if bow else (3 if f.id=="evo_ocular_rifle" else 1)):
+		var dt:float=w-.01*release_tick(f.id,j)
+		recoil=maxf(recoil,smoothstep(0.,.022,dt)*(1.-smoothstep(.022,.09,dt)))
+	var side:bool=f.slot==1
+	var offset:=Vector2(46.,-50.)
+	match f.id:
+		"mortar":
+			offset=Vector2(28.,-70.)
+			if f.part==10:offset+=Vector2(42.,-11.)*f.stroke
+		"harpoon":
+			offset=Vector2(104.,22.) if side else Vector2(58.,-55.)
+			f.bow_draw=f.kin.bow_draw
+			offset.x-=14.*f.bow_draw
+		"evo_ocular_rifle":
+			offset=Vector2(52.,-55.)
+			if f.part==38:offset.x+=22.
+	if side and f.id!="harpoon":offset.y=48.
+	if f.slot==4:offset=Vector2(22.,-42.)
+	if bow:
+		var draw:=0.
+		for j in f.shots:
+			var left:float=release_tick(f.id,j)-f.elapsed
+			draw=maxf(draw,(1.-smoothstep(0.,minf(f.release,11.),left))*smoothstep(-3.,0.,left))
+		f.bow_draw=draw
+		if f.slot==0:offset=Vector2(88.,-67.)
+		elif side:offset=Vector2(110.,24.)
+		else:offset=Vector2(48.,-36.)
+		offset.x-=18.*draw
+		f.length*=1.+ready*(.23 if f.slot!=4 else .08)
+	var strength:=16. if f.id in ["scatter","mortar"] else 9.
+	f.offset=f.offset.lerp(offset,ready)+Vector2(-strength,3.)*recoil
+	f.scale=lerpf(f.scale,1.,ready)
+	f.length*=1.+.26*ready
+	f.ready_aim=ready
+	f.recoil=recoil
+
+static func aim_ranged(f:Dictionary,p:Vector2,dims:Vector2):
+	if not f.has("ready_aim"):return
+	var a:float=p.angle_to_point(f.target)
+	var muzzle:Vector2=(f.binding.tip-f.grip)*dims*f.scale
+	# Solve the initial tangent from the muzzle, not from the wrist.
+	for j in 3:
+		var start:=p+muzzle.rotated(a)
+		var lift:=ranged_lift(f.id,f.get("aim_index",1),start,f.target)
+		a=(f.target-start+Vector2(0,4.*lift)).angle()
+	f.angle=lerp_angle(f.angle,a,f.ready_aim)-f.recoil*(.17 if f.id=="scatter" else .065)
+
 static func handles_flight(held:Dictionary,m:Dictionary)->bool:
 	if held.is_empty() or m.has("evolution") or m.has("mastery"):return false
 	var wid:=str(m.get("weapon",""))
@@ -221,7 +301,7 @@ static func handles_flight(held:Dictionary,m:Dictionary)->bool:
 	if held.get("coupled",false):
 		return int(m.get("index",0))<(2 if wid=="repeater" else 1)
 	if held.has("action"):return false
-	if wid in INK_IDS:return false
+	if wid in INK_IDS or Ritual.applies(m):return false
 	var style:=str(held.get("force_style",""))
 	if style not in DIRECT_FORCE_STYLES:return false
 	var max_idx:=2 if wid in ["twin","evo_jellyfish"] else 1
@@ -256,7 +336,7 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 	var rotor:bool=binding.visual=="rotor"
 	var split:=smoothstep(0.,.095,age)*(1.-smoothstep(.51,.64,age))
 	var phase:=TAU*4.*smoothstep(.055,.57,age)
-	var thrown:=id=="disc" and elapsed>=0 and elapsed<82
+	var thrown:=id=="disc" and elapsed>=Ritual.THROW and elapsed<82
 	var length:=88. if family=="冷兵器" else 78.
 	var offset:=Vector2(14.,-31.) if not side else Vector2(26.,16.)
 	var turn:=-.12 if not side else .11
@@ -399,6 +479,34 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 					offset+=Vector2(6.+16.*tuck,-20.-pad)
 				_:
 					offset.y-=pad
+	# The shoulder follows the organ. Restore only the missing local wrist travel.
+	var body_mul:=kin_mul
+	if binding.visual=="" and family=="冷兵器" and not pierce and binding.socket!="levitate":
+		var swing:=clampf(kin.wind+kin.strike+.42*kin.rebound,0.,1.)
+		turn+=kin.rot*(1.-kin_mul)
+		offset+=kin.shift*(1.-kin_mul)
+		kin_mul=1.
+		if fstyle=="heavy_slam":
+			var down:float=kin.strike
+			var ext:=Vector2(44.+kin.shift.x+26.*down,-52.+kin.shift.y)
+			if part==10:ext.x+=30.*down
+			offset=offset.lerp(ext,swing)
+			turn=lerpf(turn,-.18+kin.rot,swing)
+			length*=1.+.34*swing
+		elif fstyle=="reap_hook":
+			var reach:=Vector2(101.+kin.shift.x,22.+kin.shift.y-14.*kin.wind)
+			if not side:reach.y-=56.
+			offset=offset.lerp(reach,swing)
+			turn=lerpf(turn,.06+kin.rot-.22*kin.wind,swing)
+			length*=1.+.35*swing
+		scale=lerpf(scale,1.,swing)
+	if id=="sun":
+		var gather:=smoothstep(0.,.10,wt)*(1.-smoothstep(.11,.17,wt))
+		var press:=smoothstep(.09,.16,wt)*(1.-smoothstep(.20,.38,wt))
+		offset+=Vector2(-14.*gather+46.*press,-18.*gather-14.*press)
+		turn+=.18*press-.23*gather
+	elif id=="disc":
+		offset+=Vector2(-18.,-16.)*kin.wind+Vector2(42.,-12.)*kin.strike
 	var grip:Vector2=binding.grip
 	return {"part":part,"slot":slot,"id":id,"system":system,"family":family,"age":age,
 		"elapsed":elapsed,"active":active,"stroke":stroke,"kick":kick,"swing":independent,
@@ -408,7 +516,7 @@ static func profile(slot:int,part:int,id:String,family:String,age:float,elapsed:
 		"tension":tension,"beat":beat,"cover":cover,"growth":growth,"flare":flare,
 		"force_style":fstyle,"kin":kin,"wep_wind":kin.wind*kin_mul,"wep_drive":kin.strike*kin_mul,
 		"wep_recoil":kin.rebound*kin_mul,"wep_weight":kin.weight,"bow_draw":kin.bow_draw*kin_mul,
-		"role":"primary","visual_weight":1.,"vfx_gain":1.,"depth_order":1,"hierarchy_fan":Vector2.ZERO,
+		"body_mul":body_mul,"role":"primary","visual_weight":1.,"vfx_gain":1.,"depth_order":1,"hierarchy_fan":Vector2.ZERO,
 		"time":0.,"target":Vector2(1050.,440.),"mild":false}
 
 static func prepare(room,pose:Dictionary,weapons)->Dictionary:
@@ -442,6 +550,7 @@ static func prepare(room,pose:Dictionary,weapons)->Dictionary:
 		if pose.has("install"):
 			f.scale*=smoothstep(.52,.86,pose.install.progress[slot])
 		var lock:Dictionary=room.events.get("fusion_target"+str(slot),{})
+		f.confirmed=lock.get("hit",false)
 		if not lock.is_empty() and elapsed>=0 and elapsed<85:
 			if not lock.get("hit",false):
 				# Mirror Circuit.impacts while the primary shot is in flight.
@@ -472,8 +581,42 @@ static func prepare(room,pose:Dictionary,weapons)->Dictionary:
 			elif f.binding.visual=="torch":pose.torch=true
 			elif f.binding.visual=="porcelain":pose.porcelain=true
 			elif f.binding.visual=="optic":pose.optic=true
+		if id=="gun" and not f.get("coupled",false):
+			# Use the most recent real nail, including the delayed rear payload.
+			for j in range(room.d.flights.size()-1,-1,-1):
+				var row=room.d.flights[j]
+				if row[2]!=slot or row.size()<5 or not row[4] is Dictionary:continue
+				var nail:Dictionary=row[4]
+				if nail.get("weapon","")!="gun" or not nail.has("mastery") or nail.has("evolution"):continue
+				var dt:int=room.d.clock-nail.start
+				if dt<0:continue
+				if room.d.active(row[1]):f.target=room.point(row[1])
+				f.ready_aim=1.-smoothstep(10.,22.,dt)
+				f.recoil=smoothstep(0.,2.,dt)*(1.-smoothstep(2.,8.,dt))
+				f.offset+=Vector2(22.-(17. if nail.mastery.branch=="b" else 9.)*f.recoil,-15.)*f.ready_aim
+				break
+		if RANGED_RELEASE.has(id):
+			f.shots=0
+			for flight in room.d.flights:
+				if flight[2]!=slot or not (flight[4] is Dictionary):continue
+				var shot:Dictionary=flight[4]
+				if shot.get("weapon","")!=id or shot.has("evolution") or shot.has("mastery"):continue
+				if f.shots==0 and not Bows.COLORS.has(id):
+					if room.d.active(flight[1]):f.target=room.point(flight[1])
+					break
+				if f.shots==0 or elapsed>=release_tick(id,shot.index):
+					f.aim_index=int(shot.index)
+					if room.d.active(flight[1]):f.target=room.point(flight[1])
+				f.shots=maxi(f.shots,int(shot.index)+1)
+			if Bows.COLORS.has(id):
+				# Keep the observed count through recovery after the last flight expires.
+				lock.bow_count=maxi(int(lock.get("bow_count",0)),f.shots)
+				f.shots=maxi(1,lock.bow_count)
+			ranged_pose(f)
 		frames[slot]=f
 	_assign_hierarchy(frames,pose)
+	if frames.has(1) and frames[1].id=="harpoon" and frames.has(0):
+		frames[1].offset.y+=34.*frames[1].ready_aim
 	return frames
 
 static func _assign_hierarchy(frames:Dictionary,pose:Dictionary):
@@ -484,7 +627,7 @@ static func _assign_hierarchy(frames:Dictionary,pose:Dictionary):
 		if not frames.has(slot):continue
 		var f:Dictionary=frames[slot]
 		var w_act:float=float(f.kin.active)
-		var o_act:float=maxf(float(f.active),maxf(float(f.launch),float(f.split)))
+		var o_act:float=maxf(float(f.active),maxf(float(f.launch),float(f.split) if f.rotor else 0.))
 		var act:=maxf(w_act,o_act)
 		var score:=act*100.
 		if act>0.08:
@@ -513,13 +656,13 @@ static func _assign_hierarchy(frames:Dictionary,pose:Dictionary):
 			elif rk==1:
 				f.role="secondary"
 				f.visual_weight=0.78
-				f.vfx_gain=0.58
+				f.vfx_gain=0.46
 				f.depth_order=1
 				f.hierarchy_fan=Vector2(-10.,22. if slot==1 else -24.)
 			else:
 				f.role="support"
 				f.visual_weight=0.62
-				f.vfx_gain=0.40
+				f.vfx_gain=0.32
 				f.depth_order=0
 				f.hierarchy_fan=Vector2(-16.,-34.)
 		else:
@@ -532,9 +675,9 @@ static func _assign_hierarchy(frames:Dictionary,pose:Dictionary):
 		var primary_slot:int=active_list[0].slot
 		var pf:Dictionary=frames[primary_slot]
 		if primary_slot in [0,1] and pf.binding.visual!="mantis":
-			pose.wep_wind=float(pf.wep_wind)
-			pose.wep_drive=float(pf.wep_drive)
-			pose.wep_recoil=float(pf.wep_recoil)
+			pose.wep_wind=float(pf.kin.wind)*pf.body_mul
+			pose.wep_drive=float(pf.kin.strike)*pf.body_mul
+			pose.wep_recoil=float(pf.kin.rebound)*pf.body_mul
 			pose.wep_heavy=float(pf.wep_weight) if str(pf.force_style) in heavy_styles else 0.0
 
 static func image_frame(f:Dictionary,p:Vector2)->Transform2D:
@@ -547,11 +690,46 @@ static func dimensions(f:Dictionary)->Vector2:
 	var size:=tex.get_size()
 	return size*(f.length/maxf(size.x,size.y))
 
+# The bow atlas includes a loaded tip. Retract it from the rail during flight.
+static func rail_fraction(f:Dictionary)->float:
+	if Bows.CUT.has(f.id) and f.has("release") and f.elapsed>=f.release:
+		var reload_at:float=f.release+f.spacing*(f.shots-1)+19.
+		return lerpf(Bows.CUT[f.id],1.,smoothstep(reload_at,reload_at+14.,f.elapsed))
+	if f.id!="harpoon" or f.elapsed<release_tick("harpoon",0):return 1.
+	return lerpf(.815,1.,smoothstep(36.,50.,float(f.elapsed)))
+
+# The three crow points share one atlas. Only retract the fired row.
+# Preserve both metal runners when the rail's central charge is discharged.
+static func draw_loaded_rows(c,f:Dictionary,tex:Texture2D,dims:Vector2,tint:Color,clip:=0.,pull:=0.)->bool:
+	if not f.has("release") or f.elapsed<f.release or f.id not in ["volley","evo_rail_crossbow"]:return false
+	var crow:bool=f.id=="volley"
+	var edges:=[0.,.465,.535,1.] if crow else [0.,.39,.61,1.]
+	var reload_at:float=f.release+f.spacing*(f.shots-1)+19.
+	var reload:=smoothstep(reload_at,reload_at+14.,f.elapsed)
+	for j in 3:
+		var end:=1.
+		if crow and j<f.shots and f.elapsed>=f.release+f.spacing*j:end=lerpf(.80,1.,reload)
+		if not crow and j==1:end=lerpf(.55,1.,reload)
+		if end<=clip:continue
+		var uv:=Vector2(clip,edges[j])
+		var span:=Vector2(end-clip,edges[j+1]-edges[j])
+		var dst:=Rect2((uv-f.grip)*dims-Vector2(pull,0.),span*dims)
+		c.draw_texture_rect_region(tex,dst,Rect2(uv*tex.get_size(),span*tex.get_size()),tint)
+	return true
+
 static func draw_sprite(c,f:Dictionary,xf:Transform2D,dims:Vector2,tint:=Color.WHITE):
 	var tex:=Art.texture(f.id)
 	if tex:
 		c.draw_set_transform_matrix(xf)
-		c.draw_texture_rect(tex,Rect2(-f.grip*dims,dims),false,tint)
+		if draw_loaded_rows(c,f,tex,dims,tint):
+			c.draw_set_transform_matrix(Transform2D.IDENTITY)
+			return
+		var fraction:=rail_fraction(f)
+		if fraction<1.:
+			var cut:=Vector2(fraction,1.)
+			c.draw_texture_rect_region(tex,Rect2(-f.grip*dims,dims*cut),Rect2(Vector2.ZERO,tex.get_size()*cut),tint)
+		else:
+			c.draw_texture_rect(tex,Rect2(-f.grip*dims,dims),false,tint)
 		c.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 static func draw_clipped_sprite(c,f:Dictionary,xf:Transform2D,dims:Vector2,cover:float,pull_in:float,tint:=Color.WHITE):
@@ -560,10 +738,13 @@ static func draw_clipped_sprite(c,f:Dictionary,xf:Transform2D,dims:Vector2,cover
 	var tex:=Art.texture(f.id)
 	if tex==null:return
 	var ts:=tex.get_size()
-	var src:=Rect2(ts.x*clip_frac,0.,ts.x*(1.-clip_frac),ts.y)
-	var dst:=Rect2((clip_frac-f.grip.x)*dims.x-pull_in,-f.grip.y*dims.y,(1.-clip_frac)*dims.x,dims.y)
+	var visible:=rail_fraction(f)-clip_frac
+	if visible<=0.:return
+	var src:=Rect2(ts.x*clip_frac,0.,ts.x*visible,ts.y)
+	var dst:=Rect2((clip_frac-f.grip.x)*dims.x-pull_in,-f.grip.y*dims.y,dims.x*visible,dims.y)
 	c.draw_set_transform_matrix(xf)
-	c.draw_texture_rect_region(tex,dst,src,tint)
+	if not draw_loaded_rows(c,f,tex,dims,tint,clip_frac,pull_in):
+		c.draw_texture_rect_region(tex,dst,src,tint)
 	c.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 static func skin(c,tex:Texture2D,path:PackedVector2Array,widths:PackedFloat32Array,repeats:float,tint:Color,lo:=.0,hi:=1.):
@@ -608,7 +789,9 @@ static func outlet(f:Dictionary,xf:Transform2D,dims:Vector2)->Vector2:
 		var ports:=PackedVector2Array()
 		for tip in Catalog.PORTS[f.id]:ports.append(xf*((tip-f.grip)*dims))
 		f.ports=ports
-	return xf*((f.binding.tip-f.grip)*dims)
+	var tip:Vector2=f.binding.tip
+	if f.id=="harpoon" or Bows.CUT.has(f.id):tip.x=minf(tip.x,rail_fraction(f))
+	return xf*((tip-f.grip)*dims)
 
 static func floating(c,f:Dictionary,origin:Vector2,dims:Vector2,opts:Dictionary={})->bool:
 	if f.binding.socket!="levitate":return false
@@ -619,7 +802,23 @@ static func floating(c,f:Dictionary,origin:Vector2,dims:Vector2,opts:Dictionary=
 	f.mount=p
 	f.port=outlet(f,xf,dims)
 	if f.scale>.01:
-		draw_sprite(c,f,xf,dims)
+		if f.id in Ritual.Blades.IDS and f.id!="seasons" and f.elapsed>=0 and f.elapsed<58:
+			var alpha:=smoothstep(42.,58.,f.elapsed)
+			Art.sprite(c,f.id,p,f.angle,maxf(dims.x,dims.y)*f.scale,Color(1.,1.,1.,alpha))
+		elif f.id in ["split","seasons"] and f.elapsed>=0 and f.elapsed<70:
+			# The two blades share a sprite. Fade each row as its matching sword manifests.
+			var tex:=Art.texture(f.id)
+			c.draw_set_transform_matrix(xf)
+			for j in 2:
+				var age:float=f.elapsed-14.*j
+				var alpha:=1.-smoothstep(0.,7.,age)+smoothstep(46.,56.,age)
+				var uv:=Vector2(0.,.5*j)
+				var span:=Vector2(1.,.5)
+				var dst:=Rect2((uv-f.grip)*dims,dims*span)
+				c.draw_texture_rect_region(tex,dst,Rect2(uv*tex.get_size(),span*tex.get_size()),Color(1.,1.,1.,alpha))
+			c.draw_set_transform_matrix(Transform2D.IDENTITY)
+		else:
+			draw_sprite(c,f,xf,dims)
 		CoupledVfx.draw_force_vfx(c,f,origin,xf,dims,opts)
 	return true
 
@@ -779,6 +978,7 @@ static func draw_bio(c,f:Dictionary,origin:Vector2,opts:Dictionary,dims:Vector2)
 	if floating(c,f,origin,dims,opts):return
 	var fan:Vector2=f.get("hierarchy_fan",Vector2.ZERO)*0.35
 	var p:Vector2=origin+f.offset+fan
+	aim_ranged(f,p,dims)
 	var xf:=image_frame(f,p)
 	f.anchor=origin
 	f.mount=p
@@ -981,6 +1181,7 @@ static func draw_vine(c,f:Dictionary,origin:Vector2,opts:Dictionary,dims:Vector2
 	if floating(c,f,origin,dims,opts):return
 	var h_fan:Vector2=f.get("hierarchy_fan",Vector2.ZERO)*0.35
 	var grip_rest:Vector2=origin+f.offset+h_fan
+	aim_ranged(f,grip_rest,dims)
 	var fan:=Vector2(28.,-14.) if f.slot==0 else (Vector2(18.,18.) if f.slot==1 else Vector2(8.,-36.))
 	var goal_tip:=Vector2(clampf(f.target.x+fan.x,origin.x+120.,1480.),f.target.y+fan.y)
 	var tip_len:float=(1.-f.grip.x)*dims.x*(1.+.28*launch) if f.pierce else 118.*maxf(.22,growth)
@@ -1160,6 +1361,7 @@ static func draw_mount(c,f:Dictionary,origin:Vector2,opts:Dictionary):
 		f.mount=origin
 		f.port=origin
 		return
+	aim_ranged(f,p,dims)
 	var xf:=image_frame(f,p)
 	f.port=outlet(f,xf,dims)
 	if f.thrown:

@@ -394,12 +394,18 @@ func run_action(code):
 		lab.equip_heart(code)
 	elif code.begins_with("press_"):
 		var p:int=int(str(code).substr(6))
-		lab.set_dive_pressure(p)
+		if not lab.set_dive_pressure(p):action_ok=false
+		notice=lab.message
+	elif code=="toggle_boss_blind":
+		var tz_b:String=map_inspect_zone if map_inspect_zone!="" else str(lab.data.get("dive_zone","reef"))
+		if not lab.set_boss_blind_mode(tz_b,not lab.boss_blind_enabled(tz_b)):action_ok=false
 		notice=lab.message
 	elif code.begins_with("craft_bp_"):
 		var bpid:int=int(str(code).substr(9))
 		if lab.craft_blueprint(bpid)>=0:
 			pick=int(lab.data.organs.back().uid)
+		else:
+			action_ok=false
 		notice=lab.message
 	elif code.begins_with("skel_"):
 		var sk:String=str(code).substr(5)
@@ -620,12 +626,16 @@ func run_action(code):
 		var started_p=lab.start_culture(culture_recipe,ph,culture_umbilical,-1,"",culture_fluid)
 		if not started_p.is_empty():
 			culture_fluid=0
+		else:
+			action_ok=false
 	elif code.begins_with("cab_"):
 		var parts=code.substr(4).split(":")
 		if parts.size()==2:
 			var uid=lab.resolve_aberrant_culture(parts[0],parts[1]=="1")
 			if uid>=0:
 				_bag_focus_uid(uid,true)
+			else:
+				action_ok=false
 	elif code=="wall_reroll":
 		rebuild_wall()
 	elif code=="wall_mono":
@@ -636,8 +646,10 @@ func run_action(code):
 		if tab=="try":
 			tab=before_trial
 			trial.clear()
-		lab.select_preset(int(code.substr(6)))
-		notice="已切换至"+lab.data.presets[int(lab.data.active_preset)].name
+		if lab.select_preset(int(code.substr(6))):
+			notice="已切换至"+lab.data.presets[int(lab.data.active_preset)].name
+		else:
+			action_ok=false
 	elif code=="toggle_lock":
 		var item:=selected()
 		if not item.is_empty():
@@ -645,25 +657,34 @@ func run_action(code):
 			if lab.set_organ_lock(pick,locked):
 				forge_picks.erase(pick)
 				notice="已锁定，不能作为合成或分解材料" if locked else "已解除手动锁定，唯一件、使用中与带稀有本能的器官仍受保护"
+			else:
+				action_ok=false
 	elif code=="equip":
-		if pick>=0:lab.equip(pick)
+		if pick>=0 and not lab.equip(pick):action_ok=false
 	elif code.begins_with("unequip"):
-		lab.unequip(int(code.substr(7)))
-		notice="已卸下"+LabStore.SLOTS[int(code.substr(7))]+"器官"
+		if lab.unequip(int(code.substr(7))):
+			notice="已卸下"+LabStore.SLOTS[int(code.substr(7))]+"器官"
+		else:
+			action_ok=false
 	elif code.begins_with("gift_"):
-		lab.claim_gift(code.substr(5))
+		if not lab.claim_gift(code.substr(5)):action_ok=false
 	elif code.begins_with("up"):
-		lab.upgrade(int(code.substr(2)))
+		if not lab.upgrade(int(code.substr(2))):action_ok=false
 	elif code.begins_with("branch8_"):
 		if lab.choose_branch(pick,code.substr(8),8):notice="已更新 +8 终极分支"
+		else:action_ok=false
 	elif code.begins_with("branch5_"):
 		if lab.choose_branch(pick,code.substr(8),5):notice="已更新 +5 分支"
+		else:action_ok=false
 	elif code.begins_with("branch_"):
 		if lab.choose_branch(pick,code.substr(7),3):notice="已更新 +3 分支"
+		else:action_ok=false
 	elif code.begins_with("recraft_"):
 		var rpid:int=int(code.substr(8))
 		if lab.recraft_research(rpid)>=0:
 			_bag_focus_uid(int(lab.data.organs.back().uid),true)
+		else:
+			action_ok=false
 		notice=lab.message
 	elif code.begins_with("fview_"):
 		fview=code.substr(6)
@@ -682,28 +703,32 @@ func run_action(code):
 		elif forge_picks.size()<3:
 			forge_picks.append(fuid)
 	elif code=="forge_reroll":
-		lab.start_trait_reroll(pick,forge_cat)
+		if lab.start_trait_reroll(pick,forge_cat).is_empty():action_ok=false
 		notice=lab.message
 	elif code=="forge_reroll_keep":
-		lab.resolve_trait_reroll(false)
+		if not lab.resolve_trait_reroll(false):action_ok=false
 		notice=lab.message
 	elif code=="forge_reroll_accept":
-		lab.resolve_trait_reroll(true)
+		if not lab.resolve_trait_reroll(true):action_ok=false
 		notice=lab.message
 	elif code.begins_with("forge_faction_"):
-		lab.convert_faction(pick,code.substr(14))
+		if not lab.convert_faction(pick,code.substr(14)):action_ok=false
 		notice=lab.message
 	elif code=="forge_do_purify":
 		var pu:int=lab.purify_organs(forge_picks,forge_cat)
 		if pu>=0:
 			forge_picks.clear()
 			_bag_focus_uid(pu,true)
+		else:
+			action_ok=false
 		notice=lab.message
 	elif code=="forge_do_chaos":
 		var cu:int=lab.chaos_stitch(forge_picks)
 		if cu>=0:
 			forge_picks.clear()
 			_bag_focus_uid(cu,true)
+		else:
+			action_ok=false
 		notice=lab.message
 	elif code.begins_with("hzone_"):
 		hunt_zone=code.substr(6)
@@ -716,22 +741,29 @@ func run_action(code):
 		var tb:Dictionary=lab.ensure_tide_bounty()
 		if not tb.is_empty():
 			var next_acc:bool=not bool(tb.get("accepted",false))
-			lab.accept_tide_bounty(next_acc)
-			notice="已接取潮汐悬赏（通关对应章节得额外 2 份触媒）" if next_acc else "已取消潮汐悬赏"
+			if lab.accept_tide_bounty(next_acc):
+				notice="已接取潮汐悬赏（通关对应章节得额外 2 份触媒）" if next_acc else "已取消潮汐悬赏"
+			else:
+				action_ok=false
 	elif code=="policy_nut":
-		lab.data.auto_policy["reserve_nutrient"]=not bool(lab.data.auto_policy.get("reserve_nutrient",false))
-		lab.save()
-		notice="自动策略：保留养料 → "+("开" if bool(lab.data.auto_policy.reserve_nutrient) else "关")
+		var nxt_nut:bool=not bool(lab.data.auto_policy.get("reserve_nutrient",false))
+		if lab.set_auto_policy("reserve_nutrient",nxt_nut):
+			notice="自动策略：保留养料 → "+("开" if nxt_nut else "关")
+		else:
+			action_ok=false
 	elif code=="policy_burn":
-		lab.data.auto_policy["keep_burn_for_boiler"]=not bool(lab.data.auto_policy.get("keep_burn_for_boiler",false))
-		lab.save()
-		notice="自动策略：留火给锅炉引爆 → "+("开" if bool(lab.data.auto_policy.keep_burn_for_boiler) else "关")
+		var nxt_burn:bool=not bool(lab.data.auto_policy.get("keep_burn_for_boiler",false))
+		if lab.set_auto_policy("keep_burn_for_boiler",nxt_burn):
+			notice="自动策略：留火给锅炉引爆 → "+("开" if nxt_burn else "关")
+		else:
+			action_ok=false
 	elif code=="policy_boost":
 		var cur_b:int=int(lab.data.auto_policy.get("boost_slot",-1))
 		var nxt_b:int=-1 if cur_b>=5 else (cur_b+1)
-		lab.data.auto_policy["boost_slot"]=nxt_b
-		lab.save()
-		notice="自动策略：分流目标 → "+("自动" if nxt_b<0 else LabStore.SLOTS[nxt_b])
+		if lab.set_auto_policy("boost_slot",nxt_b):
+			notice="自动策略：分流目标 → "+("自动" if nxt_b<0 else LabStore.SLOTS[nxt_b])
+		else:
+			action_ok=false
 	elif code=="zone_prev" or code=="zone_next":
 		var uz:=_unlocked_zones()
 		if uz.size()>1:
@@ -756,24 +788,27 @@ func run_action(code):
 		var rks=["","relic_ichor_leech","relic_neural_steal","relic_dual_port"]
 		contract_relic=rks[(rks.find(contract_relic)+1)%rks.size()]
 	elif code=="contract_sign":
-		lab.sign_hunt_contract(contract_part,contract_faction,contract_relic)
+		if not lab.sign_hunt_contract(contract_part,contract_faction,contract_relic):action_ok=false
 		notice=lab.message
 	elif code=="contract_clear":
-		lab.clear_hunt_contract()
+		if not lab.clear_hunt_contract():action_ok=false
 		notice=lab.message
 	elif code.begins_with("hunt"):
-		lab.mark_hunt(int(code.substr(4)))
+		if not lab.mark_hunt(int(code.substr(4))):action_ok=false
 	elif code.begins_with("clone"):
 		if lab.clone(int(code.substr(5))):
 			_bag_focus_uid(int(lab.data.organs.back().uid),true)
+		else:
+			action_ok=false
 	elif code=="put":
-		lab.put_growth(pick)
+		if not lab.put_growth(pick):action_ok=false
 	elif code.begins_with("solid"):
-		lab.withdraw_growth(code.substr(5))
+		if not lab.withdraw_growth(code.substr(5)):action_ok=false
 	elif code=="take":
-		lab.withdraw_growth("")
+		if not lab.withdraw_growth(""):action_ok=false
 	elif code.begins_with("inst_"):
 		if lab.set_instinct(pick,"" if code=="inst_none" else code.substr(5)):notice="已更新启用本能"
+		else:action_ok=false
 	elif code=="mutagen_roll":
 		var res_m:String=lab.mutate_organ_instinct(pick)
 		if res_m=="":action_ok=false
@@ -1779,7 +1814,7 @@ func draw_weapons():
 	action("wset_",830,669,160,48,"卸下武器" if equipped!="" else "未装武器",false,17)
 	if equipped!="":
 		var state:=lab.weapon_info(equipped)
-		var pending:bool=(state.level>=3 and not state.picks.has("3")) or (state.level>=5 and not state.picks.has("5"))
+		var pending:bool=(equipped in WeaponEvolution.SPECIAL and state.level>=10 and not state.picks.has("10")) or (state.level>=3 and not state.picks.has("3")) or (state.level>=5 and not state.picks.has("5"))
 		action("weapon_evolve",1000,669,174,48,"质变 · 待选择" if pending else "武器质变",pending,17)
 		action("tab_bench",1184,669,160,48,"武器对照",false,17)
 	else:write("装上武器后可查看质变和对照",1170,701,17,NOTE,1)
@@ -1799,28 +1834,43 @@ func draw_weapons():
 func draw_weapon_evolution(id:String):
 	var info:=lab.weapon_info(id)
 	var item:Array=ArmWeapons.LIST[id]
-	heading("武 器 质 变","每档任选一项，两档同时生效。同款共享，可免费改选或再次点击取消。")
+	var guide:="每档任选一项，各档同时生效。同款共享，可免费改选或再次点击取消。"
+	var pairs:Dictionary=ArmWeapons.Mastery.Traits.PAIRS
+	var receiver:String=pairs.get(id,id)
+	if receiver in pairs.values():
+		var partner:String=pairs.get(id,pairs.find_key(id))
+		var combo:Array=ArmWeapons.Mastery.Traits.COMBOS[receiver]
+		guide="双专精 · %s（4 秒）%s"%[ArmWeapons.LIST[partner][1],combo[1]]
+	heading("武 器 质 变",guide)
 	_plaque(830,232,685,76)
 	disk(Vector2(878,270),28,INK)
 	ring(Vector2(878,270),27,Color(item[3]),2.0)
 	ArmWeapons.draw_icon(self,id,Vector2(878,270),0.95,-0.56)
 	write("%s  ·  %s +%d/%d  ·  冷却 %.1f 秒"%[item[1],LabStore.RARITY_NAME.get(info.quality,info.quality),info.level,info.cap,info.cd],921,263,20,H,0,true)
-	write(info.description,921,290,16,P,0,false,550)
-	for tier in WeaponEvolution.TIERS:
-		var y:=352 if tier==3 else 513
+	write(("基础 · " if info.picks.has("10") else "")+info.description,921,290,16,P,0,false,550)
+	var advanced:=id in WeaponEvolution.SPECIAL
+	var h:=78 if advanced else 111
+	for tier in WeaponEvolution.tiers_for(id):
+		var y:=346+[3,5,10].find(tier)*112 if advanced else (352 if tier==3 else 513)
 		var unlocked:bool=info.level>=tier
 		var picked:String=info.picks.get(str(tier),"")
-		write("+%d   %s"%[tier,"初次质变" if tier==3 else "深层质变"],832,y-12,20,INK,0,true)
-		write(("待选择" if picked=="" else "已启用 · "+WeaponEvolution.option(id,tier,picked)[0]) if unlocked else "强化至 +%d 解锁"%tier,1512,y-12,16,TEAL if unlocked else NOTE,2)
+		write("+%d   %s"%[tier,{3:"初次质变",5:"深层质变",10:"形态专精"}[tier]],832,y-10,20,INK,0,true)
+		write(("待选择" if picked=="" else "已启用 · "+WeaponEvolution.option(id,tier,picked)[0]) if unlocked else "强化至 +%d 解锁"%tier,1512,y-10,16,TEAL if unlocked else NOTE,2)
 		for n in 2:
 			var key:String=["a","b"][n]
 			var spec:=WeaponEvolution.option(id,tier,key)
 			var x:=830+n*348
-			var rect:=Rect2(x,y,337,111)
+			var rect:=Rect2(x,y,337,h)
 			var chosen:=picked==key
 			var hover:=unlocked and rect.has_point(mouse)
 			if unlocked:buttons["wevolve_%d_%s"%[tier,key]]=rect
-			_panel(x,y,337,111,TEAL if chosen else Color("fff0c9") if hover else Color("f6dfb7"),Color("123837") if chosen else Color("e8bb7c") if unlocked else Color("dbc6a2"),G if chosen else NOTE)
+			_panel(x,y,337,h,TEAL if chosen else Color("fff0c9") if hover else Color("f6dfb7"),Color("123837") if chosen else Color("e8bb7c") if unlocked else Color("dbc6a2"),G if chosen else NOTE)
+			if advanced:
+				write(spec[0],x+14,y+23,18,H if chosen else INK,0,true)
+				write("已启用" if chosen else ("选择" if unlocked else "未解锁"),x+320,y+22,14,GOLD if chosen else NOTE,2)
+				write(spec[1] if tier==10 else WeaponEvolution.EVENTS[spec[1]],x+14,y+46,15,P if chosen else NOTE)
+				write("+15  "+spec[2] if tier==10 else WeaponEvolution.describe(spec,info.evo_scale),x+14,y+68,15,H if chosen else INK,0,false,309)
+				continue
 			write(spec[0],x+17,y+32,21,H if chosen else INK,0,true)
 			write("已启用" if chosen else ("选择" if unlocked else "未解锁"),x+319,y+31,15,GOLD if chosen else NOTE,2)
 			write(WeaponEvolution.EVENTS[spec[1]],x+17,y+62,16,P if chosen else NOTE)
@@ -1828,13 +1878,14 @@ func draw_weapon_evolution(id:String):
 	var tip:="伤害、破韧、护膜随武器品质与强化缩放（当前 %.2f×）。首击条件在命中前判定。"%info.evo_scale
 	if id in ["tower","ram","halo","aegis"]:tip="破膜仅在直击打碎本武器的护膜时触发。护膜到期和再生膜破裂均不触发。"
 	elif id=="disc":tip="弹射只打其他敌人。环身锯阵每隔 0.6 秒飞出一枚锯片，每枚造成 3 伤。"
-	write(tip,1174,653,16,NOTE,1)
+	if not advanced:write(tip,1174,653,16,NOTE,1)
 	if info.cost>0:
 		action("weapon_upgrade",830,669,231,48,"强化 +%d · %d 锻材"%[info.level+1,info.cost],lab.data.weapon_scrap>=info.cost,17)
 	else:write("已达强化上限",945,700,18,NOTE,1)
 	action("tab_bench",1073,669,210,48,"武器对照",false,17)
 	action("weapon_evolve",1295,669,220,48,"返回武装",true,17)
-	write("持有锻材  %d   ·   追加攻击不会再次触发质变"%lab.data.weapon_scrap,1174,748,16,NOTE,1)
+	var hint:String=ArmWeapons.Mastery.Traits.HINTS.get(id,"追加攻击不会再次触发质变")
+	write("锻材 %d    ·    %s"%[lab.data.weapon_scrap,hint],1174,747,16,NOTE,1,true,678)
 
 func draw_grow():
 	heading("接 驳 位 蜕 变","阶级保留在接驳位上，当前最高可升至 +%d"%lab.tier_cap())
@@ -2982,6 +3033,10 @@ func draw_anatomy_map():
 		write("该区域尚未解锁 · 无法出发",1310,632,18,SEAL,1,true)
 	action("tab_hunt",1110,666,194,42,"返回追猎图鉴",false,15)
 	action("tab_bench",1316,666,194,42,"12/45s 靶场对照",false,15)
+	if sel_ok and (map_inspect_zone=="endless" or int(lab.data.get("dive_pressure",1))>=2):
+		var blind_on:bool=lab.boss_blind_enabled(map_inspect_zone)
+		var blind_txt:String="首领情报：暗牌悬赏（未知首领 · 胜得诱变酶 +1）" if blind_on else "首领情报：明牌探索（开局可见首领 · 可切换暗牌）"
+		action("toggle_boss_blind",1110,714,400,34,blind_txt,blind_on,13)
 
 func draw_bench():
 	if bench_weapon:

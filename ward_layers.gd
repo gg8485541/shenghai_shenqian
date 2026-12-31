@@ -79,10 +79,11 @@ static func add(ledger: Array, amount: float, max_hp: float, clock: int,
 static func consume(ledger: Array, amount: float, clock: int) -> Dictionary:
 	prune(ledger, clock)
 	if amount <= EPS or ledger.is_empty():
-		return {"absorbed": 0.0, "overflow": maxf(0.0, amount), "broken_sources": [], "total": total(ledger, clock)}
+		return {"absorbed": 0.0, "overflow": maxf(0.0, amount), "broken_sources": [], "guards": [], "total": total(ledger, clock)}
 	var left := amount
 	var absorbed := 0.0
 	var broken := []
+	var guards:=[]
 	# 优先消耗剩余时长最短的临时层，无时限层（end_tick == 0）最后消耗。
 	while left > EPS and not ledger.is_empty():
 		var pick := 0
@@ -97,6 +98,8 @@ static func consume(ledger: Array, amount: float, clock: int) -> Dictionary:
 		var avail := float(layer.get("amount", 0.0))
 		var take := minf(avail, left)
 		absorbed += take
+		if str(layer.get("source","")).begins_with("aegis"):
+			guards.append({"source":layer.source,"amount":take,"end_tick":layer.get("end_tick",0),"broken":avail-take<=EPS})
 		left -= take
 		if avail - take <= EPS:
 			var src := str(layer.get("source", ""))
@@ -105,7 +108,7 @@ static func consume(ledger: Array, amount: float, clock: int) -> Dictionary:
 			ledger.remove_at(pick)
 		else:
 			layer["amount"] = avail - take
-	return {"absorbed": absorbed, "overflow": maxf(0.0, left), "broken_sources": broken, "total": total(ledger, clock)}
+	return {"absorbed": absorbed, "overflow": maxf(0.0, left), "broken_sources": broken, "guards": guards, "total": total(ledger, clock)}
 
 static func clear(ledger: Array) -> void:
 	ledger.clear()

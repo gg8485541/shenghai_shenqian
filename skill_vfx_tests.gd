@@ -902,7 +902,28 @@ func _capture_showcase():
 	reef.queue_free()
 	await process_frame
 
+func _test_suture_gain():
+	var sim=Circuit.new([38,-1,-1,-1,-1,-1],true,true,0,1,true,{})
+	for start_hp in [30,95,100]:
+		sim.hp=start_hp
+		var ctx=sim.root_event(0)
+		sim.begin(0,Circuit.NORMAL,ctx)
+		sim.perform(0,ctx)
+		check(sim.last_suture_gain==float(sim.hp-start_hp),"actual suture amount "+str(start_hp))
+		check((sim.last_suture_gain>0.)==(start_hp<100),"full health suppresses recovery")
+
 func _run():
+	for id in ["harpoon","leech","hunt","evo_bonewing_bow","lance"]:
+		var spec:=ArmWeapons.vfx_spec(id)
+		for wave in [0,1]:
+			check(VfxDraw.projectile_pierce(spec[0],{"weapon":id,"wave":wave}),"local pierce contact "+id+str(wave))
+	for key in ["from_enemy","ink","evo"]:
+		var special={"weapon":"harpoon","wave":0}
+		special[key]=true
+		check(not VfxDraw.projectile_pierce("pierce",special),"keep special effect "+key)
+	check(not VfxDraw.projectile_pierce("pierce",{"organ":11}),"keep organ thrust")
+	check(not VfxDraw.projectile_pierce("burst",{"weapon":"mortar","wave":0}),"keep explosion")
+	_test_suture_gain()
 	_test_all_72_organs()
 	_test_pull_and_actions()
 	_test_action_feedback()
@@ -913,5 +934,7 @@ func _run():
 	_test_phase3_weapons_evos_and_rig_crowns()
 	if DisplayServer.get_name() != "headless":
 		await _capture_showcase()
+	root.get_node("AudioHub").stop_bgm(0.)
+	await create_timer(.25).timeout
 	print("SKILL_VFX_TESTS checked=%d failed=%d" % [checked, failed])
 	quit(0 if failed == 0 else 1)

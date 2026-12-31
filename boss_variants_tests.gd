@@ -190,14 +190,20 @@ func _init():
 	rn.ensure_segment_frozen()
 	ok(str(rn.r.get("boss_variant", "")) == "" and not bool(rn.r.get("boss_blind", false)), "Depth 1 Normal fixes native boss and non-blind")
 
-	# 4b. High pressure (depth 2) is blind-box and hides name on map
+	# 4b. High pressure (depth 2) defaults to revealed (明牌) and supports optional blind-box (暗牌) with anti-SL freeze
 	lab.data.dive_pressure = 2; lab.data.reef = {}; lab.data.hunt = -1
+	var rh_open := Run.new(lab)
+	rh_open.ensure_segment_frozen()
+	ok(not bool(rh_open.r.get("boss_blind", true)) and not rh_open.boss_is_hidden() and rh_open.room_name("H") == rh_open.boss_real_name(), "Depth 2 high pressure defaults to revealed (明牌) H node")
+	ok(lab.set_boss_blind_mode("reef", true), "Enable blind-box mode for main chapters")
+	lab.data.reef = {}
 	var rh := Run.new(lab)
 	rh.ensure_segment_frozen()
-	ok(bool(rh.r.get("boss_blind", false)) and rh.room_name("H") == "未知首领（盲盒）", "Depth 2 high pressure enables pure blind-box H node")
+	ok(bool(rh.r.get("boss_blind", false)) and rh.boss_is_hidden() and rh.room_name("H") == "未知首领（暗牌）", "Depth 2 high pressure hides H node when blind-box enabled")
 	var frozen_v := str(rh.r.get("boss_variant", ""))
 	rh.ensure_segment_frozen()
 	ok(str(rh.r.get("boss_variant", "")) == frozen_v, "Frozen boss_variant does not change on re-check (anti-SL)")
+	lab.set_boss_blind_mode("reef", false)
 
 	# 4c. Targeted hunt for native boss organ (part 0 = Warden drill) forces native boss & non-blind
 	lab.data.hunt = int(Fight.part_table_for("reef")[4])

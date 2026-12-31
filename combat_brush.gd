@@ -255,46 +255,6 @@ static func slash(c, pos: Vector2, p: float, size: float, rot: float, mirror: bo
 	var tip_tan := Vector2.from_angle(tip_ang).orthogonal()
 	stroke3(c, tip - tip_tan * (26.0 * cl), tip + tip_tan * (18.0 * cl), 3.6 * cl, col, alpha * 0.88)
 
-static func pierce(c, origin: Vector2, angle: float, p: float, length: float, col: Color, opacity: float):
-	var cl := clampf(p, 0.0, 1.0)
-	if cl <= 0.02 or opacity <= 0.02 or length < 8.0:
-		return
-	var u := 1.0 - cl
-	var dir := Vector2.from_angle(angle)
-	var n := dir.orthogonal()
-	var tip := origin + dir * length * (0.80 + 0.20 * cl)
-	var al := clampf(cl * opacity, 0.0, 1.0)
-	var base := tip - dir * length * (0.48 + 0.48 * cl)
-	var mid := base.lerp(tip, 0.52)
-	var core := core_for(col)
-	var edge := dark_edge_for(col)
-	# 1. 沿枪轴能量气旋辉光
-	c.glow(mid, length * 0.34, Color(col, al * 0.32), 0.38)
-	c.glow(tip, 44.0 * (0.65 + 0.35 * cl), Color(col.lerp(core, 0.5), al * 0.62))
-	# 2. 三层分色突刺光锥（宽阔矛身收锋至尖端）
-	stroke3(c, base, tip, clampf(length * 0.042, 11.0, 19.0) * cl, col, al)
-	# 3. 双股螺旋气浪丝带（司闸官 C 版贯穿感）
-	for side in [-1.0, 1.0]:
-		var bow: float = side * (16.0 + 18.0 * u)
-		var r_start: Vector2 = base + n * side * (14.0 + 14.0 * u)
-		var r_tip: Vector2 = tip - dir * (12.0 + 8.0 * u) + n * side * 3.0
-		ribbon(c, r_start, r_tip, bow, 6.2 * cl, col, al * 0.88, 16, true)
-		# 高速切风细针（不越过矛尖）
-		for j in 2:
-			var trail_head: Vector2 = tip - dir * length * (0.10 + 0.18 * j + 0.18 * u) + n * side * (13.0 + 9.0 * j + 10.0 * u)
-			var trail_tail: Vector2 = trail_head - dir * length * 0.22
-			shard(c, trail_tail, trail_head, 2.8 * cl, Color(col, al * 0.82))
-			shard(c, trail_tail.lerp(trail_head, 0.4), trail_head, 1.2 * cl, Color(core, al * 0.95))
-	# 4. 沿轴套环冲击波（透视压扁，呈现突破音障感）
-	for k in 2:
-		var frac := 0.26 + 0.34 * float(k) - u * 0.12
-		var ring_pos := tip - dir * (length * clampf(frac, 0.08, 0.72))
-		var ring_r := (18.0 + 14.0 * float(k) + 22.0 * u)
-		c.draw_set_transform(ring_pos, angle, Vector2(0.32, 1.0))
-		sweep_crescent(c, Vector2.ZERO, ring_r, -1.65, 1.65, 7.0 * cl, Color(edge, al * 0.75), 0.5)
-		sweep_crescent(c, Vector2.ZERO, ring_r, -1.55, 1.55, 4.4 * cl, Color(core, al * 0.92), 0.5)
-	c.draw_set_transform(Vector2.ZERO)
-
 static func burst(c, pos: Vector2, power: float, col: Color, size: float, debris: bool, flash: bool, opacity: float, elem: String):
 	var p := clampf(power, 0.0, 1.0)
 	var u := 1.0 - p

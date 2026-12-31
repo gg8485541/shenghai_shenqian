@@ -169,7 +169,11 @@ static func flight(c,s:Dictionary,src:Vector2,dst:Vector2,t:float,compact:bool):
 		for j in 4:
 			var ang:=t*4+j*PI/2
 			B.rim(c,p,34*size,ang,ang+1.13,5,Color(GOLD,opacity))
-		gem(c,p,38*size,GOLD,opacity)
+		if not compact:
+			Finish.paint(c,Finish.SIGIL,p,t*4.,Vector2.ONE*(167. if awake else 108.)*size,GOLD,opacity)
+			Finish.paint(c,Finish.FILM,p,-t*6.,Vector2.ONE*110.*size,JADE,opacity*.82)
+		gem(c,p,31*size,GOLD,opacity)
+		B.fragment(c,"relic",p,-.18,61.*size,Color(1.,.96,.77,opacity))
 
 static func aura(c,p:Vector2,t:float,size:float,col:Color,alpha:float,awake:bool,compact:bool):
 	if not compact:
@@ -246,6 +250,11 @@ static func active(c,sim,hero:Vector2,compact:bool):
 		var dst:Vector2=c.point(j)
 		if a.branch=="a":
 			var p:=dst+Vector2(-55,31)
+			if a.awake and not compact:
+				for bud in 3:
+					var turn:=age*1.9+TAU*bud/3.
+					var q:=p+Vector2.from_angle(turn)*(46.+age*10.)
+					B.fragment(c,"spores",q,turn,57.,Color(SPORE,opacity*.92))
 			var r:=19+age*4+sin(age*8)*2
 			var col:=GOLD if a.awake else SPORE
 			if not compact:

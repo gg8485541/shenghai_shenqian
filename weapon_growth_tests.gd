@@ -227,5 +227,9 @@ func run():
 		reef.queue_free()
 		await process_frame
 	for suffix in ["",".prev"]:DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+	# A headless workshop can open and close before the first audio mix.
+	if DisplayServer.get_name()=="headless":await create_timer(.15).timeout
+	root.get_node("AudioHub").stop_bgm(0.)
+	await create_timer(.25).timeout
 	print("WEAPON_GROWTH_TESTS passed=",passed," failed=",failed)
 	quit(1 if failed else 0)

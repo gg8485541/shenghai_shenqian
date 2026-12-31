@@ -16,6 +16,7 @@ const ENDLESS_ROOMS={"A":"深渊断层","B":"变体猎场","C":"异端裂隙","D
 const ZONE_VARIANT_BOSS={"reef":"abyssal_whale","bell":"janus_split","furnace":"iron_lung","spire":"thousand_eye","chamber":"rogue_sculptor"}
 const ENDLESS_EARLY_BOSSES=["abyssal_whale","iron_lung","janus_split"]
 const ENDLESS_FULL_BOSSES=["abyssal_whale","iron_lung","janus_split","thousand_eye","rogue_sculptor","black_lotus"]
+const BOSS_REPEAT_WEIGHT:=0.5
 const MAX_EXTRA_SAMPLES=2
 const GRAFT_WHITELIST={
 	"back_socket":[
@@ -101,19 +102,75 @@ func _init(store):
 		if not r.has("claimed_nodes"):r["claimed_nodes"]=[]
 		if not r.has("last_battle_loot"):r["last_battle_loot"]=[]
 		if not r.has("haul_loot"):r["haul_loot"]=[]
+		if not r.has("boss_revealed"):
+			var entered_h:bool=(str(r.get("room",""))=="H" or ("H" in str(r.get("visited",""))))
+			r["boss_revealed"]=entered_h or (not bool(r.get("boss_blind",false)))
+		if not r.has("boss_was_public"):
+			r["boss_was_public"]=not bool(r.get("boss_blind",false))
 		if r.get("rift_open",false) and not r.get("rift_cleared",false):_prepare_rift()
 
 func zone_id()->String:
 	return str(r.get("zone","reef"))
 
+func boss_is_hidden()->bool:
+	return bool(r.get("boss_blind",false)) and not bool(r.get("boss_revealed",false))
+
+func boss_real_name()->String:
+	var bv:String=str(r.get("boss_variant",""))
+	if bv!="":
+		return Fight.variant_boss_name(bv)
+	if zone_id()=="endless":return ENDLESS_ROOMS["H"]
+	if zone_id()=="chamber":return CHAMBER_ROOMS["H"]
+	if zone_id()=="spire":return SPIRE_ROOMS["H"]
+	if zone_id()=="furnace":return FURNACE_ROOMS["H"]
+	return BELL_ROOMS["H"] if zone_id()=="bell" else ROOMS["H"]
+
+func boss_limb_name(side:int)->String:
+	if boss_is_hidden():
+		return "未知部位 Ⅰ" if side==4 else "未知部位 Ⅱ"
+	var bv:String=str(r.get("boss_variant",""))
+	if bv!="" and Fight.VARIANT_BOSS_META.has(bv):
+		var limbs:Array=Fight.VARIANT_BOSS_META[bv].limbs
+		return str(limbs[0 if side==4 else 1])
+	var names:=limb_names()
+	return str(names[clampi(side,0,names.size()-1)])
+
+func boss_limb_names()->Array:
+	return [boss_limb_name(4),boss_limb_name(5)]
+
+func can_toggle_boss_blind()->bool:
+	return str(r.get("phase",""))=="start" and str(r.get("boss_pool_kind",""))=="explore"
+
+func toggle_boss_blind()->bool:
+	if not can_toggle_boss_blind():
+		return false
+	var z:=zone_id()
+	var bucket:="endless" if z=="endless" else "main"
+	var tx:=_begin_run_tx()
+	var bm:Dictionary=(lab.data.get("boss_blind_mode",{}) as Dictionary).duplicate() if (lab.data.get("boss_blind_mode") is Dictionary) else {"main":false,"endless":false}
+	if bool(r.get("boss_blind",false)):
+		# 暗牌 -> 明牌：立即揭示已冻结首领（不重抽），放弃本段暗牌加成
+		r["boss_blind"]=false
+		r["boss_revealed"]=true
+		r["boss_was_public"]=true
+		bm[bucket]=false
+		lab.data["boss_blind_mode"]=bm
+	else:
+		# 明牌 -> 切换偏好；若本段已明牌（boss_was_public），防偷看白嫖，仅对下段/下趟生效
+		var next_pref:bool=not bool(bm.get(bucket,false))
+		bm[bucket]=next_pref
+		lab.data["boss_blind_mode"]=bm
+		if next_pref and not bool(r.get("boss_was_public",false)):
+			r["boss_blind"]=true
+			r["boss_revealed"]=false
+	return _commit_run_tx(tx)
+
 func room_name(key:String)->String:
 	if key=="X":return "章节裂隙"
 	if key=="H":
-		if bool(r.get("boss_blind",false)) and str(r.get("phase",""))!="fight":
-			return "未知首领（盲盒）"
-		var bv:String=str(r.get("boss_variant",""))
-		if bv!="":
-			return Fight.variant_boss_name(bv)
+		if boss_is_hidden():
+			return "未知首领（暗牌）"
+		return boss_real_name()
 	if zone_id()=="endless":return ENDLESS_ROOMS[key]
 	if zone_id()=="chamber":return CHAMBER_ROOMS[key]
 	if zone_id()=="spire":return SPIRE_ROOMS[key]
@@ -154,9 +211,30 @@ func species_names(for_loot:=false)->Array:
 	if source_zone=="furnace":return Fight.FURNACE_SPECIES
 	return Fight.BELL_SPECIES if source_zone=="bell" else Fight.SPECIES
 
-func checkpoint():
+func checkpoint()->bool:
 	lab.data.reef=r
-	lab.save()
+	return lab.save()
+
+func _begin_run_tx()->Dictionary:
+	return {
+		"data":lab._begin_tx(),
+		"r":r.duplicate(true),
+		"had_reef":not (lab.data.get("reef",{}) as Dictionary).is_empty(),
+	}
+
+func _rollback_run_tx(tx:Dictionary):
+	if not lab.persistent:
+		return
+	lab._restore_tx(tx.data)
+	r.clear()
+	r.merge(tx.r)
+	lab.data["reef"]=r if bool(tx.had_reef) else {}
+
+func _commit_run_tx(tx:Dictionary)->bool:
+	if not checkpoint():
+		_rollback_run_tx(tx)
+		return false
+	return true
 
 func _player_max_hp()->int:
 	var frame:=str(lab.data.get("gene_seeds",{}).get("frame",""))
@@ -207,8 +285,11 @@ func _prepare_rift():
 func settle_rift_win(commit:=true)->Dictionary:
 	if not bool(r.get("rift_open",false)) or bool(r.get("rift_cleared",false)):
 		return {}
+	var tx:=_begin_run_tx() if commit else {}
 	_prepare_rift()
-	if not r.has("rift_source"):return {}
+	if not r.has("rift_source"):
+		if commit:_rollback_run_tx(tx)
+		return {}
 	r["rift_cleared"]=true
 	lab.add_catalyst("aberrant_fluid",1)
 	var fv:=str(r.rift_faction)
@@ -223,10 +304,12 @@ func settle_rift_win(commit:=true)->Dictionary:
 	_record_battle_loot({"kind":"catalyst","catalyst_id":"aberrant_fluid","rarity":"special","amount":1,"reason":"章节裂隙","source":"章节裂隙","title":"禁忌畸变液","full_name":"禁忌畸变液","outcome":"禁忌畸变液 ×1"})
 	_record_battle_loot({"kind":"organ","part":rpart,"rarity":"blue","faction":fv,"amount":1,"is_new":is_new_r,"reason":"章节裂隙","source":source_label,"outcome":"跨章变体完整件"})
 	r.log.push_front("章节裂隙突破 · 禁忌畸变液 ×1 + 跨章变体")
-	if commit:checkpoint()
+	if commit and not _commit_run_tx(tx):
+		return {}
 	return {"source":r.rift_source,"part":rpart,"catalyst":"aberrant_fluid","organ_uid":uid,"faction_variant":fv}
 
-func start_room(key):
+func start_room(key, commit:bool=true)->bool:
+	var tx:=_begin_run_tx() if commit else {}
 	lab.data.dive_active=false
 	r.room=key
 	if key=="X":_prepare_rift()
@@ -243,6 +326,8 @@ func start_room(key):
 		r["rift_open"]=false
 		r["hunt_complete"]=false
 		freeze_segment(true)
+	elif key=="H":
+		r["boss_revealed"]=true
 	# 按项目编号锁定本趟胚胎。成熟后不自动换到另一舱。
 	var project:Dictionary={}
 	if 28 in lab.circuit_parts():
@@ -262,10 +347,46 @@ func start_room(key):
 		r["tide_echo"]=""
 	r["attempt"]=int(r.get("attempt",0))+1
 	r.phase="fight"
-	checkpoint()
+	if commit:
+		return _commit_run_tx(tx)
+	return true
 
 func is_tutorial_segment()->bool:
 	return zone_id()=="reef" and int(r.depth)==1 and int(lab.data.get("boss_wins",0))==0
+
+func _last_explore_boss(z:String)->String:
+	var hist=lab.data.get("boss_pool_history",{})
+	if hist is Dictionary and hist.has(z):
+		var hv:=str(hist[z])
+		if z=="endless":
+			return hv if hv in ENDLESS_FULL_BOSSES else ""
+		if hv==("native:"+z) or hv in ENDLESS_FULL_BOSSES:
+			return hv
+		return ""
+	var legacy:=str(lab.data.get("last_boss_variant",""))
+	if legacy=="":
+		return ""
+	if z=="endless":
+		return legacy if legacy in ENDLESS_FULL_BOSSES else ""
+	if legacy==("native:"+z):
+		return legacy
+	if z=="chamber":
+		return legacy if legacy in ["rogue_sculptor","black_lotus"] else ""
+	return legacy if legacy==str(ZONE_VARIANT_BOSS.get(z,"")) else ""
+
+static func _pick_weighted_boss(rng:RandomNumberGenerator, entries:Array)->String:
+	var total:float=0.0
+	for e in entries:
+		total+=maxf(0.0,float(e.weight))
+	if total<=0.0:
+		return str(entries[0].id) if not entries.is_empty() else ""
+	var roll:float=rng.randf()*total
+	var acc:float=0.0
+	for e in entries:
+		acc+=maxf(0.0,float(e.weight))
+		if roll<=acc:
+			return str(e.id)
+	return str(entries.back().id)
 
 func _pick_segment_boss(z:String, depth:int)->Dictionary:
 	# 1. 定向追猎保护：追猎本章原版 BOSS 专属部位时，锁定原版首领且明牌，绝不卡 72 件器官收集
@@ -273,47 +394,62 @@ func _pick_segment_boss(z:String, depth:int)->Dictionary:
 	if z!="endless" and hunt_id>=0:
 		var zparts:Array=Fight.part_table_for(z)
 		if zparts.size()>=6 and (hunt_id==int(zparts[4]) or hunt_id==int(zparts[5])):
-			return {"variant":"","blind":false}
+			return {"variant":"","blind":false,"pool_kind":"hunt"}
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=Fight.derive_seed(Fight.ENCOUNTER_VERSION,int(r.seed),z,depth,"H","",1,"","boss_variant")
-	var last_v:String=str(lab.data.get("last_boss_variant",""))
-	# 2. 主线五章难度分层开放：常压固定原版；加压/超压 50/50 盲盒；禁忌 70% 新首领高权重盲盒
+	var last_v:String=_last_explore_boss(z)
+	# 2. 主线五章：常压固定原版；高压采用 0.5× 同首领权重惩罚（非硬禁重复），禁忌权重按 70% 稳态分布校准；默认明牌、可选暗牌
 	if z!="endless":
 		if depth<=1:
-			return {"variant":"","blind":false}
-		var alt:String=str(ZONE_VARIANT_BOSS.get(z,""))
+			return {"variant":"","blind":false,"pool_kind":"fixed"}
+		var want_blind:bool=lab.boss_blind_enabled(z)
 		if z=="chamber":
-			var ch_alts:=["rogue_sculptor","black_lotus"]
-			alt=str(ch_alts[rng.randi_range(0,ch_alts.size()-1)])
-			if alt==last_v:
-				alt="black_lotus" if alt=="rogue_sculptor" else "rogue_sculptor"
+			var w_nat:float=50.0 if depth>=4 else 7.0
+			var w_r:float=61.0 if depth>=4 else 3.0
+			var w_l:float=61.0 if depth>=4 else 3.0
+			if last_v=="native:chamber":w_nat*=BOSS_REPEAT_WEIGHT
+			elif last_v=="rogue_sculptor":w_r*=BOSS_REPEAT_WEIGHT
+			elif last_v=="black_lotus":w_l*=BOSS_REPEAT_WEIGHT
+			var ch_pick:=_pick_weighted_boss(rng,[{"id":"","weight":w_nat},{"id":"rogue_sculptor","weight":w_r},{"id":"black_lotus","weight":w_l}])
+			return {"variant":ch_pick,"blind":want_blind,"pool_kind":"explore"}
+		var alt:String=str(ZONE_VARIANT_BOSS.get(z,""))
 		if alt=="":
-			return {"variant":"","blind":false}
-		var alt_pct:int=70 if depth>=4 else 50
-		var roll:int=rng.randi_range(0,99)
-		var chosen:String=alt if roll<alt_pct else ""
-		# 防连抽微调（禁忌保持高权重偏向）
-		if depth<4:
-			if chosen==alt and last_v==alt:
-				chosen=""
-			elif chosen=="" and last_v==("native:"+z):
-				chosen=alt
-		return {"variant":chosen,"blind":true}
-	# 3. 无尽深渊递进式洗牌池：每逢第 5/10/15… 层固定深渊主宰；1-2 层基础 3 只，3+ 层解禁全部 5 只，防连抽
+			return {"variant":"","blind":false,"pool_kind":"fixed"}
+		var w_native:float=10.0 if depth>=4 else 1.0
+		var w_alt:float=34.0 if depth>=4 else 1.0
+		if last_v==("native:"+z):w_native*=BOSS_REPEAT_WEIGHT
+		elif last_v==alt:w_alt*=BOSS_REPEAT_WEIGHT
+		var chosen:=_pick_weighted_boss(rng,[{"id":"","weight":w_native},{"id":alt,"weight":w_alt}])
+		return {"variant":chosen,"blind":want_blind,"pool_kind":"explore"}
+	# 3. 无尽深渊：每逢第 5/10/15… 层固定深渊主宰；常规层 ≥3 候选严格不连续，<3 候选走 0.5× 权重惩罚；可选暗牌
 	if depth%5==0:
-		return {"variant":"","blind":true}
+		return {"variant":"","blind":false,"pool_kind":"fixed"}
 	var pool:Array=ENDLESS_EARLY_BOSSES if depth<=2 else ENDLESS_FULL_BOSSES
-	var bag:Array=lab.data.get("endless_boss_bag",[])
+	var raw_bag=lab.data.get("endless_boss_bag",[])
+	var bag:Array=[]
+	if raw_bag is Array:
+		for item in raw_bag:
+			var bid:=str(item)
+			if bid in ENDLESS_FULL_BOSSES and bid not in bag:
+				bag.append(bid)
 	var cands:Array=[]
 	for bid in pool:
 		if not (bid in bag):
 			cands.append(bid)
 	if cands.is_empty():
 		cands=pool.duplicate()
-	if cands.size()>1 and last_v in cands:
+	var pick:String=""
+	if cands.size()>=3 and last_v in cands:
 		cands.erase(last_v)
-	var pick:String=str(cands[rng.randi_range(0,cands.size()-1)])
-	return {"variant":pick,"blind":true}
+		pick=str(cands[rng.randi_range(0,cands.size()-1)])
+	elif cands.size()==2 and last_v in cands:
+		var entries:Array=[]
+		for cid in cands:
+			entries.append({"id":str(cid),"weight":BOSS_REPEAT_WEIGHT if str(cid)==last_v else 1.0})
+		pick=_pick_weighted_boss(rng,entries)
+	else:
+		pick=str(cands[rng.randi_range(0,cands.size()-1)])
+	return {"variant":pick,"blind":lab.boss_blind_enabled("endless"),"pool_kind":"explore"}
 
 func _segment_key()->String:
 	return "%d/%s/%d"%[int(r.seed),zone_id(),int(r.depth)]
@@ -761,6 +897,9 @@ func freeze_segment(force:bool=false):
 	var bv_pick:Dictionary=_pick_segment_boss(z,depth)
 	r["boss_variant"]=str(bv_pick.variant)
 	r["boss_blind"]=bool(bv_pick.blind)
+	r["boss_pool_kind"]=str(bv_pick.get("pool_kind","fixed"))
+	r["boss_revealed"]=not bool(bv_pick.blind)
+	r["boss_was_public"]=not bool(bv_pick.blind)
 
 func room_preview(rm_key:String)->Dictionary:
 	ensure_segment_frozen()
@@ -777,7 +916,7 @@ func room_preview(rm_key:String)->Dictionary:
 			if not units_map.has(uid):continue
 			var u:Dictionary=units_map[uid]
 			var sp=int(u.get("species",0))
-			var sn=str(sp_names[clampi(sp,0,sp_names.size()-1)])
+			var sn=room_name("H") if rm_key=="H" else str(sp_names[clampi(sp,0,sp_names.size()-1)])
 			enemies.append(sn)
 			for l in u.get("limbs",[]):
 				if bool(l.get("grafted",false)):
@@ -907,13 +1046,14 @@ func _clear_pending_mutation():
 	r["resume_phase"]=""
 	r["pending_continue"]=""
 
-func offer_mutations(node_id:String, resume_to:String, continue_dest:String="")->bool:
+func offer_mutations(node_id:String, resume_to:String, continue_dest:String="", commit:bool=true)->bool:
 	if is_tutorial_segment():return false
 	if not r.has("claimed_nodes"):r["claimed_nodes"]=[]
 	if node_id in r.claimed_nodes:return false
 	if not r.has("mutations"):r["mutations"]=[]
 	if str(r.get("mutation_node",""))==node_id and r.get("phase","")=="mutate":
 		return true
+	var tx:=_begin_run_tx() if commit else {}
 	var held:Array=r.get("mutations",[])
 	var tags=body_mutation_tags()
 	var cats:Array=[]
@@ -967,34 +1107,35 @@ func offer_mutations(node_id:String, resume_to:String, continue_dest:String="")-
 	r["resume_phase"]=resume_to
 	r["pending_continue"]=continue_dest
 	r.phase="mutate"
-	checkpoint()
+	if commit:
+		return _commit_run_tx(tx)
 	return true
 
-func _apply_mutation_exit():
+func _apply_mutation_exit(commit:bool=true)->bool:
 	var cont=str(r.get("pending_continue",""))
 	var next_p=str(r.get("resume_phase","H"))
 	_clear_pending_mutation()
 	if cont=="deeper":
 		r.phase="bell"
-		deeper()
+		return deeper(commit)
 	elif cont=="cross_bell":
 		r.phase="bell"
-		cross_to_bell()
+		return cross_to_bell(commit)
 	elif cont=="cross_furnace":
 		r.phase="bell"
-		cross_to_furnace()
+		return cross_to_furnace(commit)
 	elif cont=="cross_spire":
 		r.phase="bell"
-		cross_to_spire()
+		return cross_to_spire(commit)
 	elif cont=="cross_chamber":
 		r.phase="bell"
-		cross_to_chamber()
+		return cross_to_chamber(commit)
 	elif cont=="cross_endless":
 		r.phase="bell"
-		cross_to_endless()
+		return cross_to_endless(commit)
 	else:
 		r.phase=next_p if next_p!="" else "H"
-		checkpoint()
+		return checkpoint() if commit else true
 
 func claim_mutation(mut_id:String, replace_idx:int=-1)->bool:
 	var nid=str(r.get("mutation_node",""))
@@ -1004,6 +1145,9 @@ func claim_mutation(mut_id:String, replace_idx:int=-1)->bool:
 	var held:Array=r.get("mutations",[])
 	if held.size()>=mutation_cap():
 		if replace_idx<0 or replace_idx>=held.size():return false
+	var tx:=_begin_run_tx()
+	held=r.get("mutations",[])
+	if held.size()>=mutation_cap():
 		held[replace_idx]=mut_id
 	else:
 		if mut_id not in held:
@@ -1017,12 +1161,15 @@ func claim_mutation(mut_id:String, replace_idx:int=-1)->bool:
 	r["claimed_nodes"]=cn
 	var mdef=Fight.mutation_def(mut_id)
 	r.log.push_front("代谢畸变 · "+str(mdef.get("name",mut_id)))
-	_apply_mutation_exit()
-	return true
+	if not _apply_mutation_exit(false):
+		_rollback_run_tx(tx)
+		return false
+	return _commit_run_tx(tx)
 
 func claim_mutation_fallback()->bool:
 	var nid=str(r.get("mutation_node",""))
 	if nid=="" or nid in r.get("claimed_nodes",[]):return false
+	var tx:=_begin_run_tx()
 	var mhp:=_player_max_hp()
 	var heal_amt=roundi(float(mhp)*0.18)
 	r.hp=mini(mhp,int(r.hp)+heal_amt)
@@ -1031,22 +1178,25 @@ func claim_mutation_fallback()->bool:
 	cn.append(nid)
 	r["claimed_nodes"]=cn
 	r.log.push_front("代谢稳态 · 回复 +18%% 生命（+%d） / +20 护膜"%heal_amt)
-	_apply_mutation_exit()
-	return true
+	if not _apply_mutation_exit(false):
+		_rollback_run_tx(tx)
+		return false
+	return _commit_run_tx(tx)
 
-func request_continue(dest:String):
-	if r.phase!="bell":return
+func request_continue(dest:String)->bool:
+	if r.phase!="bell":return false
 	if zone_id()!="endless" and dest in ["deeper","cross_bell","cross_furnace","cross_spire","cross_chamber"] and not is_tutorial_segment():
 		var nid="%s/%s/%d/bell/%s"%[str(r.seed),zone_id(),int(r.depth),dest]
-		if offer_mutations(nid,"A",dest):
-			return
+		if nid not in r.get("claimed_nodes",[]):
+			return offer_mutations(nid,"A",dest,true)
 	match dest:
-		"deeper":deeper()
-		"cross_bell":cross_to_bell()
-		"cross_furnace":cross_to_furnace()
-		"cross_spire":cross_to_spire()
-		"cross_chamber":cross_to_chamber()
-		"cross_endless":cross_to_endless()
+		"deeper":return deeper()
+		"cross_bell":return cross_to_bell()
+		"cross_furnace":return cross_to_furnace()
+		"cross_spire":return cross_to_spire()
+		"cross_chamber":return cross_to_chamber()
+		"cross_endless":return cross_to_endless()
+	return false
 
 func _candidate_priority(c:Dictionary)->int:
 	var broken=bool(c.get("broken",false))
@@ -1388,11 +1538,12 @@ func _settle_weapon():
 	_record_battle_loot({"kind":"weapon","weapon_id":drop.id,"rarity":drop.quality,"is_new":gained.improved,
 		"scrap":gained.scrap,"title":title,"source":source,"reason":"武器掉落","outcome":outcome})
 
-func settle(f,retreat:bool=false):
-	if r.phase!="fight" or r.room!=f.room:return
+func settle(f,retreat:bool=false)->bool:
+	if r.phase!="fight" or r.room!=f.room:return false
 	var rkey="%s/%d/%d/%s#%d"%[zone_id(),int(r.seed),int(r.depth),str(r.room),int(r.get("attempt",0))]
 	if not r.has("settled_rooms"):r["settled_rooms"]=[]
-	if rkey in r.settled_rooms:return
+	if rkey in r.settled_rooms:return true
+	var tx:=_begin_run_tx()
 	r.settled_rooms.append(rkey)
 	if f is Fight and f.review!=null:
 		var report=f.review.snapshot(f,room_name(r.room),retreat)
@@ -1430,21 +1581,48 @@ func settle(f,retreat:bool=false):
 		var z=zone_id()
 		if win:
 			var fought_v:String=str(f.boss_variant)
-			lab.data["last_boss_variant"]=fought_v if fought_v!="" else ("native:"+z)
-			if is_endless and fought_v!="":
-				var bag:Array=(lab.data.get("endless_boss_bag",[]) as Array).duplicate()
-				if not (fought_v in bag):bag.append(fought_v)
-				var cur_pool:Array=ENDLESS_EARLY_BOSSES if int(r.depth)<=2 else ENDLESS_FULL_BOSSES
-				var all_seen:=true
-				for pid in cur_pool:
-					if not (pid in bag):
-						all_seen=false
-						break
-				if all_seen:bag.clear()
-				lab.data["endless_boss_bag"]=bag
-			if fought_v!="" and bool(r.get("boss_blind",false)):
+			var pool_kind:String=str(r.get("boss_pool_kind",""))
+			if pool_kind=="":
+				if is_endless:
+					pool_kind="fixed" if int(r.depth)%5==0 else "explore"
+				elif int(r.depth)<=1:
+					pool_kind="fixed"
+				elif not bool(r.get("boss_blind",false)) and str(r.get("boss_variant",""))=="":
+					pool_kind="hunt"
+				else:
+					pool_kind="explore"
+			if pool_kind=="explore":
+				var hist:Dictionary=(lab.data.get("boss_pool_history",{}) as Dictionary).duplicate() if (lab.data.get("boss_pool_history") is Dictionary) else {}
+				if is_endless:
+					if fought_v in ENDLESS_FULL_BOSSES:
+						hist["endless"]=fought_v
+						lab.data["boss_pool_history"]=hist
+						lab.data["last_boss_variant"]=fought_v
+						var raw_b=lab.data.get("endless_boss_bag",[])
+						var bag:Array=[]
+						if raw_b is Array:
+							for item in raw_b:
+								var bid:=str(item)
+								if bid in ENDLESS_FULL_BOSSES and bid not in bag:
+									bag.append(bid)
+						if not (fought_v in bag):bag.append(fought_v)
+						var cur_pool:Array=ENDLESS_EARLY_BOSSES if int(r.depth)<=2 else ENDLESS_FULL_BOSSES
+						var all_seen:=true
+						for pid in cur_pool:
+							if not (pid in bag):
+								all_seen=false
+								break
+						if all_seen:bag.clear()
+						lab.data["endless_boss_bag"]=bag
+				elif fought_v=="" or fought_v in ENDLESS_FULL_BOSSES:
+					var entry:String=fought_v if fought_v!="" else ("native:"+z)
+					hist[z]=entry
+					lab.data["boss_pool_history"]=hist
+					lab.data["last_boss_variant"]=entry
+			if bool(r.get("boss_blind",false)) and pool_kind=="explore":
 				lab.data["mutagen_enzyme"]=int(lab.data.get("mutagen_enzyme",0))+1
-				r.log.push_front("盲盒首领讨伐奖励 · 诱变酶 +1")
+				r.log.push_front("暗牌首领讨伐奖励 · 诱变酶 +1")
+				_record_battle_loot({"kind":"catalyst","catalyst_id":"mutagen_enzyme","rarity":"special","amount":1,"reason":"暗牌首领悬赏","source":boss_real_name(),"title":"诱变酶","full_name":"诱变酶","outcome":"暗牌悬赏 · 诱变酶 ×1"})
 		lab.data.boss_fights+=1
 		var boss_cands=_collect_candidates(f,true)
 		var b_key=str(f.get("boss_native_broken_key")) if f.get("boss_native_broken_key")!=null else ""
@@ -1560,7 +1738,7 @@ func settle(f,retreat:bool=false):
 					for tck in tide_bonus:
 						var tcname:=str(lab.Registry.CATALYSTS.get(str(tck),{}).get("name",tck))
 						_record_battle_loot({"kind":"catalyst","catalyst_id":str(tck),"rarity":"blue","amount":int(tide_bonus[tck]),"reason":"潮汐悬赏箱","source":"潮汐悬赏箱","title":tcname,"full_name":tcname,"outcome":"%s ×%d"%[tcname,int(tide_bonus[tck])]})
-			var new_res:Array=lab.check_research_rewards()
+			var new_res:Array=lab.check_research_rewards(false)
 			for rpid in new_res:
 				var rname:String=lab.Registry.name_of(int(rpid))
 				r.log.push_front("章节研究完成 · 获得 %s"%rname)
@@ -1568,7 +1746,7 @@ func settle(f,retreat:bool=false):
 			r.amount+=gain
 			r.wins+=1
 			if str(r.get("work_id",""))!="":
-				lab.record_work_milestone(str(r.work_id),z,int(r.depth),room_name("H"),int(r.get("work_revision",1)),false)
+				lab.record_work_milestone(str(r.work_id),z,int(r.depth),boss_real_name(),int(r.get("work_revision",1)),false)
 			lab.grow(true)
 	else:
 		var cands=_collect_candidates(f,false)
@@ -1622,7 +1800,7 @@ func settle(f,retreat:bool=false):
 		r.phase="lost"
 	elif r.room=="G" and not is_tutorial_segment():
 		var g_nid="%s/%s/%d/G/after_elite"%[str(r.seed),zone_id(),int(r.depth)]
-		if not offer_mutations(g_nid,"H",""):
+		if not offer_mutations(g_nid,"H","",false):
 			r.phase="H"
 	else:
 		if r.room=="D":
@@ -1635,16 +1813,18 @@ func settle(f,retreat:bool=false):
 	var added_haul:int=maxi(0,r.get("haul_loot",[]).size()-haul_before)
 	for hi in added_haul:
 		r["haul_loot"][hi]["won"]=win
-	checkpoint()
+	return _commit_run_tx(tx)
 
 func choose_ending(ending_id:String)->Dictionary:
-	if not lab.record_ending(ending_id):
+	var tx:=_begin_run_tx()
+	if not lab.record_ending(ending_id,false):
 		return {}
 	r["ending_pending"]=false
 	r["chosen_ending"]=ending_id
 	var edef:Dictionary=lab.ENDINGS[ending_id]
 	r.log.push_front("终局达成 · %s（%s）"%[str(edef.title).replace(" ",""),str(edef.short)])
-	checkpoint()
+	if not _commit_run_tx(tx):
+		return {}
 	return edef
 
 func _fulfill_contract(meta:Dictionary={}):
@@ -1683,17 +1863,20 @@ func _fulfill_contract(meta:Dictionary={}):
 		_push_reward_log(csrc,pname,fv,"契约兑现",outcome,m)
 		_record_battle_loot({"kind":"contract","part":part,"rarity":"purple","faction":fv,"relic":rp,"relic_tier":rt,"amount":1,"broken":bool(meta.get("broken",false)),"reason":"契约兑现","source":csrc,"outcome":outcome,"origin_uid":str(meta.get("uid",""))})
 
-func deeper():
-	if r.phase!="bell":return
-	if zone_id()!="endless" and int(r.depth)>=maxi(2,lab.max_pressure_for(zone_id())):return
+func deeper(commit:bool=true)->bool:
+	if r.phase!="bell":return false
+	if zone_id()!="endless" and int(r.depth)>=maxi(2,lab.max_pressure_for(zone_id())):return false
+	var tx:=_begin_run_tx() if commit else {}
 	r.depth=int(r.depth)+1
 	r.cool=[]
 	r.charge=0
 	r.stop=""
-	start_room("A")
+	start_room("A",false)
+	return _commit_run_tx(tx) if commit else true
 
-func cross_to_chamber():
-	if r.phase!="bell" or zone_id()!="spire" or not bool(lab.data.get("chamber_unlocked",false)):return
+func cross_to_chamber(commit:bool=true)->bool:
+	if r.phase!="bell" or zone_id()!="spire" or not bool(lab.data.get("chamber_unlocked",false)):return false
+	var tx:=_begin_run_tx() if commit else {}
 	r.zone="chamber"
 	r.depth=1
 	r.side=4
@@ -1701,10 +1884,12 @@ func cross_to_chamber():
 	r.charge=0
 	r.stop=""
 	lab.data.dive_zone="chamber"
-	start_room("A")
+	start_room("A",false)
+	return _commit_run_tx(tx) if commit else true
 
-func cross_to_endless():
-	if r.phase!="bell" or zone_id()!="chamber" or not bool(lab.data.get("endless_unlocked",false)):return
+func cross_to_endless(commit:bool=true)->bool:
+	if r.phase!="bell" or zone_id()!="chamber" or not bool(lab.data.get("endless_unlocked",false)):return false
+	var tx:=_begin_run_tx() if commit else {}
 	r.zone="endless"
 	r.depth=1
 	r.side=4
@@ -1712,10 +1897,12 @@ func cross_to_endless():
 	r.charge=0
 	r.stop=""
 	lab.data.dive_zone="endless"
-	start_room("A")
+	start_room("A",false)
+	return _commit_run_tx(tx) if commit else true
 
-func cross_to_bell():
-	if r.phase!="bell" or zone_id()!="reef" or not bool(lab.data.bell_unlocked):return
+func cross_to_bell(commit:bool=true)->bool:
+	if r.phase!="bell" or zone_id()!="reef" or not bool(lab.data.bell_unlocked):return false
+	var tx:=_begin_run_tx() if commit else {}
 	r.zone="bell"
 	r.depth=1
 	r.side=4
@@ -1723,10 +1910,12 @@ func cross_to_bell():
 	r.charge=0
 	r.stop=""
 	lab.data.dive_zone="bell"
-	start_room("A")
+	start_room("A",false)
+	return _commit_run_tx(tx) if commit else true
 
-func cross_to_furnace():
-	if r.phase!="bell" or zone_id()!="bell" or not bool(lab.data.get("furnace_unlocked",false)):return
+func cross_to_furnace(commit:bool=true)->bool:
+	if r.phase!="bell" or zone_id()!="bell" or not bool(lab.data.get("furnace_unlocked",false)):return false
+	var tx:=_begin_run_tx() if commit else {}
 	r.zone="furnace"
 	r.depth=1
 	r.side=4
@@ -1734,10 +1923,12 @@ func cross_to_furnace():
 	r.charge=0
 	r.stop=""
 	lab.data.dive_zone="furnace"
-	start_room("A")
+	start_room("A",false)
+	return _commit_run_tx(tx) if commit else true
 
-func cross_to_spire():
-	if r.phase!="bell" or zone_id()!="furnace" or not bool(lab.data.get("spire_unlocked",false)):return
+func cross_to_spire(commit:bool=true)->bool:
+	if r.phase!="bell" or zone_id()!="furnace" or not bool(lab.data.get("spire_unlocked",false)):return false
+	var tx:=_begin_run_tx() if commit else {}
 	r.zone="spire"
 	r.depth=1
 	r.side=4
@@ -1745,7 +1936,8 @@ func cross_to_spire():
 	r.charge=0
 	r.stop=""
 	lab.data.dive_zone="spire"
-	start_room("A")
+	start_room("A",false)
+	return _commit_run_tx(tx) if commit else true
 
 func candidates():
 	var out=[]
@@ -1760,8 +1952,9 @@ func candidates():
 				out.append(option)
 	return out
 
-func finish(instinct=""):
-	if instinct!="" and instinct not in candidates():return
+func finish(instinct="")->bool:
+	if instinct!="" and instinct not in candidates():return false
+	var tx:=_begin_run_tx()
 	var title="撤离 · 生长回退" if r.phase=="lost" else "返航 · 通过 %d 段"%r.wins
 	lab.data.report=[title+"    营养液 +%d"%r.amount,"所得实物与样本已保留，杂交页查看登记"]
 	var weapons:=0
@@ -1773,10 +1966,13 @@ func finish(instinct=""):
 	if weapons>0:lab.data.report[1]="武器 ×%d · 锻材 +%d，前往仓库 → 武装强化"%[weapons,scrap]
 	lab.data.reef={}
 	if instinct!="":
-		lab.withdraw_growth(instinct)
+		lab.withdraw_growth(instinct,false)
 		lab.data.report.append(lab.message)
 	elif lab.growth_active():lab.data.growth.steps=0
 	var auto_res: Dictionary = lab.maybe_run_auto_salvage(false)
 	if int(auto_res.get("count", 0)) > 0:
 		lab.data.report.append("自动分解：清理 %d 件冗余标本，营养液 +%d" % [int(auto_res.count), int(auto_res.nutrition)])
-	lab.save()
+	if not lab.save():
+		_rollback_run_tx(tx)
+		return false
+	return true

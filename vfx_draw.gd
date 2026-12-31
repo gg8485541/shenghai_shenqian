@@ -1,7 +1,11 @@
 extends RefCounted
+const Ritual=preload("res://ritual_cast.gd")
 static var motion = preload("res://combat_motion.gd").new()
 const Ascension:=preload("res://ascension_vfx.gd")
 # 轨迹和节奏由战斗时钟驱动，细节来自独立的厚涂笔触。
+const Raven=preload("res://storm_raven.gd")
+const Bows=preload("res://bow_effects.gd")
+const PiercePaint=preload("res://weapon_finish.gd")
 const Brush = preload("res://combat_brush.gd")
 const ATLAS_PATH := "res://art/vfx/combat_vfx.png"
 const ZONE_ATLAS_PATH := "res://art/vfx/element_zone_vfx.png"
@@ -102,8 +106,18 @@ static func draw_slash(canvas, pos: Vector2, power: float, kind := "blood", size
 	draw_tinted_slash(canvas, pos, power, kind, size, rot, mirror)
 
 static func draw_pierce_cone(canvas, origin: Vector2, dir_angle: float, thrust: float, length := 360.0, tint := Color.WHITE, opacity := 1.0):
-	if thrust > 0.01:
-		Brush.pierce(canvas, origin, dir_angle, minf(1.0, thrust), length, tint, opacity)
+	# A short textured pressure wake travels with the thrust. No solid shaft.
+	if thrust<=.02 or opacity<=.02 or length<8.:return
+	var power:=minf(1.,thrust)
+	var dir:=Vector2.from_angle(dir_angle)
+	var tip:=origin+dir*length*(.8+.2*power)
+	var span:=minf(length*.64,152.)*(.56+.44*power)
+	PiercePaint.wake(canvas,tip-dir*span,tip,9.+6.*power,tint,1.-power,opacity*power*.8)
+	PiercePaint.paint(canvas,PiercePaint.EDGE,tip-dir*19.,dir_angle,Vector2(52.,72.)*(1.25-.35*power),tint.lightened(.22),power*opacity*.74)
+
+static func projectile_pierce(style:String,meta:Dictionary)->bool:
+	# Weapon impact events are emitted after the actual projectile has arrived.
+	return style=="pierce" and meta.has("weapon") and meta.has("wave") and not meta.has("from_enemy") and not meta.has("ink") and not meta.has("evo")
 
 static func draw_blast_burst(canvas, pos: Vector2, power: float, tint := Color.WHITE, size := 390.0, with_debris := true, with_flash := true, opacity := 1.0, elem := "fire"):
 	Brush.burst(canvas, pos, power, tint, size, with_debris, with_flash, opacity, elem)
@@ -326,7 +340,7 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 			continue
 		if layer == "ground" and style not in ["burst", "wave"] and not fx.get("meta",{}).has("ink"):
 			continue
-		if layer == "overlay" and style == "wave":
+		if layer == "overlay" and style == "wave" and not fx.get("meta",{}).get("ritual",false):
 			continue
 		var elem: String = str(fx.get("elem", "steel"))
 		var meta: Dictionary = fx.get("meta", {})
@@ -335,6 +349,49 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 		var src_pos: Vector2 = fx.get("src_pos", Vector2(330, 510))
 		var slot := int(fx.get("src_slot",-1))
 		var coupled_frame: Dictionary = arm_frames.get(slot, {})
+		if style=="support" and meta.get("organ",-1)==38 and not meta.has("code") and not meta.has("from_enemy"):
+			var knot:Vector2=coupled_frame.get("anchor",src_pos)
+			var pulse:float=power*float(coupled_frame.get("vfx_gain",1.))*(.4 if warning or not flash_on else 1.)
+			canvas.glow(knot,30.,Color(col,.45*pulse))
+			PartVfx.draw_sacred_motes(canvas,Transform2D.IDENTITY,knot,time,t0,pulse,.43)
+			continue
+		if meta.get("ritual",false):
+			if layer!="ground":
+				var at:Vector2=fx.dst_pos
+				var gain:=Ritual.gain(coupled_frame,opts)/(1.+maxf(0.,load_by_pos[at]-power)*.32)
+				Ritual.contact(canvas,meta,at,u,gain,debris_on and not warning and not crowded)
+			continue
+		if meta.get("raven",false):
+			if layer!="ground":
+				var gain:float=maxf(.58,coupled_frame.get("vfx_gain",1.))
+				if warning or not flash_on:gain*=.36
+				Raven.strike(canvas,motion,fx.dst_pos,meta.wave,time-t0,gain,debris_on and not warning and not crowded and flash_on)
+			continue
+		if meta.get("bow_contact",false) and not meta.has("from_enemy"):
+			if layer!="ground":
+				var at:Vector2=fx.get("dst_pos",src_pos)
+				var gain:float=coupled_frame.get("vfx_gain",1.)
+				gain*=(.4 if warning or not flash_on else 1.)/(1.+maxf(0.,load_by_pos[at]-power)*.45)
+				Bows.hit(canvas,meta,at,src_pos.angle_to_point(at),u,gain,mild_gore,debris_on and not warning and not crowded)
+			continue
+		if projectile_pierce(style,meta) and not coupled_frame.has("action") and not coupled_frame.get("coupled",false):
+			var at:Vector2=fx.get("dst_pos",src_pos)
+			var life:=1.-smoothstep(.0,.6,u)
+			var force:float=life*float(coupled_frame.get("vfx_gain",1.))*(.42 if warning or not flash_on else 1.)
+			var tone:=Color("ffce86") if meta.weapon=="harpoon" else col
+			var angle:float=src_pos.angle_to_point(at)
+			PiercePaint.paint(canvas,PiercePaint.FILM,at,angle,Vector2(26.+110.*u,42.+138.*u),tone,force*.84)
+			if debris_on and not warning:Brush.fragment(canvas,"sparks",at,angle+PI,96.,Color(tone,force))
+			continue
+		if not coupled_frame.is_empty() and not meta.has("from_enemy") and not meta.has("evo") and not meta.has("ink"):
+			var held_id:String=coupled_frame.id
+			if style=="pierce" and meta.get("organ",-1)==11 and coupled_frame.has("ready_aim") and not meta.has("code"):
+				if layer!="ground":Brush.rim(canvas,fx.dst_pos,20.+56.*u,PI-.85,PI+.85,6.*power,Color(1.,.78,.46,.68*power))
+				continue
+			if style=="tendril" and meta.get("organ",-1) in [18,22] and not meta.has("code"):
+				continue
+			if meta.get("base_contact",false) and meta.weapon==held_id and not coupled_frame.get("coupled",false) and held_id in ["maul","evo_magma_axe","scythe","storm","blood","sun","frost","hook"]:
+				continue
 		if coupled_frame.get("coupled", false) and not meta.has("from_enemy") and not meta.has("evo"):
 			if style in ["tendril","slash","pierce","thrust","beam","trail"] and not meta.has("ink"):continue
 			if str(meta.get("weapon", "")) == str(coupled_frame.get("id", "")) and style in ["arc", "ward"]:continue
@@ -577,6 +634,18 @@ static func draw_skill_fx(canvas, fx_list: Array, time: float, opts: Dictionary 
 				Brush.impact(canvas,dst_pos,col,power*alpha_mul,t0*2.0,detail,flash_on)
 	canvas.draw_set_transform(Vector2.ZERO)
 
+static func grub(c,p:Vector2,angle:float,u:float,g:float):
+	var n:=Vector2.from_angle(angle)
+	for k in range(6,-1,-1):
+		var q:=p-n*k*9.+n.orthogonal()*sin(k*1.2+u*17.)*4.
+		var r:=11.-k*.93
+		c.draw_circle(q,r+2.,Color("3a1726",g))
+		c.draw_circle(q,r,Color("e4924f" if k==0 else "c4da68",g))
+		c.draw_circle(q+Vector2(-2,-3),r*.39,Color("ffefbf",g))
+	for side in [-1.,1.]:
+		var edge:Vector2=n.orthogonal()*side
+		c.draw_polyline(PackedVector2Array([p+edge*6.,p+n*9.+edge*11.,p+n*20.+edge*(3.+sin(u*21.)*3.)]),Color("c53040",g),4.,true)
+
 static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Dictionary = {}):
 	if sim == null or sim.flights.is_empty():
 		return
@@ -618,6 +687,12 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 				from_p = joints[src_s]
 				if vk=="eye_beam":from_p=opts.get("arm_frames",{}).get(src_s,{}).get("eye_port",from_p)
 
+		if meta.has("brood_side"):
+			var side:float=meta.brood_side
+			var q:=from_p.lerp(to_p,u)+Vector2(side*118.*sin(PI*u),-104.*sin(PI*u)+45.*sin(TAU*u))
+			var tangent:=to_p-from_p+PI*Vector2(side*118.*cos(PI*u),-104.*cos(PI*u)+90.*cos(TAU*u))
+			grub(canvas,q,tangent.angle(),u,.48 if compact or not opts.get("flash_on",true) else 1.)
+			continue
 		var lift: float = -36.0
 		match vk:
 			"mortar": lift = -185.0
@@ -726,9 +801,11 @@ static func draw_organ_flights(canvas, sim, joints: Array, time: float, opts: Di
 			"eye_beam":
 				# 保留实际弹道与弹射起止点，绝不超前绘制
 				var tail_p := from_p
-				var strength := 0.65 if compact else 1.0
-				var use_flash := bool(opts.get("flash_on", true)) and not compact
-				motion.beam(canvas, tail_p, p, time, strength, motion.HOT, 0.68 * size, detail and not compact, use_flash)
+				var source:Dictionary=opts.get("arm_frames",{}).get(row[2],{})
+				var gain:=1. if meta.has("from_target") else float(source.get("vfx_gain",1.))
+				var strength:float=(0.65 if compact else 1.0)*gain
+				var use_flash := bool(opts.get("flash_on", true)) and not compact and gain>.5
+				motion.beam(canvas, tail_p, p, time, strength, motion.HOT, 0.68 * size * sqrt(gain), detail and not compact and gain>.5, use_flash)
 				if use_flash and detail and u > 0.7:
 					motion.sparks(canvas, p, (u - 0.7) * 0.68, motion.FLARE, 9, strength, ang, 3.2, 210.0)
 
@@ -946,8 +1023,7 @@ static func draw_enemy_statuses(canvas, sim, idx: int, pos: Vector2, scale_by: f
 	# 1) 锁定 marked
 	if int(t.get("marked", 0)) > sim.clock:
 		var mr: float = 76.0 * sc
-		for j in 4:
-			canvas.arc(pos, mr, 1.571 * float(j) + 0.24, 1.571 * float(j) + 0.98, Color(0.36, 0.94, 0.90, 0.82 * alpha_mul), 3.2)
+		PiercePaint.paint(canvas,PiercePaint.SIGIL,pos,.18*time,Vector2.ONE*mr*2.,Color("63e5d8"),.68*alpha_mul)
 
 	# 2) 灼烧 burn
 	var burn_n: int = int(t.get("burn", 0))

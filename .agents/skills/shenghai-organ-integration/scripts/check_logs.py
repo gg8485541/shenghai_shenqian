@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 SUMMARY = re.compile(
-    r"^(?:CULTURE_GPU |CULTURE_MOUNT |MOUNT profiles=|ARM_FUSION_TESTS |ARM_WEAPON_TESTS |"
-    r"Culture checks:|DOC10_P1_MUTATION_TESTS:|Lab checks:).*?\b(?:failed|failures)[:=]\s*(\d+)\s*$"
+    r"^(?:CULTURE_GPU |CULTURE_MOUNT |MOUNT profiles=|ARM_FUSION_TESTS |ARM_WEAPON_TESTS |BATCH4_CAPTURE |BATCH7_CAPTURE |BATCH8_CAPTURE |TIER_BENCH |FINALE_TESTS |FINALE_CAPTURE |COUNTER_TESTS |COUNTER_CAPTURE |ELEMENT_CAPTURE |FLOCK_CAPTURE |DUO_CAPTURE |WEAPON_TRAITS |TRAITS_CAPTURE |SHOWCASE_CAPTURE |SHOWCASE_RANK |GUN |PAIR |SWORD_CAPTURE |SWORD_RANK |TRIO |WEAPON_EVOLUTION_TESTS |RANGED_CAPTURE |WEAPON_INK |WEAPON_GROWTH_TESTS |HEAL_CAPTURE |PIERCE_CAPTURE |SKILL_VFX_TESTS |"
+    r"P1_BATCH2_TESTS:|BATCH3_TESTS:|DOC10_P1_RESONANCE_TESTS:|Culture checks:|DOC10_P1_MUTATION_TESTS:|Lab checks:).*?\b(?:failed|failures)[:=]\s*(\d+)\s*$"
 )
 ERROR = re.compile(r"\b(?:ERROR|FATAL|FAILED|FAIL)\b|^E \d+:")
 COVERAGE = re.compile(r"^MOUNT coverage=(\d+)/(\d+)")
@@ -21,7 +21,7 @@ def validate(text):
             coverage = tuple(map(int, row.groups()))
             if coverage[0] != coverage[1] or not coverage[0]:
                 return "incomplete mount coverage"
-        summary = SUMMARY.match(line)
+        summary = SUMMARY.match(line) or re.fullmatch(r"Phase C1\.5 tests: \d+ checks, (\d+) failures", line)
         if summary:
             if int(summary[1]):
                 return line

@@ -43,6 +43,8 @@ func _init():
 	room.receive_vfx("impact","abyss",0,0,0,arrow)
 	var group=FX.visible_skills(room.skill_vfx,room.time,true)
 	check(group.size()==2 and group.back().meta.ink.accent,"same impact style distinct weapons")
+	# This fixture never enters the tree, so _ready has not parented its sound node.
+	if room.sound.get_parent()==null:room.sound.free()
 	room.free()
 	print("WEAPON_INK ",checks," failed=",errors)
 	quit(int(errors>0))

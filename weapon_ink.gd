@@ -1,5 +1,6 @@
 extends RefCounted
 # Rendering only. Do not retain the simulation plan or roll the combat RNG.
+const Art=preload("res://weapon_art.gd")
 const B=preload("res://combat_brush.gd")
 const Finish=preload("res://weapon_finish.gd")
 const Trio=preload("res://trio_ink.gd")
@@ -60,7 +61,7 @@ static func flight(c,s:Dictionary,src:Vector2,dst:Vector2,t:float,compact:bool,f
 	var angle:=(dst-src).angle()
 	var axis:=Vector2.from_angle(angle)
 	if s.id=="gun":
-		src+=axis*minf(44.0,src.distance_to(dst)*0.18)
+		if s.rank<10:src+=axis*minf(44.0,src.distance_to(dst)*0.18)
 		var p:=src.lerp(dst,t)
 		var side:=axis.orthogonal()
 		var hot:bool=s.rank==15
@@ -95,6 +96,12 @@ static func flight(c,s:Dictionary,src:Vector2,dst:Vector2,t:float,compact:bool,f
 			for signum in [-1,1]:
 				var offset:Vector2=side*signum*width
 				B.shard(c,p-axis*12+offset,tail+offset*1.9,2.4,Color(HOT,alpha*0.83))
+		if s.rank>=10:
+			var span:=minf(length,(139. if s.heavy else 62.)*size)
+			var body:=p-axis*span*.48
+			if hot and s.heavy:
+				Finish.paint(c,Finish.TRAIL,body,angle,Vector2(span*1.8,62.*size),GOLD,alpha*.87)
+			Art.sprite(c,"bolt" if s.heavy else "ember",body,angle,span,Color(1.,.93,.78,alpha))
 		if s.heavy or (hot and s.last):
 			arc(c,p-axis*25,28*size,angle,5*size,GOLD,alpha,1.55)
 			B.rim(c,p-axis*34,32*size,angle-1.1,angle+1.1,2.5,Color(PEARL,alpha))
@@ -135,6 +142,13 @@ static func flight(c,s:Dictionary,src:Vector2,dst:Vector2,t:float,compact:bool,f
 				B.stroke3(c,center+n*r*0.92,center+n*r*0.72-axis*(42+24*cos(j)),6,GOLD,alpha)
 			arc(c,center,r*0.68,angle,6,JADE,alpha,1.03)
 		arc(c,center,r,angle,(20 if s.heavy else 13)*size,col,alpha)
+		if s.rank>=10:
+			Finish.paint(c,Finish.EDGE,center,angle,Vector2.ONE*r*2.15,col,alpha*.92)
+			if s.heavy:
+				# The advancing edge follows the actual downswing.
+				var tilt:=lerp_angle(-1.3,1.02,smoothstep(.0,.94,u))
+				var span:float=r*(2.12 if s.rank==15 else 1.62)
+				Art.sprite(c,"cleaver",p-Vector2.from_angle(tilt)*span*.43,tilt,span,Color(1.,.98,.84,alpha))
 		return
 	var rain:bool=s.shape in ["rain","raven"]
 	var offset:=Vector2(-156+42*sin(s.k*2.1) if dst.y<400 else 146+72*sin(s.k*2.1),-minf(dst.y-196,345))
@@ -159,6 +173,11 @@ static func flight(c,s:Dictionary,src:Vector2,dst:Vector2,t:float,compact:bool,f
 				var v:=fposmod(t+j*0.25,1.0)
 				var q:=p-axis*length*v+axis.orthogonal()*sin(j*2.2+t*4)*v*58
 				B.ribbon(c,q,q-axis*34,6,5,VIOLET,alpha*sin(v*PI),8)
+	if s.rank>=10:
+		var span:=minf(length,(128. if s.heavy else 91.)*size)
+		Finish.wake(c,tail,p,18.*size,VIOLET,t,alpha)
+		Art.sprite(c,"arrow",p-axis*span*.48,axis.angle(),span,Color(1.,.91,1.,alpha))
+		return
 	B.stroke3(c,tail,p,(9 if s.heavy else 5.8)*size,col,alpha)
 	B.shard(c,p-axis*24,p+axis*7,8*size,Color(PEARL,alpha))
 	for signum in [-1,1]:

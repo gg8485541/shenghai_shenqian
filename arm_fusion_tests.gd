@@ -7,7 +7,44 @@ const Circuit=preload("res://circuit.gd")
 const ALL_SLOT0:=[0,1,10,11,12,13,14,15,16,17,38,39]
 const ALL_SLOT1:=[2,3,18,19,20,21,22,40,41,42,43,44]
 const NON_ARMS:=[-1,4,5,6,7,8,9,32]
+const VOLLEYS={
+	"markbow":[[14],[30]],
+	"viper":[[8],[30]],
+	"volley":[[10,14,18],[28,32,36]],
+	"leech":[[12],[30]],
+	"evo_bonewing_bow":[[10,24],[30,44]],
+	"evo_rail_crossbow":[[16],[26]],
+	"scatter":[[4,6,8],[20,22,24]],
+	"mortar":[[16],[60]],
+	"harpoon":[[14],[32]],
+	"evo_ocular_rifle":[[4,13,22],[22,31,40]]
+}
+const RITUAL_HITS={"hunt":[32],"halo":[34],"silence":[18],"seasons":[30,44],"evo_phase_rift":[24,38],"sun":[30],"frost":[35],"evo_singularity":[30],"split":[30,44],"disc":[34,62]}
 const TAKES:={
+	"hunt":[10,"hunt",-1,"",-1,""],
+	"halo":[-1,"",22,"halo",-1,""],
+	"silence":[38,"silence",-1,"",-1,""],
+	"seasons":[-1,"",22,"seasons",-1,""],
+	"evo_phase_rift":[10,"evo_phase_rift",-1,"",-1,""],
+	"b8_mix":[10,"seasons",22,"halo",38,"evo_phase_rift"],
+	"sun":[10,"sun",-1,"",-1,""],
+	"frost":[-1,"",22,"frost",-1,""],
+	"evo_singularity":[38,"evo_singularity",-1,"",-1,""],
+	"disc":[-1,"",22,"disc",-1,""],
+	"split":[10,"split",-1,"",-1,""],
+	"b7_mix":[10,"sun",22,"disc",38,"frost"],
+	"markbow":[10,"markbow",-1,"",-1,""],
+	"viper":[-1,"",22,"viper",-1,""],
+	"volley":[17,"volley",-1,"",-1,""],
+	"leech":[-1,"",22,"leech",-1,""],
+	"evo_bonewing_bow":[10,"evo_bonewing_bow",-1,"",-1,""],
+	"evo_rail_crossbow":[38,"evo_rail_crossbow",-1,"",-1,""],
+	"b6_mix":[10,"evo_bonewing_bow",22,"viper",38,"volley"],
+	"scatter":[11,"scatter",-1,"",-1,""],
+	"mortar":[10,"mortar",-1,"",-1,""],
+	"harpoon":[-1,"",22,"harpoon",-1,""],
+	"evo_ocular_rifle":[38,"evo_ocular_rifle",-1,"",-1,""],
+	"b5_mix":[10,"mortar",22,"harpoon",38,"evo_ocular_rifle"],
 	"bore":[0,"lance",-1,"",-1,""],
 	"torch":[10,"flamer",-1,"",-1,""],
 	"press":[11,"maul",-1,"",-1,""],
@@ -54,6 +91,11 @@ func test_modes():
 	check(Fusion.mode(3)=="vine" and Fusion.mode(14)=="vine" and Fusion.mode(19)=="vine","vine parts")
 
 func test_profiles():
+	check(Weapons.Raven.applies({"weapon":"volley"}),"standard storm raven")
+	check(Weapons.Raven.applies({"weapon":"volley","shape":"raven","mastery":{}}),"awakened raven")
+	for shape in ["rain","hunter"]:
+		check(not Weapons.Raven.applies({"weapon":"volley","shape":shape,"mastery":{}}),"preserve "+shape)
+	check(not Weapons.Raven.applies({"weapon":"volley","evolution":"extra"}),"preserve evolution")
 	for pair in [[0,0],[1,0],[14,0],[2,1],[22,1],[3,1],[11,4],[17,4],[14,4]]:
 		var part:int=pair[0]
 		var slot:int=pair[1]
@@ -98,6 +140,15 @@ func test_profiles():
 	var fr_rest:Dictionary=Fusion.profile(0,0,"cleaver","冷兵器",-1.0,-100)
 	check(fr_peak.rotor and fr_peak.split>0.9 and fr_rest.split==0.0,"metal rotor")
 
+	# A coincident cast must keep wrist travel without driving a second shoulder.
+	for pair in [[0,10,"maul",26],[0,10,"evo_magma_axe",15],[1,22,"scythe",18]]:
+		var t:int=pair[3]
+		var solo:=Fusion.profile(pair[0],pair[1],pair[2],"冷兵器",-1.,t)
+		var both:=Fusion.profile(pair[0],pair[1],pair[2],"冷兵器",t*.01,t)
+		var organ:=Fusion.profile(pair[0],pair[1],pair[2],"冷兵器",t*.01,1000)
+		check(both.wep_drive>=.9*solo.wep_drive and both.wep_drive>.8,"simultaneous drive "+pair[2])
+		check(organ.wep_drive==0. and both.body_mul<.2,"shoulder isolation "+pair[2])
+		check(absf(both.angle-organ.angle)>.6 and both.offset.x>60.,"wrist clearance "+pair[2])
 	# Batch 4: force_style covers all 48 weapons & heavy melee kinematics peak at expected ticks.
 	for id in Weapons.LIST:
 		var st:String=Fusion.force_style(id,Weapons.family_of(id))
@@ -128,6 +179,7 @@ func test_live_room():
 	room.sound.muted=true
 
 	for name in TAKES:
+		room.training=3 if name in ["volley","b6_mix","split","b7_mix","hunt","evo_phase_rift","b8_mix"] else 1
 		var row:Array=TAKES[name]
 		var lab=Lab.new("",false)
 		if row[4]>=0:lab.equip(lab.add_organ(32))
@@ -140,7 +192,15 @@ func test_live_room():
 		room.reset()
 		room.body_install.advance(3.)
 		room.mild_gore=false
-		for tick in [-1,0,15,26,35,48,53,62,68,73]:
+		var sampled:={}
+		var times:=[-1,0,15,26,35,48,53,62,68,73]
+		if name in RITUAL_HITS or name in ["b7_mix","b8_mix"]:
+			times=[-1,0,7,8,11,12,13,14,17,18,20,23,24,29,30,31,32,33,34,35,37,38,40,43,44,48,54,61,62,72,81,82]
+		elif name in Fusion.Bows.COLORS or name=="b6_mix":
+			times=[-1,0,7,8,9,10,11,12,13,14,15,16,17,18,23,24,25,26,27,28,29,30,31,32,35,36,43,44,60]
+		elif name in VOLLEYS or name in ["b5_mix","bio"]:
+			times=[-1,0,3,4,6,8,13,14,15,16,19,20,22,24,30,31,32,40,59,60,80]
+		for tick in times:
 			if tick==0:
 				for slot in [0,1,4]:
 					if room.parts[slot]>=0:
@@ -159,6 +219,50 @@ func test_live_room():
 					var f:Dictionary=room.arm_frames[slot]
 					var has_pts:bool=f.get("anchor",Vector2.INF).is_finite() and f.get("mount",Vector2.INF).is_finite() and f.get("port",Vector2.INF).is_finite()
 					check(has_pts,"finite draw pts %s s=%d t=%d"%[name,slot,tick])
+					if f.id in RITUAL_HITS:
+						var hits:Array=RITUAL_HITS[f.id]
+						for wave in hits.size():
+							if tick>hits[wave]:continue
+							var count:=0
+							for fx in room.skill_vfx:
+								if fx.src_slot==slot and fx.meta.get("ritual",false) and fx.meta.wave==wave:
+									count+=1
+									check(fx.dst_pos.distance_to(room.point(fx.follow))<1.,"confirmed target "+f.id)
+							check(count==int(tick==hits[wave]),"actual ritual contact "+str([name,tick,wave]))
+						if f.id in ["sun","disc"]:
+							var release:=8 if f.id=="disc" else 12
+							var key:=[slot,f.id,0,0,0,hits[0]]
+							var live:Dictionary=room.events.get("flight_ports",{})
+							check(live.has(key)==(tick>=release and tick<hits[0]),"release "+str([name,tick]))
+							if tick==release:sampled[key]=f.port
+							if live.has(key):check(live[key]==sampled[key],"fixed origin "+f.id)
+						if f.id=="disc":
+							var lock:Dictionary=room.events.get("fusion_target"+str(slot),{})
+							check(f.thrown==(tick>=8 and tick<82),"single disc body")
+							check(lock.has("disc_turn")==(tick>=34) and lock.has("return_from")==(tick>=62),"disc handoff "+str(tick))
+					if f.id in VOLLEYS:
+						if f.id=="harpoon":
+							check((Fusion.rail_fraction(f)<1.)==(tick>=14 and tick<50),"harpoon unload and reload")
+						var windows:Array=VOLLEYS[f.id]
+						var live:Dictionary=room.events.get("flight_ports",{})
+						for j in windows[0].size():
+							var start:int=windows[0][j]
+							var key:=[slot,f.id,0,j,j,windows[1][j]]
+							var flying:bool=tick>=start and tick<windows[1][j]
+							if f.id=="volley" and tick<=windows[1][j]:
+								var strikes:=0
+								for fx in room.skill_vfx:
+									if fx.src_slot==slot and fx.meta.get("raven",false) and fx.meta.wave==j:
+										strikes+=1
+										check(fx.dur==Weapons.Raven.LIFE and fx.dst_pos.is_finite(),"raven strike anchor")
+								check(strikes==int(tick==windows[1][j]),"no early or duplicate raven strike "+str(key))
+							check(live.has(key)==flying,"release window "+str([name,key,tick]))
+							if not live.has(key):continue
+							if tick==start:
+								var launch_port:Vector2=f.ports[j%f.ports.size()] if f.has("ports") else f.port
+								check(launch_port.distance_to(live[key])<.01,"actual muzzle "+str(key))
+								sampled[key]=live[key]
+							check(sampled.get(key,Vector2.INF)==live[key],"frozen origin "+str(key))
 					if name in ["bore","torch","press","carapace","volt","porcelain","optic","briar"]:
 						check(f.coupled and f.binding.visual==name and f.port.x>f.anchor.x,"coupled outlet "+name)
 					if name=="press" and tick==26:check(f.wave_tip.distance_to(f.target)<.1,"press arrival at maul impact")
@@ -257,7 +361,7 @@ func test_live_room():
 	room.training=1
 
 	# Verify mild_gore path renders cleanly on vine, bio, Batch 2 & Batch 3.
-	for name in ["bio","vine","torch","carapace","volt","briar"]:
+	for name in ["bio","vine","torch","carapace","volt","briar","leech","b6_mix","b7_mix","split","evo_singularity"]:
 		var row:Array=TAKES[name]
 		var lab=Lab.new("",false)
 		if row[4]>=0:lab.equip(lab.add_organ(32))
@@ -318,6 +422,14 @@ func test_live_room():
 	check(room.arm_frames[p_slot].vfx_gain>room.arm_frames[s_slot].vfx_gain and room.arm_frames[s_slot].vfx_gain>room.arm_frames[u_slot].vfx_gain,"b4 monotonic vfx_gain")
 	check(room.arm_frames[p_slot].depth_order>room.arm_frames[s_slot].depth_order and room.arm_frames[s_slot].depth_order>=room.arm_frames[u_slot].depth_order,"b4 monotonic depth_order")
 
+	check(room.arm_frames[0].confirmed and not room.arm_frames[1].confirmed and not room.arm_frames[4].confirmed,"axe precedes sickle and lightning")
+	for t in [18,29,30]:
+		while room.d.clock<t:room.d.tick()
+		room.time=1.+t*.01
+		room.queue_redraw()
+		if gpu:await RenderingServer.frame_post_draw
+		else:await process_frame
+		check(room.arm_frames[1].confirmed and room.arm_frames[4].confirmed==(t>=30),"impact timing "+str(t))
 	# Single active off-hand bio arm becomes primary when slot 0 is idle.
 	var lab_o=Lab.new("",false)
 	lab_o.equip_to_slot(lab_o.add_organ(18),1)
@@ -334,6 +446,14 @@ func test_live_room():
 	if gpu:await RenderingServer.frame_post_draw
 	else:await process_frame
 	check(room.arm_frames.get(1,{}).get("role","")=="primary","single active off-hand is primary")
+
+	check(not room.arm_frames[1].confirmed,"no early siphon")
+	while room.d.clock<30:room.d.tick()
+	room.time=1.30
+	room.queue_redraw()
+	if gpu:await RenderingServer.frame_post_draw
+	else:await process_frame
+	check(room.arm_frames[1].confirmed,"siphon after hit")
 
 	# Verify modern room stage & targets in training=1, 3, and 0 modes.
 	check(room._room_enemy!=null and room._room_stage!=null,"room enemy & stage initialized")

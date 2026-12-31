@@ -72,6 +72,7 @@ var targets=[]
 var dummy=false
 var max_hp=100
 var hp=100
+var last_suture_gain:=0.0 # Presentation only, sampled with the suture note.
 var pressure=0
 var until=0
 var eggs=0
@@ -498,10 +499,34 @@ static func compute_resonances(p_ids:Array, p_effects:Dictionary={}, p_heart:Str
 	var go_hint="管路断开，接通管路即可点亮" if (go_src and go_dst and not p_linked) else ("缺机巧超频源" if go_dst else "缺血肉/虫族下游")
 	out.append({"id":"gear_overclock","category":"cross","name":"齿轮超频","state":go_st,"missing_hint":"" if go_st=="active" else go_hint,"color":Color("64d9ff")})
 
-	var bb_src=(s5==9 or _any_tag(p_ids,"blight") or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac" or p_heart=="heart_rot")
-	var bb_dst=(s2==4 or _any_tag(p_ids,"detonate_burn") or _any_tag(p_ids,"consume_burn"))
+	# Potential weapon inputs for badges only. Do not grant a reaction on equip.
+	var frost_weapon:=false
+	var spore_weapon:=false
+	var arc_bird:=false
+	var toxic_rain:=false
+	var thermal_cross:=false
+	var brood_bite:=false
+	var rain_bleed:=false
+	for slot in [0,1,4]:
+		if slot>=p_ids.size() or p_ids[slot]<0:continue
+		var gear:Dictionary=p_effects.get(slot,{})
+		match gear.get("weapon",""):
+			"seasons":
+				frost_weapon=true
+				if ArmWeapons.Mastery.specialized(gear):
+					if gear.weapon_picks["10"]=="a":toxic_rain=true
+					else:thermal_cross=true
+			"venom":
+				spore_weapon=true
+				if ArmWeapons.Mastery.specialized(gear) and gear.weapon_picks["10"]=="b":brood_bite=true
+			"volley":
+				if ArmWeapons.Mastery.specialized(gear):
+					arc_bird=true
+					if gear.weapon_picks["10"]=="a":rain_bleed=true
+	var bb_src=(spore_weapon or s5==9 or _any_tag(p_ids,"blight") or _has_variant(p_effects,"rot_garden") or dermal=="seed_pustule_sac" or p_heart=="heart_rot")
+	var bb_dst=(toxic_rain or s2==4 or _any_tag(p_ids,"detonate_burn") or _any_tag(p_ids,"consume_burn"))
 	var bb_st="active" if (bb_src and bb_dst) else ("near" if (bb_src or bb_dst) else "off")
-	var bb_hint="缺孢蚀供给(蛙足/腐生/脓球)" if bb_dst else "缺锅炉引爆出口"
+	var bb_hint="缺孢蚀供给(蛙足/腐生/脓球)" if bb_dst else "缺锅炉或冰火剑雨引爆"
 	out.append({"id":"blight_burn","category":"cross","name":"毒火爆燃","state":bb_st,"missing_hint":"" if bb_st=="active" else bb_hint,"color":Color("c4ec84")})
 
 	var ib_src=(s0==1 or _any_tag(p_ids,"bleed") or _any_tag(p_ids,"self_dmg") or _has_variant(p_effects,"heretic_lab") or p_heart=="heart_frenzy")
@@ -545,18 +570,18 @@ static func compute_resonances(p_ids:Array, p_effects:Dictionary={}, p_heart:Str
 	out.append({"id":"sync_pair","category":"sync","name":sp_name,"state":sp_st,"missing_hint":"" if sp_st=="active" else ("开启同步共振即可点亮" if is_pair else "需肉钻+撞桩或血镰+蛙足"),"color":Color("ffd97a")})
 
 	# === 四、17 号方案三条元素/生态反应共鸣 ===
-	var ts_src=_any_tag(p_ids,"frost")
-	var ts_dst=(_any_tag(p_ids,"burn") or _any_tag(p_ids,"detonate_burn") or _any_tag(p_ids,"consume_burn"))
+	var ts_src=frost_weapon or _any_tag(p_ids,"frost")
+	var ts_dst=(thermal_cross or _any_tag(p_ids,"burn") or _any_tag(p_ids,"detonate_burn") or _any_tag(p_ids,"consume_burn"))
 	var ts_st="active" if (ts_src and ts_dst) else ("near" if (ts_src or ts_dst) else "off")
 	out.append({"id":"thermal_shock","category":"reaction","name":"骤冷热爆","state":ts_st,"missing_hint":"" if ts_st=="active" else ("缺霜冻供给" if ts_dst else "缺灼烧/引爆源"),"color":Color("6ce5ff")})
 
-	var sc_src=_any_tag(p_ids,"frost")
-	var sc_dst=(_any_tag(p_ids,"stasis") or _any_tag(p_ids,"arc") or p_heart=="heart_abyss" or _has_variant(p_effects,"deep_abyss"))
+	var sc_src=ts_src
+	var sc_dst=(arc_bird or _any_tag(p_ids,"stasis") or _any_tag(p_ids,"arc") or p_heart=="heart_abyss" or _has_variant(p_effects,"deep_abyss"))
 	var sc_st="active" if (sc_src and sc_dst) else ("near" if (sc_src or sc_dst) else "off")
 	out.append({"id":"superconduct","category":"reaction","name":"超导脆断","state":sc_st,"missing_hint":"" if sc_st=="active" else ("缺霜冻供给" if sc_dst else "缺麻痹/电弧触发"),"color":Color("9eb4ff")})
 
-	var fr_src=(_any_tag(p_ids,"blight") or dermal=="seed_pustule_sac" or p_heart=="heart_rot" or _has_variant(p_effects,"rot_garden"))
-	var fr_dst=(_any_tag(p_ids,"bleed") or _any_tag(p_ids,"reap") or _any_tag(p_ids,"consume_bleed"))
+	var fr_src=(spore_weapon or _any_tag(p_ids,"blight") or dermal=="seed_pustule_sac" or p_heart=="heart_rot" or _has_variant(p_effects,"rot_garden"))
+	var fr_dst=((brood_bite and rain_bleed) or _any_tag(p_ids,"bleed") or _any_tag(p_ids,"reap") or _any_tag(p_ids,"consume_bleed"))
 	var fr_st="active" if (fr_src and fr_dst) else ("near" if (fr_src or fr_dst) else "off")
 	out.append({"id":"fester_rot","category":"reaction","name":"脓血溃烂","state":fr_st,"missing_hint":"" if fr_st=="active" else ("缺孢蚀供给" if fr_dst else "缺流血收割/耗血源"),"color":Color("b6e86b")})
 	return out
@@ -690,7 +715,14 @@ func is_frozen(i:int)->bool:
 func is_ice_cracked(i:int)->bool:
 	return active(i) and clock<int(targets[i].get("ice_crack_end",0))
 
-func _trigger_thermal_shock(i:int):
+func _detonate_blight(j:int,source:int,ctx):
+	var stacks:int=targets[j].blight
+	targets[j].blight=0
+	_record_resonance("blight_burn")
+	note("resonate",source,j,stacks,"毒火爆燃  ·  引爆孢蚀 ×%d"%stacks)
+	hit(j,10*stacks,source,ctx,6)
+
+func _trigger_thermal_shock(i:int,source:=-1):
 	if reaction_busy or not active(i):return
 	reaction_busy=true
 	var t=targets[i]
@@ -702,8 +734,8 @@ func _trigger_thermal_shock(i:int):
 	if int(t.shell)>0:
 		t.shell=maxi(0,t.shell-roundi(float(t.shell)*0.35))
 	_record_resonance("thermal_shock")
-	note("resonate",2,i,24,"骤冷热爆  ·  +24 伤 · 削韧 35%")
-	hit(i,24,-1)
+	note("resonate",2 if source<0 else source,i,24,"骤冷热爆  ·  +24 伤 · 削韧 35%")
+	hit(i,24,source)
 	reaction_busy=false
 
 func _trigger_superconduct(i:int):
@@ -725,7 +757,7 @@ func _trigger_superconduct(i:int):
 			_delay_enemy_cast(j,60)
 	reaction_busy=false
 
-func _trigger_fester_rot(i:int):
+func _trigger_fester_rot(i:int,from_lamp:=false):
 	if reaction_busy or not active(i):return
 	if int(targets[i].get("blight",0))<=0:return
 	reaction_busy=true
@@ -736,7 +768,11 @@ func _trigger_fester_rot(i:int):
 	_record_resonance("fester_rot")
 	note("resonate",4,i,2,"脓血溃烂  ·  传孢 + 2 蛆")
 	for m in 2:
-		flights.append([clock+24+m*10,i,-1,null,{"start":clock,"vfx_kind":"maggot","dmg":8,"force":0,"projectile":false,"bleed":1 if m==0 else 0,"blight":1 if m==1 else 0}])
+		var larva:={"start":clock,"vfx_kind":"maggot","dmg":8,"force":0,"projectile":false,"bleed":1 if m==0 else 0,"blight":1 if m==1 else 0}
+		if from_lamp:
+			larva.from_target=i
+			larva.brood_side=1 if m else -1
+		flights.append([clock+24+m*10,i,-1,null,larva])
 	reaction_busy=false
 
 func _has_mycelial_head()->bool:
@@ -2029,7 +2065,9 @@ func take_player_damage(raw_dmg:float, multi_hit:bool=false, ward_mult:float=1.0
 				payback_end=clock+300
 				_record_resonance("loop_ward")
 				break
+	if not is_dot and not wres.guards.is_empty():mastery.traits.counter.absorb(self,wres.guards)
 	if ward_broken and not is_dot:
+		mastery.traits.broken(self,wres.broken_sources,wres.guards)
 		ArmWeapons.Evolution.broken(self,wres.broken_sources)
 		for sl in effects:
 			if str(effects[sl].get("innate",""))=="shatter_ward":
@@ -2097,6 +2135,7 @@ func apply_status(i:int, kind:String, stacks:int=1, duration_cs:int=-1):
 			t.fragile=mini(4,int(t.fragile)+stacks)
 			t.fragile_end=clock+roundi((duration_cs if duration_cs>0 else 400)*abyss_ext)
 		"brand_judge":
+			t.erase("sword_guard")
 			t.erase("judge_owner")
 			t.brand_judge_end=clock+(duration_cs if duration_cs>0 else 350)
 		"brand_hex":
@@ -2472,6 +2511,9 @@ func hit(i,damage,src,ctx=null,force=0,bypass:bool=false,shield_pierce:float=0.0
 			_trigger_anchor_followup(ctx)
 	var was_alive:bool=t.hp>0
 	var actual_dmg:int=mini(t.hp,points)
+	if mastery.resolving.get("cut_target",-1)==i and mastery.resolving.slot==src:
+		mastery.resolving.erase("cut_target")
+		if actual_dmg>0:force+=mastery.traits.cut_force(self,src,i)
 	dealt+=actual_dmg
 	if src>=0 and src<6:
 		slot_dmg[src]+=actual_dmg
@@ -2688,11 +2730,7 @@ func boiler(ctx):
 			_trigger_thermal_shock(j)
 		# 跨系共鸣：毒火爆燃（引爆灼烧命中 ≥3 层孢蚀时提前引爆孢蚀；若火已用于热爆则不再引信）
 		if n>0 and not used_thermal and int(t.get("blight",0))>=3:
-			var bl=int(t.blight)
-			t.blight=0
-			_record_resonance("blight_burn")
-			note("resonate",2,j,bl,"毒火爆燃  ·  引爆孢蚀 ×%d"%bl)
-			hit(j,10*bl,2,ctx,6)
+			_detonate_blight(j,2,ctx)
 		mark(j,true,2 if branch_is(2,"boiler_embers") else 1)
 	if hit_any:_on_full_row_hit("锅炉引爆清群")
 	if total>0:
@@ -3500,6 +3538,7 @@ func _perform_base(slot,ctx,stored,joined,i):
 			if branch_is(slot,"stitch_thorn"):
 				var ov38:float=maxf(0.0,h38-gained38)
 				if ov38>0.0:add_ward(minf(16.0,ov38),"stitch_thorn_ward",300,0.0,false)
+			last_suture_gain=gained38
 			note("suture",slot,0,roundi(pct*100),"自缝针线 · 回复 %d%%"%roundi(pct*100))
 		18:
 			# 18 巨口吞噬胃囊：非首领≤30%(+8左项42%)立吞产2养料并吐28伤骨炮；否则咬最弱者24伤12韧+1养料
@@ -4100,6 +4139,8 @@ func launch(target,slot,index,ctx,last_shot:bool=false):
 	flights.append([clock+flight,target,slot,ctx,last_shot])
 
 func impacts():
+	mastery.finale.step(self)
+	mastery.traits.advance(self)
 	if not mastery.timed.is_empty():mastery.advance(self)
 	if not mastery.pending.is_empty():mastery.step(self)
 	for k in range(flights.size()-1,-1,-1):
@@ -4171,11 +4212,22 @@ func impacts():
 					var metal:bool=unit_hit.get("faction_variant","")=="brass_order" or (get("zone")=="furnace" and unit_hit.get("species",-1) in [1,2])
 					meta.surface="metal" if metal else ("shell" if unit_hit.shell>0 else "flesh")
 					if unit_hit.get("shield",0)>0 and unit_hit.get("shield_end",0)>clock and not meta.get("bypass",false):meta.surface="shield"
+				var hp_before:int=targets[j].hp
+				var main_weapon:bool=meta.has("mastery") and not meta.get("derived",false) and not meta.has("evolution")
+				var shell_before:int=targets[j].shell
+				if main_weapon:mdmg+=mastery.traits.counter.bonus(self,src,j,meta.mastery.power)
+				if meta.get("shape","") in ["sweep","chop"]:
+					mastery.resolving.cut_target=j
 				hit(j,mdmg,src,row[3],mforce,bool(meta.get("bypass",false)),meta.get("shield_pierce",0.0))
+				mastery.resolving.erase("cut_target")
+				var wounded:bool=targets[j].hp<hp_before
+				if main_weapon and wounded and shell_before>0 and meta.weapon in ["cleaver","gun"]:
+					mastery.traits.counter.open(self,src,j)
 				if meta.has("weapon"):
 					ArmWeapons.impact(self,src,j,meta)
-					if meta.has("shape"):mastery.after(self,j,meta)
+					if meta.has("shape"):mastery.after(self,j,meta,wounded)
 					if not meta.get("derived",false):ArmWeapons.Evolution.after_hit(self,src,j,meta)
+					if wounded:mastery.traits.contact(self,src,j,meta)
 				mastery.resolving={}
 				if meta.get("maggot",false) and branch_is(src,"maggot_heal"):heal_player(3,"maggot")
 				if meta.get("rib_end",false) and branch_is(src,"last_rib_head"):_branch_haste(src,3,"末骨催头")

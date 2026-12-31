@@ -1,5 +1,5 @@
 extends RefCounted
-# Doc21 Phase 1. Config supplied by the trial loadout only.
+# Doc21 Phase 1. Selected specializations come from saved loadouts.
 const LIMIT := {"white":5,"green":7,"blue":9,"purple":12,"gold":15,"crimson":15}
 const BONUS := {"white":0.0,"green":0.5,"blue":1.0,"purple":2.0,"gold":2.5,"crimson":2.5}
 const GUN := {
@@ -9,12 +9,20 @@ const GUN := {
 var pending:Array=[]
 var progress:Dictionary={}
 var serial:=0
+var awakenings:Dictionary={}
+var finale=preload("res://weapon_finale.gd").new()
 var resolving:Dictionary={}
+const Traits=preload("res://weapon_traits.gd")
+var traits=Traits.new()
 var timed:Array=[]
 const TRIO=["venom","swords","aegis"]
 
 static func level(fx:Dictionary)->int:
 	return clampi(int(fx.get("weapon_level",0)),0,LIMIT.get(fx.get("weapon_quality","white"),5))
+
+static func specialized(fx:Dictionary)->bool:
+	var picks=fx.get("weapon_picks",{})
+	return level(fx)>=10 and picks is Dictionary and picks.get("10","") in ["a","b"]
 
 static func power(base:float,quality:String,lv:int,ward:bool)->float:
 	var n:=clampi(lv,0,LIMIT.get(quality,5))
@@ -23,20 +31,36 @@ static func power(base:float,quality:String,lv:int,ward:bool)->float:
 
 func try_fire(sim,slot:int,i:int,w:float,extra:int,pierce:bool)->bool:
 	var fx:Dictionary=sim.effects[slot]
-	if not (fx.get("weapon_picks",{}) is Dictionary):return false
-	var branch:=str(fx.get("weapon_picks",{}).get("10",""))
-	if level(fx)<10 or branch not in ["a","b"]:return false
+	if not specialized(fx):return false
+	var branch:=str(fx.weapon_picks["10"])
 	var delayed:bool=fx.weapon=="gun" and branch=="b"
 	var cfg:Dictionary=GUN[branch]
 	var key:=str(slot)+":"+str(fx.weapon)
 	var state:Dictionary=progress.get_or_add(key,{"count":0,"ready":0})
 	var awake:=false
-	if fx.weapon=="aegis" or (fx.weapon=="swords" and branch=="b"):
+	if fx.weapon=="aegis":
+		if state.get("snapshot",fx)!=fx:
+			state={"count":0,"ready":0}
+			progress[key]=state
+		if not state.has("snapshot"):state.snapshot=fx.duplicate(true)
+	if fx.weapon in ["hunt","seasons"]:
+		if state.get("snapshot",{})!=fx:
+			state={"snapshot":fx.duplicate(true),"count":0,"ready":0}
+			progress[key]=state
+		var storing:bool=fx.weapon=="hunt" and branch=="a"
+		state.count+=1
+		if state.count>=(5 if storing else 3) and sim.clock>=state.ready:
+			state.count=0
+			awake=level(fx)>=15
+			if awake:state.ready=sim.clock+400
+	elif fx.weapon=="aegis" or (fx.weapon=="swords" and branch=="b"):
 		var required:=2 if fx.weapon=="swords" else 3
-		if level(fx)>=15 and state.count>=required and sim.clock>=state.ready and (branch!="b" or sim.active(i)):
+		var earned:int=state.get("purges",state.count) if fx.weapon=="aegis" and branch=="b" else state.count
+		if level(fx)>=15 and earned>=required and sim.clock>=state.ready and (branch!="b" or sim.active(i)):
 			awake=true
 			state.ready=sim.clock+(450 if fx.weapon=="swords" else 500)
 			if fx.weapon!="aegis" or branch=="a":state.count=0
+			else:state.purges=0
 	elif level(fx)>=15:
 		if not delayed:state.count=mini(3,state.count+1)
 		if state.count==3 and sim.clock>=state.ready:
@@ -44,17 +68,46 @@ func try_fire(sim,slot:int,i:int,w:float,extra:int,pierce:bool)->bool:
 			state.ready=sim.clock+400
 			awake=true
 		if delayed:state.count=mini(3,state.count+1)
+	if awake:awakenings[fx.weapon]=int(awakenings.get(fx.weapon,0))+1
 	serial+=1
 	var root:="%s:%s:%s"%[get_instance_id(),key,serial]
 	var a:={"root_action_id":root,"slot":slot,"main":i,"other":-1,"branch":branch,
 		"awake":awake,"pierce":pierce,"start":sim.clock,"power":w,"snapshot":fx.duplicate(true),
 		"hits":0,"n":int(cfg.count)+extra,"interval":cfg.interval,"force":cfg.force}
+	if awake and fx.weapon!="hunt":finale.add(sim,a)
 	if fx.weapon!="gun":
 		a.next=0
 		a.seq=0
 		a.bleeding={}
 		a.extra=extra
-		if fx.weapon in TRIO:
+		if fx.weapon=="hunt":
+			var burst:bool=branch=="a" and state.count==0
+			var target:int=sim.ArmWeapons._priority(sim,"hunt",i)
+			a.main=target
+			if awake:finale.add(sim,a)
+			launch(sim,a,target,"reap" if branch=="b" else "stalk",sim.clock,42 if branch=="b" else 32,roundi(w*(1.6 if awake and branch=="b" else (1.2 if branch=="b" else 1.))),"shape",true)
+			state.born=sim.clock
+			state.burst=burst
+			if burst:
+				var n:=1 if awake else 5
+				for k in n:
+					launch(sim,a,target,"blood_moon" if awake else "fang",sim.clock+35+k*5,45 if awake else 27,portion(roundi(w*(2.6 if awake else 1.8)),k,n),"awake" if awake else "echo")
+		elif fx.weapon=="seasons":
+			var rain_mode:=branch=="a"
+			var n: int=(6 if rain_mode else 2)+extra
+			var targets:Array=sim.ArmWeapons._spread(sim,i,false)
+			var total:=roundi(w*(1.32 if rain_mode else 1.55))
+			a.n=n
+			for k in n:
+				# With two targets, handing out odd/even indices would split all fire from all frost.
+				var lane:int=[0,1,1,0][(k+state.get("offset",0))%4] if targets.size()==2 else k%mini(3,targets.size())
+				var j:int=targets[lane] if rain_mode else i
+				launch(sim,a,j,"tempest" if rain_mode else "cross",sim.clock+k*(6 if rain_mode else 4),38 if rain_mode else 42,portion(total,k,n),"shape",k==n-1)
+			if rain_mode and targets.size()==2:state.offset=(state.get("offset",0)+n)%4
+			if awake:
+				for k in 2:
+					launch(sim,a,i,"solstice",sim.clock+48+12*k,32,roundi(w*.42),"awake").element=k
+		elif fx.weapon in TRIO:
 			a.state=state
 			match fx.weapon:
 				"venom":launch(sim,a,i,"pod" if branch=="a" else "hatch",sim.clock,39,roundi(w*(0.95 if branch=="a" else 0.85)),"shape",true)
@@ -136,7 +189,8 @@ func launch(sim,a:Dictionary,j:int,shape:String,start:int,duration:int,dmg:int,k
 		"force":0,"dmg":dmg,"fixed":true,"final_shot":last,"root_action_id":a.root_action_id,
 		"event_id":a.root_action_id+":"+str(k),"origin_kind":kind if k or kind!="shape" else "primary",
 		"derived":kind in ["awake","legacy","echo"]}
-	if m.weapon in TRIO:m.bound_unit=sim.targets[j]
+	if m.weapon in TRIO or m.weapon in ["hunt","seasons"]:m.bound_unit=sim.targets[j]
+	if m.weapon=="seasons":m.element=k
 	sim.flights.append([start+duration,j,a.slot,null,m])
 	return m
 
@@ -217,12 +271,14 @@ func rapid(sim,a:Dictionary,k:int):
 
 func bonus(sim,j:int,m:Dictionary)->int:
 	var a:Dictionary=m.mastery
+	if m.shape=="reap" and sim.targets[j].hp*100<sim.targets[j].maximum*45:
+		m.bypass=true
 	var bleed:int=sim.targets[j].blood
 	if m.shape=="sweep" and j==a.main and bleed>0:return roundi(a.power*1.30)-m.dmg
 	if m.shape=="chop" and bleed>=3:return roundi(a.power*(2.45 if a.awake else 1.90))-m.dmg
 	return 0
 
-func after(sim,j:int,m:Dictionary):
+func after(sim,j:int,m:Dictionary,wounded:bool):
 	var a:Dictionary=m.mastery
 	match m.shape:
 		"pod","hatch":
@@ -241,13 +297,16 @@ func after(sim,j:int,m:Dictionary):
 		"bite":
 			if m.final_shot and sim.active(j):
 				sim.apply_status(j,"blight",1)
-				if a.awake and sim.targets[j].blood>0:sim._trigger_fester_rot(j)
+				if wounded and (a.awake or sim.targets[j].blight>=4) and sim.targets[j].blood>0 and not sim.reaction_busy:
+					sim._trigger_fester_rot(j,true)
+					traits.reaction(sim,a.slot,j,"venom","brood")
 		"seal":
 			if a.awake:sim.apply_status(j,"brand_judge")
 		"orbit","union":
 			if m.final_shot and sim.active(j):
 				var u:Dictionary=sim.targets[j]
 				sim.apply_status(j,"brand_judge",1,270 if m.shape=="union" else 350)
+				u.sword_guard={"slot":a.slot,"snapshot":a.snapshot}
 				if m.shape=="union":u.judge_owner={"key":str(a.slot)+":swords","slot":a.slot,"snapshot":a.snapshot}
 		"chop":
 			if a.awake and not sim.active(j):refund(sim,a,roundi(a.base_cd*0.20))
@@ -263,6 +322,11 @@ func after(sim,j:int,m:Dictionary):
 				if dst>=0:launch(sim,a,dst,"pursuit",sim.clock,23,roundi(a.power*0.30),"echo")
 
 func judged(sim,u:Dictionary):
+	var guard:Dictionary=u.get("sword_guard",{})
+	u.erase("sword_guard")
+	if not guard.is_empty() and traits.valid(sim,guard) and sim.add_ward(4.,"judgment"+str(guard.slot),200)>0.:
+		traits.prime(sim,guard.slot,-1)
+		traits.show(sim,guard.slot,-1,"swords","清算回护")
 	var owner:Dictionary=u.get("judge_owner",{})
 	u.erase("judge_owner")
 	if owner.is_empty() or not progress.has(owner.key):return
@@ -296,12 +360,13 @@ func clean(sim,a:Dictionary,layers:int):
 	for k in layers:
 		if not sim._cleanse(1):break
 		a.state.count=mini(3,a.state.count+1)
+		if a.branch=="b" and level(a.snapshot)>=15:a.state.purges=mini(3,a.state.get("purges",0)+1)
 		a.purged+=1
 
 func shield(sim,a:Dictionary):
 	var field:bool=a.branch=="a"
 	var marks:int=a.state.count if not field and sim.active(a.main) else 0
-	if marks>0:
+	if marks>0 or (not field and a.awake):
 		a.state.count=0
 		var damage:=roundi(a.power*(marks*0.25+(0.45 if a.awake else 0.0)))
 		launch(sim,a,a.main,"seal",a.start+14,30,damage,"echo",true)
@@ -309,6 +374,7 @@ func shield(sim,a:Dictionary):
 	a.born=sim.clock
 	a.stage=0
 	a.source="aegis"+str(a.slot)
+	traits.counter.bind(sim,a)
 	var amount:=10 if field else 11
 	sim.add_ward(amount+(4 if field and a.awake else 0),a.source,300)
 	clean(sim,a,3 if field and a.awake else 2)
@@ -354,7 +420,12 @@ func advance(sim):
 			var spread:=3 if a.awake else 2
 			for dst in sim.targets.size():
 				if dst==j or not sim.active(dst):continue
+				var old:int=sim.targets[dst].blight
 				sim.apply_status(dst,"blight",1)
+				if sim.targets[dst].blight>old and j<sim.targets.size() and is_same(sim.targets[j],a.unit):
+					traits.reaction(sim,a.slot,dst,"venom","spread")
+					traits.flashes.back().host=j
+					traits.flashes.back().host_unit=a.unit
 				pulse(sim,a,"spore",dst)
 				spread-=1
 				if spread==0:break

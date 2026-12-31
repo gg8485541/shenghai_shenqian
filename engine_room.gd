@@ -432,6 +432,7 @@ func receive(kind,src,dst,value,label):
 		sound.play(str(cue.key),float(cue.vol),float(cue.pitch),-0.35,1)
 		return
 	events[kind]=time
+	if kind=="suture":events.suture_gain=d.last_suture_gain
 	if kind=="growth":
 		feed.push_front([label,time,LIME])
 		if feed.size()>3:feed.pop_back()
@@ -539,6 +540,8 @@ func receive_vfx(archetype:String, element:String, src:int, dst:int, tier:int, m
 		if not lock.is_empty() and meta.weapon==d.effects.get(src,{}).get("weapon","") and int(meta.wave)==0:
 			lock.hit=true
 			lock.point=point(dst)
+		if meta.get("ritual",false) and meta.weapon=="disc" and not lock.is_empty():
+			lock["disc_turn" if meta.wave==0 else "return_from"]=point(dst)
 	if archetype=="pull":
 		if dst>=0 and dst<d.targets.size():
 			events["pull_"+str(dst)]={"unit":d.targets[dst],"at":time,"start":_pull_weight(dst)}
@@ -583,6 +586,7 @@ func receive_vfx(archetype:String, element:String, src:int, dst:int, tier:int, m
 		follow.append(v_i)
 	var dur:float=0.50 if tier>=8 else (0.38 if tier==5 else (0.24 if archetype=="impact" else 0.36))
 	if meta.has("ink"):dur=0.62 if meta.ink.accent else (0.43 if meta.ink.rank>=10 else 0.28)
+	if meta.get("raven",false):dur=VfxDraw.Raven.LIFE
 	for idx in dst_positions.size():
 		var dp:Vector2=dst_positions[idx]
 		var is_secondary:bool=(archetype=="impact" or meta.has("weapon") or meta.has("evo"))
@@ -590,6 +594,8 @@ func receive_vfx(archetype:String, element:String, src:int, dst:int, tier:int, m
 			var win:float=0.08 if archetype=="impact" else 0.07
 			var merged:bool=false
 			for ex in skill_vfx:
+				if meta.has("ritual") or ex.meta.has("ritual") or meta.has("bow_contact") or ex.meta.has("bow_contact") or meta.has("raven") or ex.meta.has("raven"):
+					if ex.src_slot!=src or ex.meta.get("weapon")!=meta.get("weapon") or ex.meta.get("wave")!=meta.get("wave"):continue
 				if ex.style!=archetype or ex.elem!=element or int(ex.tier)!=tier:continue
 				if ex.meta.get("motion","")!=meta.get("motion",""):continue
 				if time-float(ex.t0)>=win or ex.dst_pos.distance_to(dp)>=28.0:continue
@@ -925,12 +931,14 @@ func _hero_anchor(run:float,rush:float,stomp:float)->Vector2:
 func _suture_motion(front:bool):
 	var age:float=ago("suture")
 	if age<0 or age>=1.05 or warning_priority:return
-	var power:float=VfxDraw.motion.envelope(age,0,.14,.53,1.05)
+	var restored:float=events.get("suture_gain",0.)
+	if restored<=0.:return
+	var power:float=VfxDraw.motion.envelope(age,0.,.14,.53,1.05)
 	var detail:bool=debris_on and flash_on and frame_skills.size()<5
-	var feet:=hero_feet
-	if not front:
-		feet=_hero_anchor(sin(PI*smoothstep(0.0,0.54,ago("use9"))),sin(PI*smoothstep(0.0,0.41,ago("use1"))),sin(PI*clampf(ago("use8")/.39,0,1)))
-	VfxDraw.motion.heal(self,feet,age*1.6,power*(.86 if detail else .43),front,.61,detail)
+	var strength:=lerpf(.64,1.,clampf(restored/maxf(1.,float(d.max_hp)*.12),0.,1.))
+	if not flash_on:strength*=.52
+	if arm_frames.size()>=3 or frame_skills.size()>=5:strength*=.68
+	ArmFusion.CoupledVfx.suture(self,hero_feet,age,power*strength,front,detail)
 
 func draw_ground_fx():
 	_prepare_body()

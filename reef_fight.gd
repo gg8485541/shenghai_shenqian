@@ -1028,6 +1028,8 @@ func _advance_wave()->bool:
 	if pending_waves.is_empty():return false
 	# Enemy slots are reused. Keep player resources and live protection only.
 	mastery.pending.clear()
+	mastery.finale.casts.clear()
+	mastery.traits.clear_wave()
 	mastery.timed=mastery.timed.filter(func(a):return a.snapshot.weapon=="aegis")
 	for idx in range(flights.size()-1,-1,-1):
 		var shot=flights[idx]
